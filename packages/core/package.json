@@ -20,7 +20,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/answerkit/answerkit.git",
+    "url": "git+https://github.com/naser01/answerkit.git",
     "directory": "packages/core"
   },
   "dependencies": {
