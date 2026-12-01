@@ -1,11 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
-import { initWorkspace, InitError, runDoctor, WORKSPACE_DIR, type DoctorReport, type Status } from "@answerkit/core";
+import { BRAND, initWorkspace, InitError, runDoctor, WORKSPACE_DIR, type DoctorReport, type Status } from "@answerkit/core";
+import { colourSupport, makeStyle } from "./terminal.ts";
 
 const VERSION = (JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
-const HELP = `Answerkit ${VERSION}: GEO and SEO for your coding agent.
+const HELP = `${BRAND.credit} ${VERSION}: GEO and SEO for your coding agent.
 
 Usage: npx answerkit <command> [options]
 
@@ -25,15 +26,13 @@ Options:
 Keys go in the workspace's .env file. Type them in yourself; never paste
 them into a chat.`;
 
-/** Plain or coloured text, depending on where the output goes. */
-const useColour = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR && process.env.TERM !== "dumb";
-const paint = (code: number, text: string) => (useColour ? `\u001b[${code}m${text}\u001b[0m` : text);
+const style = makeStyle(colourSupport(process.stdout, process.env));
 const LABELS: Record<Status, string> = {
-  ok: paint(32, "ok      "),
-  todo: paint(33, "to do   "),
-  optional: paint(90, "optional"),
-  warn: paint(35, "warning "),
-  problem: paint(31, "problem "),
+  ok: "ok      ",
+  todo: "to do   ",
+  optional: style.dim("optional"),
+  warn: style.bold("warning "),
+  problem: style.bold("problem "),
 };
 
 class UsageError extends Error {}
@@ -47,10 +46,12 @@ function parse(args: string[], options: NonNullable<ParseArgsConfig["options"]>)
 }
 
 function printDoctor(report: DoctorReport) {
-  console.log(`Answerkit doctor ${VERSION} · Node.js ${report.node} · ${report.platform}${report.online ? "" : " · offline"}`);
+  console.log(`${style.bold(BRAND.credit)} · doctor ${VERSION}`);
+  console.log(style.dim(`Node.js ${report.node} · ${report.platform}${report.online ? "" : " · offline"}`));
   console.log("");
   for (const finding of report.findings) {
-    console.log(`  ${LABELS[finding.status]}  ${finding.title}`);
+    const title = finding.status === "optional" ? style.dim(finding.title) : finding.title;
+    console.log(`  ${LABELS[finding.status]}  ${title}`);
     for (const detail of finding.details ?? []) console.log(`              - ${detail}`);
     if (finding.fix) console.log(`              Fix: ${finding.fix}`);
   }
@@ -59,9 +60,9 @@ function printDoctor(report: DoctorReport) {
   if (optional) parts.splice(2, 0, `${optional} optional`);
   console.log("");
   console.log(parts.join(" · "));
-  if (!report.ok) console.log("Fix the problems above, then run `npx answerkit doctor` again.");
-  else if (todo) console.log("Nothing is broken. The \"to do\" items are what's left to set up.");
-  else console.log("All set.");
+  if (!report.ok) console.log(style.bold("Fix the problems above, then run `npx answerkit doctor` again."));
+  else if (todo) console.log(`${style.highlight("Nothing is broken.")} The "to do" items are what's left to set up.`);
+  else console.log(style.highlight("All set."));
 }
 
 async function doctor(args: string[]) {
@@ -85,7 +86,7 @@ function init(args: string[]) {
   const shown = path.relative(process.cwd(), result.dir) || ".";
   const envPath = path.join(shown, ".env");
 
-  if (!result.kept.length) console.log(`Created a workspace in ${shown}`);
+  if (!result.kept.length) console.log(style.highlight(`Created a workspace in ${shown}`));
   else if (result.created.length) console.log(`Added missing files to the workspace in ${shown}`);
   else console.log(`The workspace in ${shown} already has every file; nothing changed.`);
   if (result.created.length) console.log(`  created: ${result.created.join(", ")}`);

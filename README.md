@@ -1,6 +1,11 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="packages/core/assets/wordmark-light.png">
+  <img src="packages/core/assets/wordmark-dark.png" alt="Growth Avenue" width="240">
+</picture>
+
 # Answerkit
 
-GEO and SEO for your coding agent. Answerkit finds out what AI assistants
+**Answerkit by Growth Avenue.** GEO and SEO for your coding agent. It finds out what AI assistants
 and Google say about your business, fixes what blocks you, writes the pages
 most worth publishing, and tracks what moved.
 
@@ -80,7 +85,7 @@ The formats are described in
 ```text
 kit.md                 the kit's header and guide (Kit Standard v1)
 skills/                Agent Skills
-packages/core/         @answerkit/core: the engine, with no database
+packages/core/         @answerkit/core: the engine, with no database, and the Growth Avenue look
 packages/cli/          answerkit: the command
 scripts/smoke.mjs      the clean-machine check
 test/                  checks on the kit itself
@@ -98,4 +103,6 @@ CI runs both on Windows, macOS and Linux.
 
 ## Licence
 
-[MIT](LICENSE)
+The code is [MIT](LICENSE)-licensed. The Growth Avenue name and wordmark are
+not covered by that licence: please don't use them for your own fork or
+product.

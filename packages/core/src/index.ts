@@ -1,4 +1,5 @@
 export * from "./access.ts";
+export * from "./brand.ts";
 export * from "./doctor.ts";
 export * from "./env.ts";
 export * from "./pricing.ts";

@@ -26,7 +26,7 @@ uses:
 
 # Answerkit
 
-Answerkit helps a business show up in the answers AI assistants give, and
+Answerkit by Growth Avenue helps a business show up in the answers AI assistants give, and
 in Google. You run it through your coding agent: the `answerkit` command
 does the exact work (files, API calls, counting, checks) and the skills
 tell the agent how to do the rest.
