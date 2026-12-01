@@ -19,6 +19,11 @@ ignored.
 
 ## Proof
 
+## From the owner
+
+Answers only the owner could give: why customers choose you, what a good
+result looked like. Source them as [source: owner interview, <date>].
+
 ## Never claim
 
 Things you never say about yourself, such as "the cheapest" or "guaranteed

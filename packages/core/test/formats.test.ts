@@ -133,8 +133,8 @@ describe("competitors.yaml", () => {
   test("reads names, aliases and domains", () => {
     const { value } = parseCompetitors("competitors:\n  - name: Acme\n    aliases: [Acme Inc]\n    domains: [acme.io]\n  - Globex\n");
     assert.deepEqual(value, [
-      { name: "Acme", aliases: ["Acme Inc"], domains: ["acme.io"] },
-      { name: "Globex", aliases: [], domains: [] },
+      { name: "Acme", aliases: ["Acme Inc"], domains: ["acme.io"], source: null },
+      { name: "Globex", aliases: [], domains: [], source: null },
     ]);
   });
 

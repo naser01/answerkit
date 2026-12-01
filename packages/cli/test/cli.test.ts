@@ -141,3 +141,94 @@ describe("init", () => {
     assert.match(result.err, /isn't a web address/);
   });
 });
+
+describe("evidence, voice, export, learn", () => {
+  const withInput = (cwd: string, input: string, ...args: string[]) => {
+    const result = spawnSync(process.execPath, [CLI, ...args], { cwd, env: cleanEnv(), encoding: "utf8", input });
+    return { code: result.status, out: result.stdout, err: result.stderr };
+  };
+
+  test("evidence from pasted text and from a file, logged, and refused when empty", () => {
+    const project = fresh("evidence");
+    run(project, "init");
+    const pasted = withInput(project, "Buyer asked whether we file VAT returns.", "evidence", "-", "--label", "Call with a buyer");
+    assert.equal(pasted.code, 0, pasted.err);
+    assert.match(pasted.out, /Saved .*sources[\\/]evidence[\\/]\d{4}-\d\d-\d\d-call-with-a-buyer\.md \(7 words; git-ignored\)/);
+    const notes = path.join(project, "notes.txt");
+    fs.writeFileSync(notes, "They compared us with Globex.");
+    assert.equal(run(project, "evidence", notes).code, 0);
+    const files = fs.readdirSync(path.join(project, "answerkit", "sources", "evidence"));
+    assert.equal(files.length, 2);
+    const log = fs.readFileSync(path.join(project, "answerkit", "log.jsonl"), "utf8");
+    assert.equal((log.match(/"command":"evidence"/g) ?? []).length, 2);
+    assert.equal(withInput(project, "   ", "evidence", "-").code, 2);
+    assert.equal(run(project, "evidence", "missing.txt").code, 2);
+  });
+
+  test("evidence needs a workspace", () => {
+    const result = withInput(fresh("noworkspace"), "notes", "evidence", "-");
+    assert.equal(result.code, 1);
+    assert.match(result.err, /No workspace/);
+  });
+
+  test("voice measures files and saves the result", () => {
+    const project = fresh("voice");
+    run(project, "init");
+    const page = path.join(project, "about.html");
+    fs.writeFileSync(
+      page,
+      '<html lang="en"><body><main><p>We keep your books in order. You send us receipts each month. We send you clear reports every week. ' +
+        "Your accountant gets everything on time. You never chase a missing invoice again.</p></main></body></html>",
+    );
+    const text = run(project, "voice", page);
+    assert.equal(text.code, 0, text.err);
+    assert.match(text.out, /Measured 1 page, 32 words/);
+    assert.match(text.out, /Reading level {2}ease \d/);
+    const json = JSON.parse(run(project, "voice", page, "--json").out);
+    assert.equal(json.language, "en");
+    assert.equal(json.sentences, 5);
+    const short = path.join(project, "short.txt");
+    fs.writeFileSync(short, "We keep your books in order. You send us receipts.");
+    assert.match(run(project, "voice", short, "--lang", "en").out, /needs at least 30 words/);
+    assert.ok(fs.existsSync(path.join(project, "answerkit", "sources", "voice.json")));
+    assert.equal(run(project, "voice").code, 2);
+  });
+
+  test("export writes the fact base", () => {
+    const project = fresh("export");
+    run(project, "init");
+    fs.appendFileSync(path.join(project, "answerkit", "facts.md"), "\n## Prices\n\n- From AED 499 a month. [source: https://acme.test/pricing]\n");
+    const result = run(project, "export");
+    assert.equal(result.code, 0, result.err);
+    assert.match(result.out, /Exported 1 facts/);
+    const json = JSON.parse(fs.readFileSync(path.join(project, "answerkit", "exports", "facts.json"), "utf8"));
+    assert.equal(json.facts[0].source, "https://acme.test/pricing");
+  });
+
+  test("learn with no site anywhere says how to give one", () => {
+    const project = fresh("learn");
+    run(project, "init");
+    const result = run(project, "learn");
+    assert.equal(result.code, 2);
+    assert.match(result.err, /Set `site` in profile\.yaml/);
+    assert.equal(run(project, "learn", "--site", "acme.test", "--pages", "99").code, 2);
+  });
+
+  test("doctor: site not read yet is optional; sources git would commit is a problem", { skip: !hasGit && "git isn't installed" }, () => {
+    const project = fresh("sources");
+    spawnSync("git", ["init", "-q"], { cwd: project });
+    run(project, "init");
+    const before = doctorJson(project).report.findings.find((finding) => finding.id === "site")!;
+    assert.equal(before.status, "optional");
+
+    withInput(project, "Private call notes", "evidence", "-");
+    assert.equal(doctorJson(project).report.findings.find((finding) => finding.id === "sources"), undefined, "ignored by the template");
+
+    fs.writeFileSync(path.join(project, "answerkit", ".gitignore"), ".env\n");
+    const { code, report } = doctorJson(project);
+    assert.equal(code, 1);
+    const sources = report.findings.find((finding) => finding.id === "sources")!;
+    assert.equal(sources.status, "problem");
+    assert.match(sources.title, /private call notes/);
+  });
+});

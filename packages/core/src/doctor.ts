@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { checkGoogle, checkOpenAIKey, checkOpenRouterKey, type AccessResult } from "./access.ts";
 import { loadEnv, readEnvFile, resolveFromEnv, useEnvFile } from "./env.ts";
@@ -6,6 +7,7 @@ import { FREE_CHECK_SURFACES, keyNameFor, OPENROUTER_MIN_BALANCE, SURFACES } fro
 import { FILES, findWorkspace, isWorkspace } from "./workspace/files.ts";
 import type { Issue } from "./workspace/formats.ts";
 import { loadWorkspace, type FileReport } from "./workspace/load.ts";
+import { SITE_DIR, SOURCES_DIR } from "./workspace/sources.ts";
 
 /**
  * `answerkit doctor`: checks the setup and says what to fix, in plain
@@ -180,6 +182,39 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
       });
     } else {
       add({ id: "env", status: "ok", title: `Keys file: ${envShown}${state === "ignored" ? " (ignored by git)" : ""}` });
+    }
+
+    // Pages read from the site, and evidence such as call notes.
+    const sources = path.join(workspace, SOURCES_DIR);
+    if (fs.existsSync(sources)) {
+      const sourcesState = gitState(sources);
+      if (sourcesState === "tracked" || sourcesState === "not-ignored") {
+        add({
+          id: "sources",
+          status: "problem",
+          title: `git ${sourcesState === "tracked" ? "has committed" : "doesn't ignore"} ${show(sources)}, which can hold private call notes and emails.`,
+          fix:
+            sourcesState === "tracked"
+              ? `Run \`git rm -r --cached ${show(sources)}\`, then add the line "sources/" to ${show(path.join(workspace, FILES.gitignore))}.`
+              : `Add the line "sources/" to ${show(path.join(workspace, FILES.gitignore))}.`,
+        });
+      }
+    }
+    const siteIndex = path.join(workspace, SITE_DIR, "index.json");
+    if (fs.existsSync(siteIndex)) {
+      try {
+        const index = JSON.parse(fs.readFileSync(siteIndex, "utf8")) as { fetchedAt?: string; pages?: unknown[] };
+        add({ id: "site", status: "ok", title: `Site read on ${String(index.fetchedAt ?? "").slice(0, 10)}: ${index.pages?.length ?? 0} pages in ${show(path.join(workspace, SITE_DIR))}.` });
+      } catch {
+        add({ id: "site", status: "warn", title: `${show(siteIndex)} can't be read.`, fix: "Read the site again: npx answerkit learn" });
+      }
+    } else {
+      add({
+        id: "site",
+        status: "optional",
+        title: "Your site hasn't been read yet.",
+        fix: "npx answerkit learn reads your key pages so your agent can draft the brand files from them.",
+      });
     }
   }
 

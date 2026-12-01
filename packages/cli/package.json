@@ -1,6 +1,6 @@
 {
   "name": "answerkit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "GEO and SEO for your coding agent: find out what AI assistants and Google say about your business, fix what blocks you, and track what moved.",
   "license": "MIT",
   "type": "module",
@@ -29,6 +29,6 @@
     "directory": "packages/cli"
   },
   "dependencies": {
-    "@answerkit/core": "0.1.0"
+    "@answerkit/core": "0.2.0"
   }
 }

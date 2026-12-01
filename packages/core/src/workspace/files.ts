@@ -53,3 +53,8 @@ export function findWorkspace(start: string): string | null {
     dir = parent;
   }
 }
+
+/** Adds one line to the workspace's run log: what a command did, with the time. */
+export function appendLog(workspace: string, entry: { command: string; [key: string]: unknown }, now = new Date()) {
+  fs.appendFileSync(path.join(workspace, FILES.log), `${JSON.stringify({ at: now.toISOString(), ...entry })}\n`);
+}

@@ -5,6 +5,7 @@
 #   name     as buyers write it
 #   aliases  optional; other spellings
 #   domains  optional; their domains, such as [example.com]
+#   source   optional; why they are on the list
 #
 # For example:
 #
@@ -12,5 +13,6 @@
 #   - name: Acme
 #     aliases: ["Acme Inc", "Acme.io"]
 #     domains: [acme.io]
+#     source: "named on our comparison page"
 
 competitors: []

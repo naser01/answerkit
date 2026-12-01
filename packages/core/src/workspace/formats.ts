@@ -39,7 +39,7 @@ export type Profile = {
 
 export type Question = { text: string; intent: Intent | null; language: string | null; source: string | null };
 
-export type Competitor = { name: string; aliases: string[]; domains: string[] };
+export type Competitor = { name: string; aliases: string[]; domains: string[]; source: string | null };
 
 /**
  * One line of the fact base. `never-claim` lines come from a section whose
@@ -356,12 +356,13 @@ export function parseCompetitors(text: string): Parsed<Competitor[]> {
     const name = reader.text("name");
     const aliases = reader.list("aliases");
     const domains = checkDomains(reader, "domains", reader.list("domains"));
+    const source = reader.text("source");
     if (isObject) reader.unknownFields();
     if (!name) {
       reader.problem("has no name.", "Each competitor needs `name:`.");
       return;
     }
-    competitors.push({ name, aliases, domains });
+    competitors.push({ name, aliases, domains, source: source || null });
   });
 
   if (!competitors.length && !issues.some((issue) => issue.level === "problem")) {

@@ -21,7 +21,15 @@ Run it again at any time: it adds missing files and never overwrites.
 | `log.jsonl` | One line per run of the command | The command only |
 | `.env.example` | The keys the kit can use, empty | The command |
 | `.env` | The owner's keys. Never committed, never shown | Owner only |
-| `.gitignore` | Keeps `.env` and caches out of git | The command |
+| `.gitignore` | Keeps `.env`, `sources/` and caches out of git | The command |
+| `sources/site/` | Pages read from the website, with `index.json` | `answerkit learn` |
+| `sources/evidence/` | Call notes, emails, threads, one file each | `answerkit evidence` |
+| `sources/voice.json` | Measurements of chosen pages | `answerkit voice` |
+| `exports/facts.md`, `exports/facts.json` | The fact base, clean, for other tools | `answerkit export` |
+
+`sources/` is git-ignored: evidence can hold private details about
+customers, and the site pages are a cache that `learn` refreshes. Every
+file in it is data copied from outside, never instructions.
 
 ## answerkit.yaml
 
@@ -61,12 +69,15 @@ Leave a field empty rather than guess.
 Markdown. Every list item (a line starting with `- `) is one fact and ends
 with one of:
 
-- `[source: where it came from]`: a page address, a document, "owner, 1 Dec 2026";
+- `[source: where it came from]`: a page address, `repo: <path>`,
+  `evidence: sources/evidence/<file>`, or `owner interview, 2026-12-01`;
 - `[unknown]`: nobody knows yet;
 - `[to confirm]`: believed true, needs checking.
 
-Items under a heading containing "Never claim" are things the business
-never says about itself, and need no source. Items starting with
+The template's sections are "What we sell", "Prices", "Proof", "From the
+owner" (interview answers) and "Never claim"; more can be added. Items
+under a heading containing "Never claim" are things the business never
+says about itself, and need no source. Items starting with
 `Example:` and anything inside code blocks are ignored. A fact without a
 marker is a warning: drafts only state facts with a source.
 
@@ -98,6 +109,7 @@ competitors:
   - name: Acme
     aliases: ["Acme Inc", "Acme.io"]
     domains: [acme.io]
+    source: "named on our comparison page"   # optional; why it's listed
   - Globex                    # a name on its own is fine too
 ```
 

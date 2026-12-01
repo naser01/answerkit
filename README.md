@@ -14,9 +14,10 @@ Gemini. The `answerkit` command does the exact work (files, API calls,
 counting, checks); the kit's skills tell the agent how to do the rest.
 You bring your own API keys, and nothing is published without your OK.
 
-> **Status: early.** This release creates a workspace and checks the setup
-> (`init` and `doctor`). Tracking, the audit, the content plan, writing and
-> publishing come in the next releases.
+> **Status: early.** This release sets a business up: it creates the
+> workspace, learns from the website and the owner, and drafts the brand
+> files (profile, facts, voice, buyer questions, competitors). Tracking, the
+> audit, the content plan, writing and publishing come in the next releases.
 
 ## Quick start
 
@@ -65,6 +66,8 @@ answerkit/
 ├── questions.yaml     questions buyers ask AI assistants
 ├── competitors.yaml   who buyers compare you with
 ├── log.jsonl          what each run did
+├── sources/           pages read from the site, and evidence (git-ignored)
+├── exports/           the fact base as Markdown and JSON
 ├── .env.example       the keys Answerkit can use
 └── .gitignore         keeps .env out of git
 ```
@@ -77,8 +80,12 @@ The formats are described in
 | Command | What it does |
 |---|---|
 | `npx answerkit init [folder] [--site <url>]` | Creates a workspace (default `./answerkit`); adds missing files to an existing one and never overwrites |
-| `npx answerkit doctor [--dir <folder>] [--offline] [--json]` | Checks Node.js, the workspace files, the keys and git, and says what to fix |
-| `npx answerkit help` | Lists commands and options |
+| `npx answerkit doctor [--offline] [--json]` | Checks Node.js, the workspace files, the keys and git, and says what to fix |
+| `npx answerkit learn [--site <url>] [--pages <n>]` | Reads the website's key pages (home, about, pricing, services, comparisons ...) into `sources/site/` |
+| `npx answerkit voice <page...>` | Measures how three to five pages are written: sentence length, reading level, "you" and "we", favourite words |
+| `npx answerkit evidence <file\|url\|-> [--label <text>]` | Keeps call notes, a sales email or a thread in `sources/evidence/` |
+| `npx answerkit export` | Writes the fact base as Markdown and JSON to `exports/` |
+| `npx answerkit help` | Lists commands and options. Every command takes `--dir <folder>` to pick the workspace |
 
 ## This repository
 

@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
-import { BRAND, initWorkspace, InitError, runDoctor, WORKSPACE_DIR, type DoctorReport, type Status } from "@answerkit/core";
+import { BRAND, DEFAULT_PAGES, initWorkspace, InitError, runDoctor, WORKSPACE_DIR, type DoctorReport, type Status } from "@answerkit/core";
+import { CliError, evidence, exportCommand, learn, voice } from "./commands.ts";
 import { colourSupport, makeStyle } from "./terminal.ts";
 
 const VERSION = (JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
@@ -15,12 +16,25 @@ Commands:
                   Adds missing files to an existing one; never overwrites.
       --site <url>    Your website, filled into profile.yaml
   doctor          Check the setup and say what to fix.
-      --dir <folder>  The workspace to check (default: found from here)
       --offline       Don't check keys online
       --json          Print the result as JSON
+  learn           Read your website's key pages into sources/site/.
+      --site <url>    The site to read (default: site in profile.yaml)
+      --pages <n>     How many pages, 1 to 40 (default: ${DEFAULT_PAGES})
+      --json          Print the list of pages as JSON
+  voice <page...> Measure how three to five of your pages are written.
+                  Each page is a web address or a file.
+      --lang <code>   The pages' language (default: as the pages declare)
+      --json          Print the measurements as JSON
+  evidence <file|url|->
+                  Keep call notes, a sales email or a thread as evidence.
+                  Use - to read pasted text from standard input.
+      --label <text>  What it is, such as "Call with a buyer"
+  export          Write the fact base as Markdown and JSON to exports/.
   help            Show this help.
 
 Options:
+  --dir <folder>  The workspace to use (default: found from here)
   -v, --version   Print the version.
 
 Keys go in the workspace's .env file. Type them in yourself; never paste
@@ -119,6 +133,30 @@ export async function main(argv: string[]): Promise<number> {
         return init(rest);
       case "doctor":
         return await doctor(rest);
+      case "learn": {
+        const { values, positionals } = parse(rest, {
+          dir: { type: "string" },
+          site: { type: "string" },
+          pages: { type: "string" },
+          json: { type: "boolean" },
+        });
+        if (positionals.length) throw new UsageError(`learn takes no other arguments; use --site ${positionals[0]}`);
+        return await learn(values as { dir?: string; site?: string; pages?: string; json?: boolean }, style);
+      }
+      case "voice": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, lang: { type: "string" }, json: { type: "boolean" } });
+        return await voice(positionals, values as { dir?: string; lang?: string; json?: boolean }, style);
+      }
+      case "evidence": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, label: { type: "string" } });
+        if (positionals.length > 1) throw new UsageError("evidence takes one file, address or - at a time.");
+        return await evidence(positionals[0], values as { dir?: string; label?: string }, style);
+      }
+      case "export": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" } });
+        if (positionals.length) throw new UsageError("export takes no arguments.");
+        return exportCommand(values as { dir?: string }, style);
+      }
       default:
         throw new UsageError(`Unknown command "${command}".`);
     }
@@ -127,6 +165,10 @@ export async function main(argv: string[]): Promise<number> {
       console.error(error.message);
       if (error instanceof UsageError) console.error("Run `npx answerkit help` for the commands.");
       return 2;
+    }
+    if (error instanceof CliError) {
+      console.error(error.message);
+      return error.code;
     }
     throw error;
   }
