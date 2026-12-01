@@ -1,0 +1,168 @@
+import type { Citation, Usage } from "../providers/types.ts";
+import type { BrandRole, MentionKind, TrackedBrand } from "./mentions.ts";
+
+/**
+ * What an AI visibility check stores, and the interface it is stored
+ * through. The kit keeps checks as plain files (FileCheckStore); the
+ * hosted portal can keep the same records in its database. The run queue,
+ * the budget guard and the report maths only ever talk to a CheckStore.
+ *
+ * Every record is added, never changed, so a check that is cut off at any
+ * point can be resumed from what was stored: a job with an answer is never
+ * asked again, and a paid call that was started but never recorded is
+ * counted at the most it could have cost.
+ */
+
+export const CHECK_FORMAT = 1;
+
+export type CheckStatus = "planned" | "running" | "stopped" | "done" | "failed";
+
+export type CheckQuestion = { id: string; text: string; intent: string | null; language: string | null };
+
+/** Ask each listed question `attempts` times on one assistant (surface). */
+export type PlanItem = { surface: string; attempts: number; questions: string[] };
+
+export type CheckRun = {
+  format: number;
+  /** The folder name: the date the check started, such as 2026-12-01. */
+  id: string;
+  label: string;
+  createdAt: string;
+  finishedAt: string | null;
+  status: CheckStatus;
+  notes: string | null;
+  /** The model that finds brands in answers. */
+  extractModel: string;
+  /** Your brand first, then competitors, as they were when the check started. */
+  brands: TrackedBrand[];
+  /** In report order. */
+  questions: CheckQuestion[];
+  plan: PlanItem[];
+};
+
+/** A job is one question asked once on one assistant: `<surface>/<question id>/<attempt>`. */
+export function jobKey(surface: string, questionId: string, attempt: number) {
+  return `${surface}/${questionId}/${attempt}`;
+}
+
+export type Stage = "answer" | "extract";
+
+/** Written just before a paid call, with the most it could cost. */
+export type CallRecord = { call: string; job: string; stage: Stage; at: string; maxUsd: number };
+
+export type AnswerRecord = {
+  call: string;
+  job: string;
+  question: string;
+  surface: string;
+  attempt: number;
+  at: string;
+  /** The model id the provider reported (may include a dated snapshot). */
+  model: string;
+  text: string;
+  citations: Citation[];
+  usage: Usage;
+  searchCalls: number;
+  costUsd: number;
+  costSource: "provider" | "estimate";
+  latencyMs: number;
+  raw?: Record<string, unknown>;
+};
+
+export type MentionRecord = {
+  /** As written in the answer. */
+  name: string;
+  /** nameKey(name): spellings of the same name share it. */
+  key: string;
+  kind: MentionKind | null;
+  recommended: boolean;
+  /** The tracked brand it matched, if any. */
+  brand: string | null;
+  role: BrandRole | null;
+  snippet: string;
+};
+
+export type ExtractionRecord = {
+  call: string;
+  job: string;
+  at: string;
+  model: string;
+  costUsd: number;
+  /** Your brand is named in the answer (by the model's list or, failing that, by plain text search). */
+  named: boolean;
+  /** Where your brand comes in the answer's list of brands, from 1. */
+  position: number | null;
+  mentions: MentionRecord[];
+};
+
+export type FailureRecord = { call: string; job: string; stage: Stage; at: string; error: string };
+
+export type CheckRecords = {
+  calls: CallRecord[];
+  answers: AnswerRecord[];
+  extractions: ExtractionRecord[];
+  failures: FailureRecord[];
+  /** Lines that couldn't be read (a write cut off by a crash). */
+  damaged: number;
+};
+
+export interface CheckStore {
+  /** Check ids, oldest first. */
+  listChecks(): Promise<string[]>;
+  loadCheck(id: string): Promise<CheckRun | null>;
+  /** Creates or replaces the check's run record. */
+  saveCheck(run: CheckRun): Promise<void>;
+  records(id: string): Promise<CheckRecords>;
+  addCall(id: string, record: CallRecord): Promise<void>;
+  addAnswer(id: string, record: AnswerRecord): Promise<void>;
+  addExtraction(id: string, record: ExtractionRecord): Promise<void>;
+  addFailure(id: string, record: FailureRecord): Promise<void>;
+  /**
+   * Claims the check for this process, so two runs can't work on it at
+   * once. Returns the release function, or throws CheckBusy.
+   */
+  lock(id: string): Promise<() => Promise<void>>;
+}
+
+export class CheckBusy extends Error {}
+
+/** The first answer and extraction stored for each job (later duplicates are ignored). */
+export function recordsByJob(records: CheckRecords) {
+  const answers = new Map<string, AnswerRecord>();
+  for (const answer of records.answers) if (!answers.has(answer.job)) answers.set(answer.job, answer);
+  const extractions = new Map<string, ExtractionRecord>();
+  for (const extraction of records.extractions) {
+    if (!extractions.has(extraction.job) && answers.has(extraction.job)) extractions.set(extraction.job, extraction);
+  }
+  return { answers, extractions };
+}
+
+export type Spend = { answers: number; extraction: number; unrecorded: number; total: number };
+
+/**
+ * What a check has cost: answers and extraction as the providers reported
+ * (or as list prices give), plus calls that were started but never
+ * recorded, at the most each could have cost. `since` limits it to
+ * records from that time on (for the monthly cap).
+ */
+export function spendOf(records: CheckRecords, since?: Date): Spend {
+  const from = since ? since.getTime() : -Infinity;
+  const inRange = (at: string) => Date.parse(at) >= from;
+  const settled = new Set<string>();
+  let answers = 0;
+  let extraction = 0;
+  for (const record of records.answers) {
+    settled.add(record.call);
+    if (inRange(record.at)) answers += record.costUsd;
+  }
+  for (const record of records.extractions) {
+    settled.add(record.call);
+    if (inRange(record.at)) extraction += record.costUsd;
+  }
+  for (const record of records.failures) settled.add(record.call);
+  let unrecorded = 0;
+  for (const call of records.calls) {
+    if (!settled.has(call.call) && inRange(call.at)) unrecorded += call.maxUsd;
+  }
+  return { answers, extraction, unrecorded, total: answers + extraction + unrecorded };
+}

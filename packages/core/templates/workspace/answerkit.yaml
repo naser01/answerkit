@@ -28,3 +28,9 @@ answers_per_question: 2
 caps:
   per_run_usd: 2
   per_month_usd: 10
+
+# Optional: your Google Search Console property, so each check also records
+# Google Search clicks, impressions and position. Write it as Search Console
+# names it: sc-domain:example.com, or https://www.example.com/ for a URL
+# prefix. Needs GOOGLE_SERVICE_ACCOUNT_FILE in .env.
+# search_console: sc-domain:example.com

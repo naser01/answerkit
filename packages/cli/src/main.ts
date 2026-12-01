@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
-import { BRAND, DEFAULT_PAGES, initWorkspace, InitError, runDoctor, WORKSPACE_DIR, type DoctorReport, type Status } from "@answerkit/core";
+import { BRAND, DEFAULT_PAGES, initWorkspace, InitError, REUSE_DAYS, runDoctor, WORKSPACE_DIR, type DoctorReport, type Status } from "@answerkit/core";
 import { CliError, evidence, exportCommand, learn, voice } from "./commands.ts";
+import { answers, check, report, type CheckOptions } from "./tracking.ts";
 import { colourSupport, makeStyle } from "./terminal.ts";
 
 const VERSION = (JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
@@ -31,6 +32,24 @@ Commands:
                   Use - to read pasted text from standard input.
       --label <text>  What it is, such as "Call with a buyer"
   export          Write the fact base as Markdown and JSON to exports/.
+  check           Ask your buyer questions on each assistant and store the
+                  answers, the brands they name and the pages they cite.
+                  Without --yes it only shows what that would cost.
+      --yes           Start (or finish) the check, within the caps in answerkit.yaml
+      --new           Start a new check even if the last one is under ${REUSE_DAYS} days old
+      --questions <n> Only the first n questions
+      --answers <n>   Answers per question per assistant (default: answerkit.yaml)
+      --assistants <keys>  Comma-separated assistant keys (default: answerkit.yaml)
+      --concurrency <n>    Questions asked at once, 1 to 8 (default: 4)
+      --json          Print the quote (or the result) as JSON
+  report [check]  Write the report for a check (default: the latest) to
+                  reports/ as Markdown and HTML.
+      --json          Print the report data as JSON
+  answers [check] Print a check's answers, for reading or review.
+      --named         Only answers that name you
+      --question <n>  Only question n (as numbered in questions.yaml)
+      --assistant <key>  Only one assistant
+      --json          Print them as JSON
   help            Show this help.
 
 Options:
@@ -156,6 +175,36 @@ export async function main(argv: string[]): Promise<number> {
         const { values, positionals } = parse(rest, { dir: { type: "string" } });
         if (positionals.length) throw new UsageError("export takes no arguments.");
         return exportCommand(values as { dir?: string }, style);
+      }
+      case "check": {
+        const { values, positionals } = parse(rest, {
+          dir: { type: "string" },
+          yes: { type: "boolean" },
+          new: { type: "boolean" },
+          questions: { type: "string" },
+          answers: { type: "string" },
+          assistants: { type: "string" },
+          concurrency: { type: "string" },
+          json: { type: "boolean" },
+        });
+        if (positionals.length) throw new UsageError("check takes no other arguments.");
+        return await check(values as CheckOptions, style);
+      }
+      case "report": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, json: { type: "boolean" } });
+        if (positionals.length > 1) throw new UsageError("report takes one check at most.");
+        return await report(positionals[0], values as { dir?: string; json?: boolean }, style);
+      }
+      case "answers": {
+        const { values, positionals } = parse(rest, {
+          dir: { type: "string" },
+          named: { type: "boolean" },
+          question: { type: "string" },
+          assistant: { type: "string" },
+          json: { type: "boolean" },
+        });
+        if (positionals.length > 1) throw new UsageError("answers takes one check at most.");
+        return await answers(positionals[0], values as { dir?: string; named?: boolean; question?: string; assistant?: string; json?: boolean });
       }
       default:
         throw new UsageError(`Unknown command "${command}".`);

@@ -3,7 +3,7 @@ kit: 1
 name: answerkit
 title: Answerkit
 summary: GEO and SEO for your coding agent. Find out what AI assistants and Google say about your business, fix what blocks you, write the pages most worth publishing, and track what moved.
-release: 0.2.0
+release: 0.3.0
 license: MIT
 entry: answerkit-setup
 workflows:
@@ -15,6 +15,10 @@ workflows:
     title: Add evidence
     skill: answerkit-evidence
     summary: Keep call notes, sales emails or threads as evidence and pull buyer questions and facts out of them.
+  - id: track
+    title: Track AI visibility
+    skill: answerkit-tracking
+    summary: Quote and run the weekly check of what AI assistants say, within the spending caps; flag wrong statements; explain the report and what moved.
 uses:
   hosts:
     - registry.npmjs.org
@@ -22,10 +26,12 @@ uses:
     - platform.openai.com
     - openrouter.ai
     - oauth2.googleapis.com
+    - searchconsole.googleapis.com
     - nodejs.org
   effects:
     - read
     - write
+    - spend
 ---
 
 # Answerkit
@@ -35,18 +41,20 @@ in Google. You run it through your coding agent: the `answerkit` command
 does the exact work (files, fetching, counting, checks) and the skills
 tell the agent how to do the rest.
 
-This release sets the business up: it learns from the website, the
+This release sets the business up (it learns from the website, the
 repository and the owner, and drafts the brand files every later job is
-built from. Tracking, the audit, the content plan, writing and publishing
-are added in later releases.
+built from) and tracks it: what AI assistants say about the business each
+week, who they recommend instead, which sites they rely on, and what
+moved. The audit, the content plan, writing and publishing are added in
+later releases.
 
 ## Before the first run
 
 - Node.js 22 or newer.
 - The business's website address.
-- For tracking later: an OpenAI key (ChatGPT), an OpenRouter key
+- For tracking: an OpenAI key (ChatGPT), an OpenRouter key
   (Perplexity, Gemini, Claude and Grok), or both. Optional: a Google
-  service account, for Search Console and Analytics.
+  service account, for Search Console.
 
 The owner types the keys into the workspace's `.env` file. The agent never
 asks for a key in chat and never reads, prints or commits that file.
@@ -58,11 +66,15 @@ asks for a key in chat and never reads, prints or commits that file.
 - `npx answerkit voice` measures how chosen pages are written.
 - `npx answerkit evidence` keeps call notes, emails and threads.
 - `npx answerkit export` writes the fact base as Markdown and JSON.
+- `npx answerkit check` quotes a check; `--yes` runs it within the caps.
+- `npx answerkit report` writes the report as Markdown and HTML.
+- `npx answerkit answers` prints a check's answers for review.
 - `npx answerkit doctor` checks the setup and says what to fix.
 
 ## The workspace
 
 Plain files the owner can read and edit: settings, profile, facts, voice,
 buyer questions and competitors, plus `sources/` (git-ignored) for what was
-read from the web and the owner's evidence. The formats are described in
+read from the web and the owner's evidence, `checks/` for every answer
+stored, and `reports/`. The formats are described in
 `skills/answerkit-setup/references/workspace-files.md`.

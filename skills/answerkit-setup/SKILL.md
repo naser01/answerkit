@@ -71,6 +71,10 @@ couldn't find.** The owner's time is the scarce thing.
    questions grouped by intent; the competitors with their sources; the
    voice in two or three lines. Apply their corrections, run doctor again,
    and say what's set up and what's left (keys, if doctor still lists them).
+10. **Offer a baseline check.** Once doctor shows an assistant ready, quote
+    the first AI visibility check (`npx answerkit check`) and, if the
+    owner agrees to the cost, run it following the answerkit-tracking
+    skill. It is the baseline every later week is compared with.
 
 ## Reference
 

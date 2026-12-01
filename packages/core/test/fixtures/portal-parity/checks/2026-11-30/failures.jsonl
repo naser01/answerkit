@@ -1,0 +1,4 @@
+{"call":"c-a005-41731","job":"or-gemini-web/00000000-0000-4000-8000-000000000001/1","stage":"answer","at":"2026-11-30T09:16:45.000Z","error":"synthetic failure"}
+{"call":"c-a020-204367","job":"openai-luna-web/00000000-0000-4000-8000-000000000003/1","stage":"answer","at":"2026-11-30T09:17:00.000Z","error":"synthetic failure"}
+{"call":"c-a025-426959","job":"or-perplexity-sonar/00000000-0000-4000-8000-000000000005/2","stage":"answer","at":"2026-11-30T09:17:05.000Z","error":"synthetic failure"}
+{"call":"c-a029-79484","job":"or-gemini-web/00000000-0000-4000-8000-000000000005/2","stage":"answer","at":"2026-11-30T09:17:09.000Z","error":"synthetic failure"}

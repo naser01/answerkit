@@ -1,0 +1,17 @@
+{
+  "model": "gpt-5.6-luna-2026-11-01",
+  "status": "completed",
+  "output": [
+    {
+      "type": "message",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "{\"mentions\":[{\"name\":\"Acme Analytics\",\"kind\":\"software\",\"recommended\":true,\"snippet\":\"Acme Analytics is the simplest choice\"},{\"name\":\"Bolt Metrics\",\"kind\":\"software\",\"recommended\":true,\"snippet\":\"Bolt Metrics suits shops that want deeper funnels\"},{\"name\":\"Delta Insights\",\"kind\":\"software\",\"recommended\":false,\"snippet\":\"reviewers also mention Delta Insights\"},{\"name\":\"acme analytics\",\"kind\":\"software\",\"recommended\":true,\"snippet\":\"repeat\"}]}",
+          "annotations": []
+        }
+      ]
+    }
+  ],
+  "usage": { "input_tokens": 900, "input_tokens_details": { "cached_tokens": 0 }, "output_tokens": 120 }
+}

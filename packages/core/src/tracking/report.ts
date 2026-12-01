@@ -1,0 +1,334 @@
+import { SURFACES } from "../surfaces.ts";
+import { recordsByJob, type CheckRecords, type CheckRun, type CheckStore, type MentionRecord } from "./store.ts";
+
+/* ---------------------------------------------------------------
+   The report maths: everything the report shows, computed from one
+   check. Counts only answers that were asked and parsed.
+
+   Ported from the Growth Avenue portal's report-data.ts and kept in
+   step with it: fed the same answers, both give the same numbers, in
+   the same order.
+   --------------------------------------------------------------- */
+
+export type ReportAnswer = {
+  surfaceKey: string;
+  assistant: string;
+  attempt: number;
+  named: boolean;
+  position: number | null;
+  recommended: string[];
+  citations: { url: string; domain: string; title: string | null }[];
+  text: string;
+};
+
+export type Report = {
+  check: { id: string; label: string; createdAt: string; finishedAt: string | null; status: string };
+  brand: { name: string; domains: string[] };
+  assistants: {
+    key: string;
+    assistant: string;
+    label: string;
+    answers: number;
+    named: number;
+    avgPosition: number | null;
+    ownSiteCited: number;
+  }[];
+  totals: { answers: number; named: number; questions: number; samples: number };
+  leaderboard: { name: string; answers: number; share: number; avgPosition: number; isSelf: boolean }[];
+  sites: { domain: string; answers: number; isOwn: boolean }[];
+  questions: { id: string; text: string; intent: string | null; named: number; total: number; answers: ReportAnswer[] }[];
+};
+
+type AssistantStats = Report["assistants"][number] & { positions: number[] };
+type BoardEntry = { name: string; answers: number; positions: number[]; isSelf: boolean };
+type QuestionEntry = Report["questions"][number];
+
+export const isOwnDomain = (domain: string, own: string[]) => own.some((site) => domain === site || domain.endsWith(`.${site}`));
+
+/** Code-point order, the same on every machine. */
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** The counted rows of a check (asked and parsed), in report order: question, then assistant key, then attempt. */
+export function countedRows(run: CheckRun, records: CheckRecords) {
+  const { answers, extractions } = recordsByJob(records);
+  const questionIndex = new Map(run.questions.map((question, index) => [question.id, index]));
+  const rows = [];
+  for (const [job, answer] of answers) {
+    const extraction = extractions.get(job);
+    const index = questionIndex.get(answer.question);
+    if (!extraction || index === undefined) continue;
+    rows.push({ answer, extraction, question: run.questions[index], index });
+  }
+  return rows.sort(
+    (a, b) => a.index - b.index || byText(a.answer.surface, b.answer.surface) || a.answer.attempt - b.answer.attempt,
+  );
+}
+
+export function buildReport(run: CheckRun, records: CheckRecords): Report {
+  const rows = countedRows(run, records);
+  const brand = run.brands.find((item) => item.role === "self");
+  const ownDomains: string[] = brand?.domains ?? [];
+
+  const assistantStats = new Map<string, AssistantStats>();
+  // Leaderboard: recommended brands, counted once per answer
+  const board = new Map<string, BoardEntry>();
+  // Sites cited, counted once per answer
+  const sites = new Map<string, number>();
+  const questions = new Map<string, QuestionEntry>();
+
+  for (const row of rows) {
+    const surfaceKey = row.answer.surface;
+    const surface = SURFACES[surfaceKey];
+    const answerMentions: MentionRecord[] = row.extraction.mentions ?? [];
+    const answerCitations = (row.answer.citations ?? []).map((citation) => ({
+      url: citation.url,
+      domain: citation.domain,
+      title: citation.title ?? null,
+    }));
+    const named = Boolean(row.extraction.named);
+    const position = row.extraction.position ?? null;
+
+    const stats: AssistantStats = assistantStats.get(surfaceKey) ?? {
+      key: surfaceKey,
+      assistant: surface?.assistant ?? surfaceKey,
+      label: surface?.label ?? surfaceKey,
+      answers: 0,
+      named: 0,
+      avgPosition: null,
+      ownSiteCited: 0,
+      positions: [],
+    };
+    stats.answers += 1;
+    if (named) stats.named += 1;
+    if (position) stats.positions.push(position);
+    if (answerCitations.some((citation) => isOwnDomain(citation.domain, ownDomains))) stats.ownSiteCited += 1;
+    assistantStats.set(surfaceKey, stats);
+
+    const seen = new Set<string>();
+    let recommendedRank = 0;
+    for (const mention of answerMentions) {
+      if (!mention.recommended) continue;
+      recommendedRank += 1;
+      if (seen.has(mention.key)) continue;
+      seen.add(mention.key);
+      const entry: BoardEntry = board.get(mention.key) ?? {
+        name: mention.name,
+        answers: 0,
+        positions: [],
+        isSelf: mention.role === "self",
+      };
+      entry.answers += 1;
+      entry.positions.push(recommendedRank);
+      if (mention.role === "self") entry.isSelf = true;
+      board.set(mention.key, entry);
+    }
+    // Named in the text but missed by extraction: still count it for the brand.
+    if (named && brand && ![...seen].some((key) => board.get(key)?.isSelf)) {
+      const key = `self:${brand.name}`;
+      const entry: BoardEntry = board.get(key) ?? { name: brand.name, answers: 0, positions: [], isSelf: true };
+      entry.answers += 1;
+      board.set(key, entry);
+    }
+
+    for (const domain of new Set(answerCitations.map((citation) => citation.domain))) {
+      sites.set(domain, (sites.get(domain) ?? 0) + 1);
+    }
+
+    const question: QuestionEntry = questions.get(row.question.id) ?? {
+      id: row.question.id,
+      text: row.question.text,
+      intent: row.question.intent,
+      named: 0,
+      total: 0,
+      answers: [],
+    };
+    question.total += 1;
+    if (named) question.named += 1;
+    question.answers.push({
+      surfaceKey,
+      assistant: surface?.assistant ?? surfaceKey,
+      attempt: row.answer.attempt,
+      named,
+      position,
+      recommended: answerMentions.filter((mention) => mention.recommended).map((mention) => mention.name),
+      citations: answerCitations,
+      text: row.answer.text ?? "",
+    });
+    questions.set(row.question.id, question);
+  }
+
+  const order = Object.keys(SURFACES);
+  const assistants = [...assistantStats.values()]
+    .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
+    .map(({ positions, ...stats }) => ({
+      ...stats,
+      avgPosition: positions.length ? positions.reduce((sum, value) => sum + value, 0) / positions.length : null,
+    }));
+
+  const total = rows.length;
+  const leaderboard = [...board.values()]
+    .map((entry) => ({
+      name: entry.name,
+      answers: entry.answers,
+      share: total ? entry.answers / total : 0,
+      avgPosition: entry.positions.length ? entry.positions.reduce((sum, value) => sum + value, 0) / entry.positions.length : 0,
+      isSelf: entry.isSelf,
+    }))
+    .sort((a, b) => b.answers - a.answers || a.avgPosition - b.avgPosition);
+
+  const maxAttempt = rows.reduce((max, row) => Math.max(max, row.answer.attempt), 1);
+
+  return {
+    check: { id: run.id, label: run.label, createdAt: run.createdAt, finishedAt: run.finishedAt, status: run.status },
+    brand: { name: brand?.name || "Your brand", domains: ownDomains },
+    assistants,
+    totals: {
+      answers: total,
+      named: rows.filter((row) => row.extraction.named).length,
+      questions: questions.size,
+      samples: maxAttempt,
+    },
+    leaderboard,
+    sites: [...sites.entries()]
+      .map(([domain, answers]) => ({ domain, answers, isOwn: isOwnDomain(domain, ownDomains) }))
+      .sort((a, b) => b.answers - a.answers),
+    questions: [...questions.values()],
+  };
+}
+
+export async function loadReport(store: CheckStore, id: string): Promise<Report | null> {
+  const run = await store.loadCheck(id);
+  return run ? buildReport(run, await store.records(id)) : null;
+}
+
+/** One check on the trend line: how often you were named, overall and per assistant. */
+export type TrendPoint = {
+  id: string;
+  label: string;
+  at: string;
+  answers: number;
+  named: number;
+  /** By assistant name, as on the portal's trend lines. */
+  assistants: Record<string, { answers: number; named: number }>;
+};
+
+/** A check's point on the trend line, or null when it has no counted answers. */
+export function trendPoint(run: CheckRun, records: CheckRecords): TrendPoint | null {
+  const rows = countedRows(run, records);
+  if (!rows.length) return null;
+  const point: TrendPoint = { id: run.id, label: run.label, at: run.finishedAt ?? run.createdAt, answers: 0, named: 0, assistants: {} };
+  for (const row of rows) {
+    const named = Boolean(row.extraction.named);
+    point.answers += 1;
+    if (named) point.named += 1;
+    const assistant = SURFACES[row.answer.surface]?.assistant ?? row.answer.surface;
+    const entry = point.assistants[assistant] ?? { answers: 0, named: 0 };
+    entry.answers += 1;
+    if (named) entry.named += 1;
+    point.assistants[assistant] = entry;
+  }
+  return point;
+}
+
+/** Every check with counted answers, oldest first. */
+export async function loadTrend(store: CheckStore): Promise<TrendPoint[]> {
+  const points: TrendPoint[] = [];
+  for (const id of await store.listChecks()) {
+    const run = await store.loadCheck(id);
+    if (!run) continue;
+    const point = trendPoint(run, await store.records(id));
+    if (point) points.push(point);
+  }
+  return points;
+}
+
+/* ---------------------------------------------------------------
+   Against the last check.
+   --------------------------------------------------------------- */
+
+export type Rate = { named: number; answers: number };
+
+/**
+ * The change in a rate, in percentage points, and the margin a change
+ * must pass to be more than the usual difference between two samples
+ * this size (about 95%; answers vary between runs).
+ */
+export function rateChange(now: Rate, before: Rate) {
+  const p1 = now.answers ? now.named / now.answers : 0;
+  const p0 = before.answers ? before.named / before.answers : 0;
+  const change = (p1 - p0) * 100;
+  // A little smoothing so 0 of 10 against 0 of 10 still has a margin.
+  const smooth = (rate: Rate) => (rate.named + 1) / (rate.answers + 2);
+  const variance = (rate: Rate) => (smooth(rate) * (1 - smooth(rate))) / Math.max(1, rate.answers);
+  const margin = 196 * Math.sqrt(variance(now) + variance(before));
+  return { change, margin, clear: now.answers > 0 && before.answers > 0 && Math.abs(change) > margin };
+}
+
+export type Comparison = {
+  previous: { id: string; label: string; createdAt: string; answers: number; named: number };
+  overall: { now: Rate; before: Rate } & ReturnType<typeof rateChange>;
+  assistants: ({ key: string; assistant: string; now: Rate; before: Rate | null } & Partial<ReturnType<typeof rateChange>>)[];
+  questions: { id: string; text: string; now: Rate; before: Rate | null }[];
+  leaderboard: { name: string; isSelf: boolean; now: number; before: number | null; shareNow: number; shareBefore: number | null }[];
+  sites: { added: string[]; dropped: string[] };
+  ownSiteCited: { now: number; before: number };
+};
+
+/** What moved since the previous check. */
+export function compareReports(current: Report, previous: Report): Comparison {
+  const rate = (named: number, answers: number): Rate => ({ named, answers });
+  const overallNow = rate(current.totals.named, current.totals.answers);
+  const overallBefore = rate(previous.totals.named, previous.totals.answers);
+
+  const assistants = current.assistants.map((assistant) => {
+    const before = previous.assistants.find((item) => item.key === assistant.key);
+    const now = rate(assistant.named, assistant.answers);
+    const then = before ? rate(before.named, before.answers) : null;
+    return { key: assistant.key, assistant: assistant.assistant, now, before: then, ...(then ? rateChange(now, then) : {}) };
+  });
+
+  const questions = current.questions.map((question) => {
+    const before = previous.questions.find((item) => item.id === question.id);
+    return { id: question.id, text: question.text, now: rate(question.named, question.total), before: before ? rate(before.named, before.total) : null };
+  });
+
+  const key = (name: string) => name.toLowerCase();
+  const top = current.leaderboard.slice(0, 10);
+  const dropped = previous.leaderboard.slice(0, 10).filter((entry) => !top.some((item) => key(item.name) === key(entry.name)));
+  const leaderboard = [...top, ...dropped].map((entry) => {
+    const now = current.leaderboard.find((item) => key(item.name) === key(entry.name));
+    const before = previous.leaderboard.find((item) => key(item.name) === key(entry.name));
+    return {
+      name: entry.name,
+      isSelf: entry.isSelf,
+      now: now?.answers ?? 0,
+      before: before ? before.answers : null,
+      shareNow: now?.share ?? 0,
+      shareBefore: before ? before.share : null,
+    };
+  });
+
+  const topSites = (report: Report) => report.sites.slice(0, 15).map((site) => site.domain);
+  const sitesNow = topSites(current);
+  const sitesBefore = topSites(previous);
+  const own = (report: Report) => report.assistants.reduce((sum, assistant) => sum + assistant.ownSiteCited, 0);
+
+  return {
+    previous: {
+      id: previous.check.id,
+      label: previous.check.label,
+      createdAt: previous.check.createdAt,
+      answers: previous.totals.answers,
+      named: previous.totals.named,
+    },
+    overall: { now: overallNow, before: overallBefore, ...rateChange(overallNow, overallBefore) },
+    assistants,
+    questions,
+    leaderboard,
+    sites: {
+      added: sitesNow.filter((domain) => !sitesBefore.includes(domain)),
+      dropped: sitesBefore.filter((domain) => !sitesNow.includes(domain)),
+    },
+    ownSiteCited: { now: own(current), before: own(previous) },
+  };
+}

@@ -181,6 +181,49 @@ export async function ask(params: AskParams): Promise<AskResult> {
   return parseResponse(json, params, Date.now() - started);
 }
 
+/** Reads a structured (JSON schema) reply. Exported for tests. */
+export function parseStructured<T>(json: ChatResponse, model: string): { data: T; costUsd: number } {
+  if (json.error) throw new Error(`OpenRouter error ${json.error.code ?? ""}: ${json.error.message ?? ""}`.trim());
+  const choice = json.choices?.[0];
+  if (choice?.error || choice?.finish_reason === "error") {
+    throw new Error(`OpenRouter: structured call failed (${choice.error?.message ?? "error"})`);
+  }
+  if (choice?.finish_reason === "length") throw new Error("OpenRouter: structured reply was cut off (length)");
+  const text = contentText(choice?.message?.content);
+  if (!text) throw new Error(`OpenRouter: empty structured reply (${choice?.finish_reason ?? "no choice"})`);
+  const usage: Usage = {
+    inputTokens: json.usage?.prompt_tokens ?? 0,
+    cachedTokens: json.usage?.prompt_tokens_details?.cached_tokens ?? 0,
+    outputTokens: json.usage?.completion_tokens ?? 0,
+    reasoningTokens: 0,
+  };
+  const reported = typeof json.usage?.cost === "number" ? json.usage.cost : null;
+  return { data: JSON.parse(text) as T, costUsd: reported ?? costUsd(model, usage) };
+}
+
+/**
+ * Calls a model with a strict JSON schema through OpenRouter's
+ * `response_format` and returns the parsed object.
+ */
+export async function structured<T>(params: {
+  model: string;
+  instructions: string;
+  input: string;
+  name: string;
+  schema: Record<string, unknown>;
+}): Promise<{ data: T; costUsd: number }> {
+  const json = await post({
+    model: params.model,
+    messages: [
+      { role: "system", content: params.instructions },
+      { role: "user", content: params.input },
+    ],
+    reasoning: { effort: "low" },
+    response_format: { type: "json_schema", json_schema: { name: params.name, strict: true, schema: params.schema } },
+  });
+  return parseStructured<T>(json, params.model);
+}
+
 /**
  * Spendable OpenRouter balance in USD: the lower of the account's credit
  * and the key's own remaining limit. Free to call. Null if unknown.

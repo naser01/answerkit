@@ -1,0 +1,23 @@
+{
+  "id": "gen-synthetic-1",
+  "model": "perplexity/sonar",
+  "provider": "Perplexity",
+  "choices": [
+    {
+      "finish_reason": "stop",
+      "message": {
+        "content": "Popular picks include Bolt Metrics and Crate. Both have free trials.",
+        "annotations": [
+          { "type": "url_citation", "url_citation": { "url": "https://bolt.example/", "title": "Bolt Metrics" } },
+          { "type": "url_citation", "url_citation": { "url": "https://www.g2.example/categories/analytics", "title": null } }
+        ]
+      }
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 800,
+    "completion_tokens": 300,
+    "cost": 0.0062,
+    "server_tool_use_details": { "web_search_requests": 1 }
+  }
+}

@@ -14,10 +14,11 @@ Gemini. The `answerkit` command does the exact work (files, API calls,
 counting, checks); the kit's skills tell the agent how to do the rest.
 You bring your own API keys, and nothing is published without your OK.
 
-> **Status: early.** This release sets a business up: it creates the
+> **Status: early.** This release sets a business up (it creates the
 > workspace, learns from the website and the owner, and drafts the brand
-> files (profile, facts, voice, buyer questions, competitors). Tracking, the
-> audit, the content plan, writing and publishing come in the next releases.
+> files) and tracks it: a weekly check of what ChatGPT, Perplexity, Gemini,
+> Claude and Grok say, within spending caps you set. The audit, the content
+> plan, writing and publishing come in the next releases.
 
 ## Quick start
 
@@ -47,6 +48,29 @@ keys with free calls (`--offline` skips them). It exits with code 1 only
 when something must be fixed, and `--json` gives the same result to your
 agent.
 
+### Your first check
+
+```sh
+npx answerkit check          # shows what it would cost; spends nothing
+npx answerkit check --yes    # asks, within the caps in answerkit.yaml
+```
+
+Each buyer question is asked several times on each assistant. Every answer
+is stored in full under `answerkit/checks/<date>/`, with the brands it
+names (in order, and whether it recommends them) and the pages it cites.
+The report (`answerkit/reports/<date>.md` and a self-contained `.html`)
+shows how often you are named, by assistant and by question, who is
+recommended instead, which sites the answers rely on, what moved since the
+last check (with sample sizes), and, once your agent has reviewed the
+answers, what they get wrong about you.
+
+**Cost control.** You see a quote before anything is spent. A check never
+starts a call that could take spending past the per-check or monthly cap,
+counting each call at the most it could cost until its real cost is known.
+If a check is cut off (the cap, Ctrl-C, a crash), `check --yes` picks it up
+again without asking anything twice, and within seven days it adds to the
+last check instead of starting over.
+
 ### With your coding agent
 
 Point the agent at this repository's [`kit.md`](kit.md). The kit follows
@@ -68,6 +92,8 @@ answerkit/
 ├── log.jsonl          what each run did
 ├── sources/           pages read from the site, and evidence (git-ignored)
 ├── exports/           the fact base as Markdown and JSON
+├── checks/            every check: answers, brands named, pages cited, cost
+├── reports/           a report per check, Markdown and HTML
 ├── .env.example       the keys Answerkit can use
 └── .gitignore         keeps .env out of git
 ```
@@ -85,6 +111,9 @@ The formats are described in
 | `npx answerkit voice <page...>` | Measures how three to five pages are written: sentence length, reading level, "you" and "we", favourite words |
 | `npx answerkit evidence <file\|url\|-> [--label <text>]` | Keeps call notes, a sales email or a thread in `sources/evidence/` |
 | `npx answerkit export` | Writes the fact base as Markdown and JSON to `exports/` |
+| `npx answerkit check [--yes] [--new] [--questions <n>] [--answers <n>] [--assistants <keys>]` | Quotes a check of what AI assistants say; with `--yes`, runs it within the caps and writes the report |
+| `npx answerkit report [check] [--json]` | Writes the report for a check (default: the latest) to `reports/` |
+| `npx answerkit answers [check] [--named] [--question <n>] [--assistant <key>]` | Prints a check's answers, for reading or review |
 | `npx answerkit help` | Lists commands and options. Every command takes `--dir <folder>` to pick the workspace |
 
 ## This repository

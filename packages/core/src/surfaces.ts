@@ -2,7 +2,7 @@ import { loadEnv } from "./env.ts";
 import { ask as askOpenAI } from "./providers/openai.ts";
 import { ask as askOpenRouter, openRouterBalance } from "./providers/openrouter.ts";
 import type { AskResult, WebMode } from "./providers/types.ts";
-import { worstCaseUsd } from "./pricing.ts";
+import { typicalUsd, worstCaseUsd } from "./pricing.ts";
 
 /**
  * Every way we can ask a question. The report shows `assistant`; the
@@ -132,4 +132,8 @@ export function askOn(surface: Surface, question: string): Promise<AskResult> {
 
 export function worstCaseFor(surface: Surface) {
   return worstCaseUsd(surface.model, surface.web !== "none");
+}
+
+export function typicalFor(surface: Surface) {
+  return typicalUsd(surface.model, surface.web !== "none");
 }

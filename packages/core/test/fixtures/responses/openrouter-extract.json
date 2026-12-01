@@ -1,0 +1,13 @@
+{
+  "id": "gen-synthetic-2",
+  "model": "openai/gpt-5.6-luna",
+  "choices": [
+    {
+      "finish_reason": "stop",
+      "message": {
+        "content": "{\"mentions\":[{\"name\":\"Bolt Metrics\",\"kind\":\"software\",\"recommended\":true,\"snippet\":\"Popular picks include Bolt Metrics\"},{\"name\":\"Crate\",\"kind\":\"software\",\"recommended\":true,\"snippet\":\"and Crate\"}]}"
+      }
+    }
+  ],
+  "usage": { "prompt_tokens": 700, "completion_tokens": 90, "cost": 0.00025 }
+}

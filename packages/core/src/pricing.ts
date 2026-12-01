@@ -47,11 +47,38 @@ export function costUsd(model: string, usage: TokenUsage, searchCalls = 0): numb
   );
 }
 
-/** A deliberately high guess used to stop a run before it can overspend. */
+/**
+ * A deliberately high guess used to stop a run before it can overspend:
+ * the spending caps count every call at this until its real cost is
+ * known. Answers from search averaged 24,000 tokens read and two searches
+ * in November 2026, and the largest seen was under 60% of this.
+ */
 export function worstCaseUsd(model: string, searches: boolean): number {
   return costUsd(
     model,
-    { inputTokens: searches ? 60_000 : 2_000, cachedTokens: 0, outputTokens: 5_000 },
-    searches ? 5 : 0,
+    { inputTokens: searches ? 100_000 : 4_000, cachedTokens: 0, outputTokens: 6_000 },
+    searches ? 8 : 0,
   );
+}
+
+/**
+ * What one answer usually costs, for quotes before anything has been
+ * asked: about 24,000 tokens read and 1,800 written with two searches
+ * (an answer from search), or 300 read and 1,000 written without.
+ * Measured on gpt-5.6-luna answers in November 2026; later quotes use
+ * what the workspace's own checks actually cost.
+ */
+export function typicalUsd(model: string, searches: boolean): number {
+  return costUsd(
+    model,
+    { inputTokens: searches ? 24_000 : 300, cachedTokens: 0, outputTokens: searches ? 1_800 : 1_000 },
+    searches ? 2 : 0,
+  );
+}
+
+/** Finding the brands in one answer: at most and usually (question, answer and the listed brands). */
+export function extractionUsd(model: string, kind: "worst" | "typical"): number {
+  return kind === "worst"
+    ? costUsd(model, { inputTokens: 8_000, cachedTokens: 0, outputTokens: 5_000 })
+    : costUsd(model, { inputTokens: 2_000, cachedTokens: 0, outputTokens: 600 });
 }

@@ -1,5 +1,6 @@
 import { parseDocument } from "yaml";
 import { SURFACES } from "../surfaces.ts";
+import { validProperty } from "../tracking/search-console.ts";
 import { WORKSPACE_FORMAT } from "./files.ts";
 
 /**
@@ -23,6 +24,8 @@ export type Settings = {
   /** How many times each question is asked on each assistant per check. */
   answersPerQuestion: number;
   caps: { perRunUsd: number; perMonthUsd: number };
+  /** Google Search Console property, such as sc-domain:example.com (optional). */
+  searchConsole: string | null;
 };
 
 export type Profile = {
@@ -60,6 +63,7 @@ export const DEFAULT_SETTINGS: Settings = {
   assistants: [],
   answersPerQuestion: 2,
   caps: { perRunUsd: 2, perMonthUsd: 10 },
+  searchConsole: null,
 };
 
 const LANGUAGE = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i;
@@ -228,8 +232,16 @@ export function parseSettings(text: string): Parsed<Settings> {
     }
   }
 
+  const searchConsole = reader.text("search_console") || null;
+  if (searchConsole && !validProperty(searchConsole)) {
+    reader.problem(
+      `\`search_console\` is "${searchConsole}", which isn't a Search Console property.`,
+      "Write it as Search Console names it: sc-domain:example.com for a domain property, or https://www.example.com/ for a URL-prefix one.",
+    );
+  }
+
   reader.unknownFields();
-  return { value: { format, assistants, answersPerQuestion, caps }, issues };
+  return { value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null }, issues };
 }
 
 export function parseProfile(text: string): Parsed<Profile> {

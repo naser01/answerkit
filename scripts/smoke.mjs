@@ -3,6 +3,7 @@
 //   npx answerkit doctor      (no workspace yet: must run and exit 0)
 //   npx answerkit init
 //   npx answerkit doctor      (workspace found, files valid, exit 0)
+//   npx answerkit check       (says what to fill in first, exit 1, spends nothing)
 //
 //   node scripts/smoke.mjs                    pack from this checkout, then run
 //   node scripts/smoke.mjs --tarballs <dir>   run against tarballs packed earlier
@@ -107,6 +108,10 @@ step("npx answerkit doctor --json, after init", ["doctor", "--json", "--offline"
   const bad = report.findings.filter((finding) => finding.id.startsWith("file:") && finding.status === "problem");
   return bad.length ? `file problems: ${bad.map((finding) => finding.title).join("; ")}` : null;
 });
+
+step("npx answerkit check, before the brand files are filled in", ["check"], (r) =>
+  r.status === 1 && /no brand name/.test(r.stderr) ? null : `expected exit 1 saying there's no brand name, got exit ${r.status}`,
+);
 
 if (values.keep) console.log(`Kept ${work}`);
 else fs.rmSync(work, { recursive: true, force: true });

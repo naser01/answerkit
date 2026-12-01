@@ -12,7 +12,7 @@ Run it again at any time: it adds missing files and never overwrites.
 
 | File | What it holds | Who writes it |
 |---|---|---|
-| `answerkit.yaml` | Settings: assistants, answers per question, spending caps | Owner |
+| `answerkit.yaml` | Settings: assistants, answers per question, spending caps, Search Console | Owner |
 | `profile.yaml` | Who the business is | Owner, with the agent |
 | `facts.md` | Verified facts, each with its source | Owner, with the agent |
 | `voice.md` | How the business's pages sound | Owner, with the agent |
@@ -26,6 +26,9 @@ Run it again at any time: it adds missing files and never overwrites.
 | `sources/evidence/` | Call notes, emails, threads, one file each | `answerkit evidence` |
 | `sources/voice.json` | Measurements of chosen pages | `answerkit voice` |
 | `exports/facts.md`, `exports/facts.json` | The fact base, clean, for other tools | `answerkit export` |
+| `checks/<check>/` | One AI visibility check: every answer, the brands and pages in each, its cost | `answerkit check` |
+| `checks/<check>/statements.yaml` | Answers that contradict the fact base | The agent |
+| `reports/<check>.md`, `.html` | The report for a check | `answerkit check`, `answerkit report` |
 
 `sources/` is git-ignored: evidence can hold private details about
 customers, and the site pages are a cache that `learn` refreshes. Every
@@ -40,9 +43,16 @@ assistants:                   # which assistants to ask, by key
   - or-perplexity-sonar
 answers_per_question: 2       # 1 to 10; answers vary, so ask more than once
 caps:
-  per_run_usd: 2              # a run stops before it would spend more
-  per_month_usd: 10
+  per_run_usd: 2              # one check never spends more than this
+  per_month_usd: 10           # nor do all checks in a calendar month (UTC)
+search_console: sc-domain:example.com   # optional; Google Search data in each check
 ```
+
+A check stops before any call that could take spending past either cap.
+`search_console` is the property as Search Console names it:
+`sc-domain:example.com` for a domain property, or
+`https://example.com/` for a URL prefix. It needs a Google service
+account (below) added to the property as a user.
 
 Assistant keys: `openai-luna-web`, `openai-terra-web`, `openai-luna-memory`
 (need `OPENAI_API_KEY`); `or-perplexity-sonar`, `or-gemini-web`,
@@ -112,6 +122,28 @@ competitors:
     source: "named on our comparison page"   # optional; why it's listed
   - Globex                    # a name on its own is fine too
 ```
+
+## checks/
+
+One folder per check, named by the day it started (`2026-12-01`; a second
+check that day is `2026-12-01-2`). Within seven days, `check` continues the
+latest check instead of starting a new one.
+
+| File | Holds |
+|---|---|
+| `run.json` | What the check asks: the questions (with ids such as `q-1a2b3c4d`), the assistants and answers per question, and your brand and competitors as they were. Status: `planned`, `running`, `stopped`, `done` or `failed` |
+| `answers.jsonl` | One line per answer: the job id (`<assistant>/<question id>/<attempt>`), the full text, the pages cited, tokens and cost |
+| `mentions.jsonl` | One line per parsed answer: the brands named, in order, whether each is recommended and which tracked brand it is; whether you are named, and where |
+| `calls.jsonl` | Every paid call as it starts, with the most it could cost |
+| `failures.jsonl` | Calls that failed |
+| `statements.yaml` | Wrong statements about you, written by the agent |
+| `search-console.json` | Google Search clicks, impressions and position (optional) |
+
+These files are written by the command and only ever added to; don't edit
+them, except `statements.yaml`. A call recorded in `calls.jsonl` with no
+answer, mention or failure line was cut off (a crash, or Ctrl-C pressed
+twice); it counts against the caps at the most it could have cost.
+The folder can be committed: it holds what assistants said, not customer data.
 
 ## log.jsonl
 

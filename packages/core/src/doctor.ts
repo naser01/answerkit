@@ -8,6 +8,10 @@ import { FILES, findWorkspace, isWorkspace } from "./workspace/files.ts";
 import type { Issue } from "./workspace/formats.ts";
 import { loadWorkspace, type FileReport } from "./workspace/load.ts";
 import { SITE_DIR, SOURCES_DIR } from "./workspace/sources.ts";
+import { CHECK_FILES, FileCheckStore } from "./tracking/file-store.ts";
+import { jobStates } from "./tracking/run.ts";
+import { loadStatements } from "./tracking/statements.ts";
+import { spendOf } from "./tracking/store.ts";
 
 /**
  * `answerkit doctor`: checks the setup and says what to fix, in plain
@@ -98,6 +102,60 @@ function fileFinding(report: FileReport, shown: string): Finding {
   };
 }
 
+/** The latest AI visibility check: finished, waiting to be finished, or damaged. */
+async function checkFindings(workspace: string, show: (target: string) => string): Promise<Finding[]> {
+  const store = new FileCheckStore(workspace);
+  let ids: string[];
+  try {
+    ids = await store.listChecks();
+  } catch (error) {
+    return [{ id: "checks", status: "problem", title: `${show(store.root)} can't be read: ${(error as Error).message}` }];
+  }
+  if (!ids.length) {
+    return [{ id: "checks", status: "todo", title: "No AI visibility check yet.", fix: "See what one would cost: npx answerkit check" }];
+  }
+  const id = ids.at(-1)!;
+  const findings: Finding[] = [];
+  try {
+    const run = (await store.loadCheck(id))!;
+    const records = await store.records(id);
+    const states = jobStates(run, records);
+    const done = states.filter((job) => job.state === "done").length;
+    const spent = spendOf(records).total;
+    const summary = `${done} of ${states.length} answers, $${spent.toFixed(2)}`;
+    if (run.status === "done") {
+      findings.push({ id: "checks", status: "ok", title: `Last check ${id}: done (${summary}).` });
+    } else {
+      findings.push({
+        id: "checks",
+        status: run.status === "failed" ? "warn" : "todo",
+        title: `Last check ${id} isn't finished (${run.status}${run.notes ? `: ${run.notes}` : ""}; ${summary}).`,
+        fix: "Finish it, within the caps: npx answerkit check --yes",
+      });
+    }
+    if (records.damaged) {
+      findings.push({
+        id: "checks-damaged",
+        status: "warn",
+        title: `Check ${id} has ${records.damaged} line(s) that couldn't be read, probably cut off by a crash; they are left out.`,
+      });
+    }
+    const statements = await loadStatements(store, id);
+    if (statements?.issues.length) {
+      const worst = statements.issues.some((issue) => issue.level === "problem") ? "problem" : "warn";
+      findings.push({
+        id: "statements",
+        status: worst,
+        title: `${show(store.file(id, CHECK_FILES.statements))} has ${statements.issues.length === 1 ? "an issue" : `${statements.issues.length} issues`}.`,
+        details: statements.issues.map((issue) => (issue.fix ? `${issue.message} ${issue.fix}` : issue.message)),
+      });
+    }
+  } catch (error) {
+    findings.push({ id: "checks", status: "problem", title: `Check ${id} can't be read: ${(error as Error).message}` });
+  }
+  return findings;
+}
+
 /** Runs every check and returns the findings; printing is up to the caller. */
 export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorReport> {
   const cwd = path.resolve(options.cwd ?? process.cwd());
@@ -137,6 +195,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
   }
 
   let chosen = [...FREE_CHECK_SURFACES];
+  let searchConsole: string | null = null;
   if (workspace) {
     add({ id: "workspace", status: "ok", title: `Workspace: ${show(workspace)}` });
     const loaded = loadWorkspace(workspace);
@@ -144,6 +203,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
       if (report.exists || report.issues.length) add(fileFinding(report, show(path.join(workspace, report.file))));
     }
     chosen = loaded.settings.assistants;
+    searchConsole = loaded.settings.searchConsole;
   }
 
   // Where keys come from: the real environment first, then the workspace's .env.
@@ -216,6 +276,8 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
         fix: "npx answerkit learn reads your key pages so your agent can draft the brand files from them.",
       });
     }
+
+    for (const finding of await checkFindings(workspace, show)) add(finding);
   }
 
   // API keys for the assistants.
@@ -312,13 +374,30 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
   // Google Search Console and Analytics (optional).
   const googleSet = GOOGLE_KEYS.find((name) => process.env[name]);
   if (!googleSet) {
-    add({
-      id: "google",
-      status: "optional",
-      title: "No Google service account, so Search Console and Analytics data will be left out.",
-      fix: "Optional: set GOOGLE_SERVICE_ACCOUNT_FILE in your workspace's .env when you want that data.",
-    });
+    add(
+      searchConsole
+        ? {
+            id: "google",
+            status: "todo",
+            title: `answerkit.yaml asks for Search Console data (${searchConsole}), but there's no Google service account to read it with.`,
+            fix: "Set GOOGLE_SERVICE_ACCOUNT_FILE in your workspace's .env, or remove `search_console` from answerkit.yaml.",
+          }
+        : {
+            id: "google",
+            status: "optional",
+            title: "No Google service account, so Search Console and Analytics data will be left out.",
+            fix: "Optional: set GOOGLE_SERVICE_ACCOUNT_FILE in your workspace's .env when you want that data.",
+          },
+    );
   } else {
+    if (workspace && !searchConsole) {
+      add({
+        id: "search-console",
+        status: "optional",
+        title: "No Search Console property in answerkit.yaml, so checks leave Google Search out.",
+        fix: "Optional: add `search_console: sc-domain:example.com` (your property, as Search Console names it).",
+      });
+    }
     const result = await checkGoogle({ online });
     const who = result.account ? ` as ${result.account}` : "";
     if (result.status === "ok") {

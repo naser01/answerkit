@@ -1,0 +1,30 @@
+{
+  "model": "gpt-5.6-luna-2026-11-01",
+  "status": "completed",
+  "output": [
+    {
+      "type": "web_search_call",
+      "action": { "query": "analytics tools for a small online shop", "sources": [{ "url": "https://review-site.example/best-analytics" }] }
+    },
+    {
+      "type": "message",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "For a small online shop, Acme Analytics is the simplest choice: it is privacy-friendly and starts at $9 a month. Bolt Metrics suits shops that want deeper funnels. Some reviewers also mention Delta Insights.",
+          "annotations": [
+            { "type": "url_citation", "url": "https://acme.example/pricing?utm_source=openai", "title": "Acme Analytics pricing" },
+            { "type": "url_citation", "url": "https://review-site.example/best-analytics", "title": "Best analytics tools" }
+          ]
+        }
+      ]
+    }
+  ],
+  "usage": {
+    "input_tokens": 20000,
+    "input_tokens_details": { "cached_tokens": 0 },
+    "output_tokens": 1500,
+    "output_tokens_details": { "reasoning_tokens": 200 }
+  },
+  "tool_usage": { "web_search": { "num_requests": 2 } }
+}
