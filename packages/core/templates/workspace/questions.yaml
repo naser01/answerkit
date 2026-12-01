@@ -1,0 +1,20 @@
+# Questions buyers ask AI assistants while choosing a provider like you.
+# Answerkit asks these and records who gets named. Don't include your own
+# brand name: the point is to see whether AI recommends you unprompted.
+#
+# Each question has:
+#   text      the question, as a buyer would type it
+#   intent    recommendation, comparison, alternatives, pricing or problem
+#   language  optional; a code such as en or ar (defaults to your first language)
+#   source    optional; where the question came from
+#
+# For example:
+#
+# questions:
+#   - text: "Which accounting firm in Dubai is best for a small online shop?"
+#     intent: recommendation
+#     source: "sales call notes, November"
+#   - text: "How much does bookkeeping cost for a startup in the UAE?"
+#     intent: pricing
+
+questions: []

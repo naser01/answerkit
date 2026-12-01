@@ -1,0 +1,29 @@
+# Who you are. Pages, drafts and reports are built from this file and
+# facts.md. Leave a field empty rather than guess.
+
+# Your brand, written the way buyers write it.
+name: ""
+
+# Other ways people write your name, such as ["Acme Inc", "Acme.io"].
+aliases: []
+
+# Your home page, such as https://example.com
+site: ""
+
+# Domains that are yours, such as [example.com, blog.example.com].
+domains: []
+
+# What you sell, in a sentence or two.
+summary: ""
+
+# Who buys it.
+audience: ""
+
+# Countries or cities you serve, such as [UAE, Saudi Arabia]. Empty if anywhere.
+markets: []
+
+# Languages your site is written in, as codes, such as [en] or [en, ar].
+languages: [en]
+
+# What you want a buyer to do next, such as "book a demo".
+action: ""

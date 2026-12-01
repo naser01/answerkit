@@ -1,0 +1,135 @@
+import { loadEnv } from "./env.ts";
+import { ask as askOpenAI } from "./providers/openai.ts";
+import { ask as askOpenRouter, openRouterBalance } from "./providers/openrouter.ts";
+import type { AskResult, WebMode } from "./providers/types.ts";
+import { worstCaseUsd } from "./pricing.ts";
+
+/**
+ * Every way we can ask a question. The report shows `assistant`; the
+ * fine print shows `label`. API answers can differ from what a person
+ * sees in each consumer app, and the report says so.
+ */
+export type Surface = {
+  key: string;
+  assistant: string;
+  label: string;
+  provider: "openai" | "openrouter";
+  model: string;
+  web: WebMode;
+};
+
+export const SURFACES: Record<string, Surface> = {
+  "openai-luna-web": {
+    key: "openai-luna-web",
+    assistant: "ChatGPT",
+    label: "OpenAI gpt-5.6-luna with web search",
+    provider: "openai",
+    model: "gpt-5.6-luna",
+    web: "tool",
+  },
+  "openai-terra-web": {
+    key: "openai-terra-web",
+    assistant: "ChatGPT",
+    label: "OpenAI gpt-5.6-terra with web search",
+    provider: "openai",
+    model: "gpt-5.6-terra",
+    web: "tool",
+  },
+  "openai-luna-memory": {
+    key: "openai-luna-memory",
+    assistant: "ChatGPT (no search)",
+    label: "OpenAI gpt-5.6-luna without search (model memory)",
+    provider: "openai",
+    model: "gpt-5.6-luna",
+    web: "none",
+  },
+  "or-perplexity-sonar": {
+    key: "or-perplexity-sonar",
+    assistant: "Perplexity",
+    label: "Perplexity Sonar via OpenRouter (searches on its own)",
+    provider: "openrouter",
+    model: "perplexity/sonar",
+    web: "builtin",
+  },
+  "or-gemini-web": {
+    key: "or-gemini-web",
+    assistant: "Gemini",
+    label: "Google gemini-3.8-flash via OpenRouter with web search",
+    provider: "openrouter",
+    model: "google/gemini-3.8-flash",
+    web: "plugin",
+  },
+  "or-claude-web": {
+    key: "or-claude-web",
+    assistant: "Claude",
+    label: "Anthropic claude-sonnet-5.5 via OpenRouter with web search",
+    provider: "openrouter",
+    model: "anthropic/claude-sonnet-5.5",
+    web: "plugin",
+  },
+  "or-grok-web": {
+    key: "or-grok-web",
+    assistant: "Grok",
+    label: "xAI grok-4.7 via OpenRouter with web search",
+    provider: "openrouter",
+    model: "x-ai/grok-4.7",
+    web: "plugin",
+  },
+};
+
+/** Default assistants for a free check (and a new workspace), in report order. */
+export const FREE_CHECK_SURFACES = ["openai-luna-web", "or-perplexity-sonar", "or-gemini-web", "or-claude-web"];
+
+export function getSurface(key: string): Surface {
+  const surface = SURFACES[key];
+  if (!surface) throw new Error(`Unknown surface ${key}`);
+  return surface;
+}
+
+/** The environment variable holding the API key a surface needs. */
+export function keyNameFor(surface: Surface) {
+  return surface.provider === "openai" ? "OPENAI_API_KEY" : "OPENROUTER_API_KEY";
+}
+
+/** True when the API key this surface needs is configured. */
+export function isAvailable(surface: Surface) {
+  loadEnv();
+  return Boolean(process.env[keyNameFor(surface)]);
+}
+
+/** Below this balance (USD) OpenRouter surfaces are left out of a run. */
+export const OPENROUTER_MIN_BALANCE = 0.05;
+
+/**
+ * Drops surfaces that can't run right now: no API key, or OpenRouter
+ * without credit. Returns what was dropped and why, for the operator.
+ */
+export async function runnableSurfaces(keys: string[]) {
+  const wanted = keys.map(getSurface);
+  const skipped: { key: string; reason: string }[] = [];
+  let surfaces = wanted.filter((surface) => {
+    if (isAvailable(surface)) return true;
+    skipped.push({ key: surface.key, reason: `no ${keyNameFor(surface)}` });
+    return false;
+  });
+  if (surfaces.some((surface) => surface.provider === "openrouter")) {
+    const balance = await openRouterBalance();
+    if (balance !== null && balance < OPENROUTER_MIN_BALANCE) {
+      surfaces = surfaces.filter((surface) => {
+        if (surface.provider !== "openrouter") return true;
+        skipped.push({ key: surface.key, reason: `OpenRouter balance is $${balance.toFixed(4)}` });
+        return false;
+      });
+    }
+  }
+  return { surfaces, skipped };
+}
+
+export function askOn(surface: Surface, question: string): Promise<AskResult> {
+  const params = { model: surface.model, question, web: surface.web };
+  return surface.provider === "openai" ? askOpenAI(params) : askOpenRouter(params);
+}
+
+export function worstCaseFor(surface: Surface) {
+  return worstCaseUsd(surface.model, surface.web !== "none");
+}

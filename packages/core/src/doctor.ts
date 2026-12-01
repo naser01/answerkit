@@ -1,0 +1,337 @@
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import { checkGoogle, checkOpenAIKey, checkOpenRouterKey, type AccessResult } from "./access.ts";
+import { loadEnv, readEnvFile, resolveFromEnv, useEnvFile } from "./env.ts";
+import { FREE_CHECK_SURFACES, keyNameFor, OPENROUTER_MIN_BALANCE, SURFACES } from "./surfaces.ts";
+import { FILES, findWorkspace, isWorkspace } from "./workspace/files.ts";
+import type { Issue } from "./workspace/formats.ts";
+import { loadWorkspace, type FileReport } from "./workspace/load.ts";
+
+/**
+ * `answerkit doctor`: checks the setup and says what to fix, in plain
+ * words. Never prints a key, never spends money (the online checks are
+ * free calls), and never writes to the workspace.
+ *
+ *   ok        works
+ *   todo      not set up yet; needed for the kit's main jobs
+ *   optional  not set up; only needed for something optional
+ *   warn      works, but probably not what you meant
+ *   problem   must be fixed (the command exits with code 1)
+ */
+export type Status = "ok" | "todo" | "optional" | "warn" | "problem";
+export type Finding = { id: string; status: Status; title: string; details?: string[]; fix?: string };
+
+export type DoctorReport = {
+  node: string;
+  platform: string;
+  workspace: string | null;
+  envFile: string | null;
+  online: boolean;
+  findings: Finding[];
+  counts: Record<Status, number>;
+  /** False when any finding is a problem. */
+  ok: boolean;
+};
+
+export type DoctorOptions = {
+  /** Folder to start from; defaults to the current folder. */
+  cwd?: string;
+  /** A workspace folder to check instead of searching for one. */
+  dir?: string;
+  /** Check that keys work with free calls (default true). */
+  online?: boolean;
+};
+
+export const MIN_NODE_MAJOR = 22;
+
+const KEYS = [
+  { name: "OPENAI_API_KEY", label: "OpenAI", createAt: "https://platform.openai.com/api-keys" },
+  { name: "OPENROUTER_API_KEY", label: "OpenRouter", createAt: "https://openrouter.ai/settings/keys" },
+] as const;
+const GOOGLE_KEYS = ["GOOGLE_SERVICE_ACCOUNT_FILE", "GOOGLE_SERVICE_ACCOUNT_JSON"] as const;
+
+const list = (items: string[]) => new Intl.ListFormat("en", { style: "long", type: "conjunction" }).format(items);
+
+const LEVEL_RANK: Record<Status, number> = { ok: 0, optional: 1, todo: 2, warn: 3, problem: 4 };
+
+export function checkNode(version: string): Finding {
+  const major = Number(version.split(".")[0]);
+  return major >= MIN_NODE_MAJOR
+    ? { id: "node", status: "ok", title: `Node.js ${version}` }
+    : {
+        id: "node",
+        status: "problem",
+        title: `Node.js ${version} is too old; Answerkit needs ${MIN_NODE_MAJOR} or newer.`,
+        fix: "Install the current LTS version from https://nodejs.org",
+      };
+}
+
+/** Whether git would keep a file out of commits. "no-git" when there's no git or no repository. */
+export function gitState(file: string): "tracked" | "ignored" | "not-ignored" | "no-git" {
+  const dir = path.dirname(file);
+  const name = path.basename(file);
+  const git = (args: string[]) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", windowsHide: true });
+  const inside = git(["rev-parse", "--is-inside-work-tree"]);
+  if (inside.error || inside.status !== 0 || inside.stdout.trim() !== "true") return "no-git";
+  if (git(["ls-files", "--error-unmatch", "--", name]).status === 0) return "tracked";
+  return git(["check-ignore", "-q", "--", name]).status === 0 ? "ignored" : "not-ignored";
+}
+
+function fileFinding(report: FileReport, shown: string): Finding {
+  const worst = report.issues.reduce<Status>((status, issue) => (LEVEL_RANK[issue.level] > LEVEL_RANK[status] ? issue.level : status), "ok");
+  const count = (level: Issue["level"]) => report.issues.filter((issue) => issue.level === level).length;
+  const title =
+    worst === "ok"
+      ? `${shown} is valid.`
+      : worst === "problem"
+        ? `${shown} has ${count("problem") === 1 ? "a problem" : `${count("problem")} problems`}.`
+        : worst === "warn"
+          ? `${shown} has ${count("warn") === 1 ? "a warning" : `${count("warn")} warnings`}.`
+          : `${shown} isn't filled in yet.`;
+  return {
+    id: `file:${report.file}`,
+    status: worst,
+    title,
+    details: report.issues.map((issue) => (issue.fix ? `${issue.message} ${issue.fix}` : issue.message)),
+  };
+}
+
+/** Runs every check and returns the findings; printing is up to the caller. */
+export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorReport> {
+  const cwd = path.resolve(options.cwd ?? process.cwd());
+  const online = options.online ?? true;
+  const findings: Finding[] = [];
+  const add = (finding: Finding) => findings.push(finding);
+  const show = (target: string) => {
+    const relative = path.relative(cwd, target);
+    return relative === "" ? "." : relative.startsWith("..") || path.isAbsolute(relative) ? target : relative;
+  };
+
+  add(checkNode(process.versions.node));
+
+  // The workspace and its files.
+  let workspace: string | null = null;
+  if (options.dir) {
+    const dir = path.resolve(cwd, options.dir);
+    if (isWorkspace(dir)) workspace = dir;
+    else {
+      add({
+        id: "workspace",
+        status: "problem",
+        title: `There's no workspace at ${show(dir)}.`,
+        fix: `Check the path, or create one there: npx answerkit init ${options.dir}`,
+      });
+    }
+  } else {
+    workspace = findWorkspace(cwd);
+    if (!workspace) {
+      add({
+        id: "workspace",
+        status: "todo",
+        title: "No workspace in this folder or any folder above it.",
+        fix: "Create one in your site's folder (or a folder of its own): npx answerkit init",
+      });
+    }
+  }
+
+  let chosen = [...FREE_CHECK_SURFACES];
+  if (workspace) {
+    add({ id: "workspace", status: "ok", title: `Workspace: ${show(workspace)}` });
+    const loaded = loadWorkspace(workspace);
+    for (const report of loaded.reports) {
+      if (report.exists || report.issues.length) add(fileFinding(report, show(path.join(workspace, report.file))));
+    }
+    chosen = loaded.settings.assistants;
+  }
+
+  // Where keys come from: the real environment first, then the workspace's .env.
+  const envFile = path.join(workspace ?? cwd, FILES.env);
+  const fileValues = readEnvFile(envFile);
+  const fromEnvironment = new Set(
+    [...KEYS.map((key) => key.name), ...GOOGLE_KEYS].filter((name: string) => process.env[name]) as string[],
+  );
+  useEnvFile(fileValues ? envFile : null);
+  loadEnv();
+  const sourceOf = (name: string) => (fromEnvironment.has(name) ? "from the environment" : `from ${show(envFile)}`);
+  const envShown = show(envFile);
+
+  if (workspace) {
+    const state = gitState(envFile);
+    if (state === "tracked") {
+      add({
+        id: "env",
+        status: "problem",
+        title: `${envShown} is committed to git, so your keys are in its history.`,
+        fix: `Run \`git rm --cached ${envShown}\`, commit, then replace every key in it with a new one.`,
+      });
+    } else if (state === "not-ignored") {
+      add({
+        id: "env",
+        status: "problem",
+        title: `git doesn't ignore ${envShown}, so your keys could be committed.`,
+        fix: `Add the line ".env" to ${show(path.join(workspace, FILES.gitignore))} (\`npx answerkit init\` restores that file if it's gone).`,
+      });
+    } else if (!fileValues) {
+      add({
+        id: "env",
+        status: "todo",
+        title: `No ${envShown} file yet.`,
+        fix: `Copy ${show(path.join(workspace, FILES.envExample))} to ${envShown} and type your keys into it yourself. Don't paste keys into a chat.`,
+      });
+    } else {
+      add({ id: "env", status: "ok", title: `Keys file: ${envShown}${state === "ignored" ? " (ignored by git)" : ""}` });
+    }
+  }
+
+  // API keys for the assistants.
+  const ready: string[] = [];
+  for (const key of KEYS) {
+    const needs = chosen.filter((surface) => keyNameFor(SURFACES[surface]) === key.name);
+    const value = process.env[key.name];
+    if (!value) {
+      if (needs.length) {
+        const assistants = list([...new Set(needs.map((surface) => SURFACES[surface].assistant))]);
+        add({
+          id: `key:${key.name}`,
+          status: "todo",
+          title: `No ${key.label} key, so ${assistants} can't be asked.`,
+          fix: workspace
+            ? `Add ${key.name} to ${envShown} yourself (create one at ${key.createAt}), or take ${list(needs)} out of answerkit.yaml.`
+            : `Once you've created a workspace, add ${key.name} to its .env file (create one at ${key.createAt}).`,
+        });
+      } else {
+        add({ id: `key:${key.name}`, status: "optional", title: `No ${key.label} key (none of your chosen assistants needs one).` });
+      }
+      continue;
+    }
+
+    if (!online) {
+      add({ id: `key:${key.name}`, status: "ok", title: `${key.label} key is set (${sourceOf(key.name)}); not checked online.` });
+      ready.push(...needs);
+      continue;
+    }
+
+    const result: AccessResult = key.name === "OPENAI_API_KEY" ? await checkOpenAIKey(value) : await checkOpenRouterKey(value);
+    const id = `key:${key.name}`;
+    if (result.status === "ok") {
+      ready.push(...needs);
+      if (key.name === "OPENAI_API_KEY") {
+        const models = new Set(result.models ?? []);
+        const missing = [...new Set(needs.map((surface) => SURFACES[surface].model))].filter((model) => models.size && !models.has(model));
+        add(
+          missing.length
+            ? {
+                id,
+                status: "warn",
+                title: `${key.label} key works (${sourceOf(key.name)}), but it can't use ${missing.join(", ")}.`,
+                fix: "Check the key's project and model access on platform.openai.com, or choose other assistants in answerkit.yaml.",
+              }
+            : { id, status: "ok", title: `${key.label} key works (${sourceOf(key.name)}).` },
+        );
+      } else {
+        const balance = result.balance;
+        if (typeof balance === "number" && balance < OPENROUTER_MIN_BALANCE) {
+          add({
+            id,
+            status: "warn",
+            title: `${key.label} key works (${sourceOf(key.name)}), but its balance is $${balance.toFixed(2)}.`,
+            fix: "Add credit at https://openrouter.ai/settings/credits, or answers through it will be skipped.",
+          });
+        } else {
+          const shownBalance = typeof balance === "number" ? `; balance $${balance.toFixed(2)}` : "";
+          add({ id, status: "ok", title: `${key.label} key works (${sourceOf(key.name)}${shownBalance}).` });
+        }
+      }
+    } else if (result.status === "rejected") {
+      add({
+        id,
+        status: "problem",
+        title: `${key.label} rejected the key (${sourceOf(key.name)}): ${result.detail}.`,
+        fix: `Create a new key at ${key.createAt} and replace ${key.name} with it.`,
+      });
+    } else {
+      if (result.status === "limited") ready.push(...needs);
+      add({
+        id,
+        status: "warn",
+        title: `Couldn't confirm the ${key.label} key: ${result.detail}.`,
+        fix: result.status === "unreachable" ? "Check your internet connection, or run `npx answerkit doctor --offline`." : undefined,
+      });
+    }
+  }
+
+  if (chosen.length) {
+    const names = (keys: string[]) => list([...new Set(keys.map((surface) => SURFACES[surface].assistant))]);
+    add(
+      ready.length
+        ? { id: "assistants", status: "ok", title: `Assistants ready: ${names(ready)} (${ready.length} of ${chosen.length}).` }
+        : {
+            id: "assistants",
+            status: "todo",
+            title: "No assistant can be asked yet.",
+            fix: "Add OPENAI_API_KEY or OPENROUTER_API_KEY to your workspace's .env file.",
+          },
+    );
+  }
+
+  // Google Search Console and Analytics (optional).
+  const googleSet = GOOGLE_KEYS.find((name) => process.env[name]);
+  if (!googleSet) {
+    add({
+      id: "google",
+      status: "optional",
+      title: "No Google service account, so Search Console and Analytics data will be left out.",
+      fix: "Optional: set GOOGLE_SERVICE_ACCOUNT_FILE in your workspace's .env when you want that data.",
+    });
+  } else {
+    const result = await checkGoogle({ online });
+    const who = result.account ? ` as ${result.account}` : "";
+    if (result.status === "ok") {
+      add({
+        id: "google",
+        status: "ok",
+        title: online ? `Google service account signs in${who} (${sourceOf(googleSet)}).` : `Google service account key reads correctly${who}; sign-in not checked online.`,
+      });
+    } else {
+      add({
+        id: "google",
+        status: result.status === "unreachable" ? "warn" : "problem",
+        title: `Google service account${who}: ${result.detail}.`,
+        fix:
+          result.status === "unreachable"
+            ? "Check your internet connection, or run `npx answerkit doctor --offline`."
+            : "Download a new JSON key for the service account in Google Cloud and point GOOGLE_SERVICE_ACCOUNT_FILE at it.",
+      });
+    }
+    const keyFile = process.env.GOOGLE_SERVICE_ACCOUNT_FILE;
+    if (keyFile) {
+      const resolved = resolveFromEnv(keyFile);
+      const state = gitState(resolved);
+      if (state === "tracked" || state === "not-ignored") {
+        add({
+          id: "google-key-git",
+          status: "problem",
+          title: `git ${state === "tracked" ? "has committed" : "doesn't ignore"} the Google key file ${show(resolved)}.`,
+          fix:
+            state === "tracked"
+              ? `Run \`git rm --cached ${show(resolved)}\`, add it to .gitignore, and create a new key in Google Cloud.`
+              : `Add ${path.basename(resolved)} to .gitignore, or name the file *.key.json inside the workspace.`,
+        });
+      }
+    }
+  }
+
+  const counts: Record<Status, number> = { ok: 0, todo: 0, optional: 0, warn: 0, problem: 0 };
+  for (const finding of findings) counts[finding.status]++;
+
+  return {
+    node: process.versions.node,
+    platform: `${process.platform} ${process.arch}`,
+    workspace,
+    envFile: fileValues ? envFile : null,
+    online,
+    findings,
+    counts,
+    ok: counts.problem === 0,
+  };
+}

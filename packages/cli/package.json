@@ -1,0 +1,34 @@
+{
+  "name": "answerkit",
+  "version": "0.1.0",
+  "description": "GEO and SEO for your coding agent: find out what AI assistants and Google say about your business, fix what blocks you, and track what moved.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "answerkit": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "geo",
+    "seo",
+    "aeo",
+    "ai-visibility",
+    "chatgpt",
+    "perplexity",
+    "agent-skills",
+    "claude-code"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/answerkit/answerkit.git",
+    "directory": "packages/cli"
+  },
+  "dependencies": {
+    "@answerkit/core": "0.1.0"
+  }
+}

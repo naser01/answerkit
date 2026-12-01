@@ -1,0 +1,456 @@
+import { parseDocument } from "yaml";
+import { SURFACES } from "../surfaces.ts";
+import { WORKSPACE_FORMAT } from "./files.ts";
+
+/**
+ * Readers for the workspace files. Each returns what it could read plus a
+ * list of issues written for a person, not a parser:
+ *   todo     not filled in yet
+ *   warn     works, but probably not what you meant
+ *   problem  can't be used until it's fixed
+ */
+export type Level = "todo" | "warn" | "problem";
+export type Issue = { level: Level; message: string; fix?: string };
+export type Parsed<T> = { value: T; issues: Issue[] };
+
+export const INTENTS = ["recommendation", "comparison", "alternatives", "pricing", "problem"] as const;
+export type Intent = (typeof INTENTS)[number];
+
+export type Settings = {
+  format: number;
+  /** Surface keys, as in SURFACES. */
+  assistants: string[];
+  /** How many times each question is asked on each assistant per check. */
+  answersPerQuestion: number;
+  caps: { perRunUsd: number; perMonthUsd: number };
+};
+
+export type Profile = {
+  name: string;
+  aliases: string[];
+  site: string;
+  domains: string[];
+  summary: string;
+  audience: string;
+  markets: string[];
+  languages: string[];
+  action: string;
+};
+
+export type Question = { text: string; intent: Intent | null; language: string | null; source: string | null };
+
+export type Competitor = { name: string; aliases: string[]; domains: string[] };
+
+/**
+ * One line of the fact base. `never-claim` lines come from a section whose
+ * heading says what you never claim; they are rules, not facts.
+ */
+export type Fact = {
+  line: number;
+  section: string;
+  text: string;
+  status: "sourced" | "unknown" | "to-confirm" | "unsourced" | "never-claim";
+  source: string | null;
+};
+
+export type LogEntry = { at: string; command: string; [key: string]: unknown };
+
+export const DEFAULT_SETTINGS: Settings = {
+  format: WORKSPACE_FORMAT,
+  assistants: [],
+  answersPerQuestion: 2,
+  caps: { perRunUsd: 2, perMonthUsd: 10 },
+};
+
+const LANGUAGE = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i;
+const DOMAIN = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/i;
+
+const describe = (value: unknown) => (Array.isArray(value) ? "a list" : value === null ? "empty" : `${typeof value === "object" ? "a group of fields" : typeof value}`);
+
+/** Parses YAML, turning syntax errors into issues. Undefined when the file can't be read. */
+function parseYaml(text: string, issues: Issue[]): unknown {
+  const doc = parseDocument(text, { prettyErrors: true, uniqueKeys: true });
+  if (doc.errors.length) {
+    for (const error of doc.errors) {
+      issues.push({
+        level: "problem",
+        message: `isn't valid YAML: ${error.message.split("\n")[0]}`,
+        fix: "Check the indentation and quotes on that line. Text containing a colon needs quotes.",
+      });
+    }
+    return undefined;
+  }
+  return doc.toJS();
+}
+
+type Bag = Record<string, unknown>;
+
+/** Reads typed fields from a YAML mapping, collecting issues as it goes. */
+class Reader {
+  readonly obj: Bag;
+  readonly where: string;
+  readonly issues: Issue[];
+  readonly known = new Set<string>();
+
+  constructor(obj: Bag, where: string, issues: Issue[]) {
+    this.obj = obj;
+    this.where = where;
+    this.issues = issues;
+  }
+
+  problem(message: string, fix?: string) {
+    this.issues.push({ level: "problem", message: `${this.where}${message}`, fix });
+  }
+
+  text(key: string): string {
+    this.known.add(key);
+    const value = this.obj[key];
+    if (value === undefined || value === null) return "";
+    if (typeof value === "string") return value.trim();
+    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    this.problem(`\`${key}\` should be text, but it is ${describe(value)}.`);
+    return "";
+  }
+
+  list(key: string): string[] {
+    this.known.add(key);
+    const value = this.obj[key];
+    if (value === undefined || value === null) return [];
+    if (!Array.isArray(value)) {
+      this.problem(`\`${key}\` should be a list.`, `Write it as a list, for example: ${key}: [first, second]`);
+      return [];
+    }
+    const out: string[] = [];
+    for (const item of value) {
+      if (typeof item === "string" && item.trim()) out.push(item.trim());
+      else if (typeof item === "number") out.push(String(item));
+      else if (item !== null && item !== "") this.problem(`\`${key}\` should list text only.`);
+    }
+    return [...new Set(out)];
+  }
+
+  number(key: string, fallback: number, check: { min: number; max?: number; integer?: boolean }): number {
+    this.known.add(key);
+    const value = this.obj[key];
+    if (value === undefined || value === null) return fallback;
+    const ok =
+      typeof value === "number" &&
+      Number.isFinite(value) &&
+      value >= check.min &&
+      (check.max === undefined || value <= check.max) &&
+      (!check.integer || Number.isInteger(value));
+    if (ok) return value;
+    const range = check.max === undefined ? `${check.min} or more` : `from ${check.min} to ${check.max}`;
+    this.problem(`\`${key}\` should be ${check.integer ? "a whole number" : "a number"} ${range}.`);
+    return fallback;
+  }
+
+  /** Warns about fields this version doesn't know, which are usually typos. */
+  unknownFields() {
+    for (const key of Object.keys(this.obj)) {
+      if (!this.known.has(key)) {
+        this.issues.push({
+          level: "warn",
+          message: `${this.where}unknown field \`${key}\` is ignored.`,
+          fix: "Check the spelling against the comments in the file.",
+        });
+      }
+    }
+  }
+}
+
+/** The top of a YAML file as a mapping. An empty file is an empty mapping. */
+function mapping(data: unknown, issues: Issue[]): Bag | null {
+  if (data === undefined) return null;
+  if (data === null) return {};
+  if (typeof data === "object" && !Array.isArray(data)) return data as Bag;
+  issues.push({ level: "problem", message: `should hold \`name: value\` fields, but it holds ${describe(data)}.` });
+  return null;
+}
+
+function checkDomains(reader: Reader, key: string, domains: string[]) {
+  for (const domain of domains) {
+    if (/[/:]/.test(domain)) {
+      reader.problem(`\`${key}\` has "${domain}", which isn't a bare domain.`, "Write the domain only, such as example.com, without https:// or a path.");
+    } else if (!DOMAIN.test(domain)) {
+      reader.problem(`\`${key}\` has "${domain}", which doesn't look like a domain.`);
+    }
+  }
+  return domains.map((domain) => domain.toLowerCase().replace(/^www\./, ""));
+}
+
+export function parseSettings(text: string): Parsed<Settings> {
+  const issues: Issue[] = [];
+  const obj = mapping(parseYaml(text, issues), issues);
+  if (!obj) return { value: { ...DEFAULT_SETTINGS }, issues };
+  const reader = new Reader(obj, "", issues);
+
+  reader.known.add("format");
+  let format = WORKSPACE_FORMAT;
+  if (obj.format === undefined) {
+    reader.problem("`format` is missing.", `Add \`format: ${WORKSPACE_FORMAT}\` as the first line.`);
+  } else if (obj.format !== WORKSPACE_FORMAT) {
+    format = Number(obj.format);
+    reader.problem(
+      `\`format: ${String(obj.format)}\` isn't one this version of Answerkit reads (it reads format ${WORKSPACE_FORMAT}).`,
+      "Update Answerkit: npx answerkit@latest doctor",
+    );
+  }
+
+  const assistants = reader.list("assistants").filter((key) => {
+    if (SURFACES[key]) return true;
+    reader.problem(`\`assistants\` has "${key}", which isn't an assistant Answerkit knows.`, `Use any of: ${Object.keys(SURFACES).join(", ")}.`);
+    return false;
+  });
+  if (!assistants.length && !issues.some((issue) => issue.message.includes("`assistants`"))) {
+    issues.push({ level: "todo", message: "No assistants chosen.", fix: "List at least one under `assistants:`." });
+  }
+
+  const answersPerQuestion = reader.number("answers_per_question", DEFAULT_SETTINGS.answersPerQuestion, { min: 1, max: 10, integer: true });
+
+  reader.known.add("caps");
+  const caps = { ...DEFAULT_SETTINGS.caps };
+  const rawCaps = obj.caps;
+  if (rawCaps !== undefined && rawCaps !== null) {
+    if (typeof rawCaps !== "object" || Array.isArray(rawCaps)) {
+      reader.problem("`caps` should hold `per_run_usd` and `per_month_usd`.");
+    } else {
+      const capReader = new Reader(rawCaps as Bag, "caps: ", issues);
+      caps.perRunUsd = capReader.number("per_run_usd", caps.perRunUsd, { min: 0 });
+      caps.perMonthUsd = capReader.number("per_month_usd", caps.perMonthUsd, { min: 0 });
+      capReader.unknownFields();
+      if (caps.perRunUsd > caps.perMonthUsd) {
+        issues.push({
+          level: "warn",
+          message: "caps: `per_run_usd` is higher than `per_month_usd`, so the monthly cap is the one that applies.",
+        });
+      }
+    }
+  }
+
+  reader.unknownFields();
+  return { value: { format, assistants, answersPerQuestion, caps }, issues };
+}
+
+export function parseProfile(text: string): Parsed<Profile> {
+  const issues: Issue[] = [];
+  const empty: Profile = { name: "", aliases: [], site: "", domains: [], summary: "", audience: "", markets: [], languages: [], action: "" };
+  const obj = mapping(parseYaml(text, issues), issues);
+  if (!obj) return { value: empty, issues };
+  const reader = new Reader(obj, "", issues);
+
+  const profile: Profile = {
+    name: reader.text("name"),
+    aliases: reader.list("aliases"),
+    site: reader.text("site"),
+    domains: [],
+    summary: reader.text("summary"),
+    audience: reader.text("audience"),
+    markets: reader.list("markets"),
+    languages: reader.list("languages").map((code) => code.toLowerCase()),
+    action: reader.text("action"),
+  };
+  profile.domains = checkDomains(reader, "domains", reader.list("domains"));
+
+  const todo = (message: string, fix: string) => issues.push({ level: "todo", message, fix });
+  if (!profile.name) todo("No brand name yet.", "Set `name` to your brand as buyers write it.");
+  if (!profile.site) {
+    todo("No website yet.", "Set `site` to your home page, such as https://example.com");
+  } else {
+    try {
+      const url = new URL(profile.site);
+      if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("not http");
+    } catch {
+      reader.problem(`\`site\` is "${profile.site}", which isn't a web address.`, "Write the full address, such as https://example.com");
+    }
+  }
+  if (!profile.summary) todo("No summary of what you sell yet.", "Set `summary` to a sentence or two.");
+  if (!profile.audience) todo("No audience yet.", "Set `audience` to who buys from you.");
+  if (!profile.action) todo("No buyer action yet.", "Set `action` to what you want a buyer to do, such as \"book a demo\".");
+  if (!profile.languages.length) {
+    todo("No languages yet.", "Set `languages` to the codes your site is written in, such as [en] or [en, ar].");
+  }
+  for (const code of profile.languages) {
+    if (!LANGUAGE.test(code)) reader.problem(`\`languages\` has "${code}", which isn't a language code.`, "Use codes such as en, ar or pt-br.");
+  }
+
+  reader.unknownFields();
+  return { value: profile, issues };
+}
+
+/** Items of the one list a YAML file holds, such as `questions:`. */
+function listOf(data: unknown, key: string, issues: Issue[]): unknown[] | null {
+  const obj = mapping(data, issues);
+  if (!obj) return null;
+  const reader = new Reader(obj, "", issues);
+  reader.known.add(key);
+  reader.unknownFields();
+  const items = obj[key];
+  if (items === undefined || items === null) return [];
+  if (!Array.isArray(items)) {
+    issues.push({ level: "problem", message: `\`${key}\` should be a list, with each item starting with "- ".` });
+    return null;
+  }
+  return items;
+}
+
+export function parseQuestions(text: string): Parsed<Question[]> {
+  const issues: Issue[] = [];
+  const items = listOf(parseYaml(text, issues), "questions", issues);
+  if (!items) return { value: [], issues };
+
+  const questions: Question[] = [];
+  const seen = new Set<string>();
+  items.forEach((item, index) => {
+    const where = `question ${index + 1}: `;
+    if (item === null) return;
+    const reader = new Reader(typeof item === "object" && !Array.isArray(item) ? (item as Bag) : { text: item }, where, issues);
+    const textValue = reader.text("text");
+    const intent = reader.text("intent").toLowerCase();
+    const language = reader.text("language").toLowerCase();
+    const source = reader.text("source");
+    if (typeof item === "object" && !Array.isArray(item)) reader.unknownFields();
+    if (!textValue) {
+      reader.problem("has no text.", "Each question needs `text:`.");
+      return;
+    }
+    if (intent && !(INTENTS as readonly string[]).includes(intent)) {
+      reader.problem(`intent "${intent}" isn't one Answerkit knows.`, `Use one of: ${INTENTS.join(", ")}.`);
+    }
+    if (language && !LANGUAGE.test(language)) reader.problem(`"${language}" isn't a language code.`);
+    const key = textValue.toLowerCase().replace(/\s+/g, " ");
+    if (seen.has(key)) {
+      issues.push({ level: "warn", message: `${where}is a repeat of an earlier question.`, fix: "Remove one of them." });
+      return;
+    }
+    seen.add(key);
+    questions.push({
+      text: textValue,
+      intent: (INTENTS as readonly string[]).includes(intent) ? (intent as Intent) : null,
+      language: language || null,
+      source: source || null,
+    });
+  });
+
+  if (!questions.length && !issues.some((issue) => issue.level === "problem")) {
+    issues.push({
+      level: "todo",
+      message: "No buyer questions yet.",
+      fix: "Add 10 to 25 questions buyers ask AI assistants while choosing a provider like you.",
+    });
+  }
+  return { value: questions, issues };
+}
+
+export function parseCompetitors(text: string): Parsed<Competitor[]> {
+  const issues: Issue[] = [];
+  const items = listOf(parseYaml(text, issues), "competitors", issues);
+  if (!items) return { value: [], issues };
+
+  const competitors: Competitor[] = [];
+  items.forEach((item, index) => {
+    if (item === null) return;
+    const where = `competitor ${index + 1}: `;
+    const isObject = typeof item === "object" && !Array.isArray(item);
+    const reader = new Reader(isObject ? (item as Bag) : { name: item }, where, issues);
+    const name = reader.text("name");
+    const aliases = reader.list("aliases");
+    const domains = checkDomains(reader, "domains", reader.list("domains"));
+    if (isObject) reader.unknownFields();
+    if (!name) {
+      reader.problem("has no name.", "Each competitor needs `name:`.");
+      return;
+    }
+    competitors.push({ name, aliases, domains });
+  });
+
+  if (!competitors.length && !issues.some((issue) => issue.level === "problem")) {
+    issues.push({ level: "todo", message: "No competitors yet.", fix: "Add the businesses buyers compare you with." });
+  }
+  return { value: competitors, issues };
+}
+
+const MARKER = /\[(source:\s*([^\]]+)|unknown|to confirm)\]\s*$/i;
+
+/**
+ * Reads the fact base: one fact per list item, each ending with where it
+ * came from ([source: ...]) or what is known of it ([unknown], [to confirm]).
+ * Items starting with "Example:" and anything inside code blocks are skipped.
+ */
+export function parseFacts(text: string): Parsed<Fact[]> {
+  const issues: Issue[] = [];
+  const facts: Fact[] = [];
+  let section = "";
+  let fence: string | null = null;
+
+  text.split(/\r?\n/).forEach((raw, index) => {
+    const line = index + 1;
+    const fenceMatch = raw.match(/^\s*(```|~~~)/);
+    if (fenceMatch) {
+      fence = fence === null ? fenceMatch[1] : fence === fenceMatch[1] ? null : fence;
+      return;
+    }
+    if (fence) return;
+    const heading = raw.match(/^#{2,6}\s+(.*?)\s*#*\s*$/);
+    if (heading) {
+      section = heading[1];
+      return;
+    }
+    const item = raw.match(/^\s*[-*+]\s+(.*\S)\s*$/);
+    if (!item || /^example:/i.test(item[1])) return;
+
+    const body = item[1];
+    if (/never\s+claim/i.test(section)) {
+      facts.push({ line, section, text: body, status: "never-claim", source: null });
+      return;
+    }
+    const marker = body.match(MARKER);
+    const factText = marker ? body.slice(0, marker.index).trim() : body;
+    if (!marker) facts.push({ line, section, text: factText, status: "unsourced", source: null });
+    else if (marker[2]) facts.push({ line, section, text: factText, status: "sourced", source: marker[2].trim() });
+    else facts.push({ line, section, text: factText, status: /unknown/i.test(marker[1]) ? "unknown" : "to-confirm", source: null });
+  });
+
+  const real = facts.filter((fact) => fact.status !== "never-claim");
+  if (!real.length) {
+    issues.push({ level: "todo", message: "No facts yet.", fix: "Add what you sell, prices and proof, one per line, each with [source: where it came from]." });
+  }
+  const unsourced = real.filter((fact) => fact.status === "unsourced");
+  if (unsourced.length) {
+    const lines = unsourced.slice(0, 5).map((fact) => fact.line).join(", ");
+    issues.push({
+      level: "warn",
+      message: `${unsourced.length} ${unsourced.length === 1 ? "fact has" : "facts have"} no source (line ${lines}${unsourced.length > 5 ? ", ..." : ""}).`,
+      fix: "End each fact with [source: where it came from], or mark it [unknown] or [to confirm].",
+    });
+  }
+  return { value: facts, issues };
+}
+
+/** Reads the run log: one JSON object per line, each with `at` and `command`. */
+export function parseLog(text: string): Parsed<LogEntry[]> {
+  const issues: Issue[] = [];
+  const entries: LogEntry[] = [];
+  const bad: number[] = [];
+  text.split(/\r?\n/).forEach((raw, index) => {
+    if (!raw.trim()) return;
+    try {
+      const entry = JSON.parse(raw) as LogEntry;
+      if (entry && typeof entry === "object" && typeof entry.at === "string" && typeof entry.command === "string") {
+        entries.push(entry);
+        return;
+      }
+    } catch {
+      // Reported below.
+    }
+    bad.push(index + 1);
+  });
+  if (bad.length) {
+    issues.push({
+      level: "problem",
+      message: `${bad.length === 1 ? "line" : "lines"} ${bad.slice(0, 5).join(", ")} ${bad.length === 1 ? "isn't a" : "aren't"} valid log ${bad.length === 1 ? "entry" : "entries"}.`,
+      fix: "The log is written by Answerkit; remove lines that were edited by hand.",
+    });
+  }
+  return { value: entries, issues };
+}

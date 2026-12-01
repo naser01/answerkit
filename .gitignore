@@ -1,0 +1,17 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.tsbuildinfo
+*.tgz
+
+# Keys never go into git, wherever a .env file turns up.
+.env
+.env.*
+!.env.example
+*.key.json
+
+# A workspace created while trying the kit in this repository.
+/answerkit/
+
+.DS_Store
+npm-debug.log*

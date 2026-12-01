@@ -1,0 +1,30 @@
+# Answerkit workspace settings.
+# This file marks the folder as an Answerkit workspace. Check it with: npx answerkit doctor
+
+# The file format. Leave this as it is.
+format: 1
+
+# Assistants to ask your buyer questions, by key. `npx answerkit doctor`
+# shows which of your API keys each one needs.
+#   openai-luna-web      ChatGPT, with web search (OPENAI_API_KEY)
+#   openai-terra-web     ChatGPT on a larger model, with web search (OPENAI_API_KEY)
+#   openai-luna-memory   ChatGPT without search, from the model's memory (OPENAI_API_KEY)
+#   or-perplexity-sonar  Perplexity (OPENROUTER_API_KEY)
+#   or-gemini-web        Gemini, with web search (OPENROUTER_API_KEY)
+#   or-claude-web        Claude, with web search (OPENROUTER_API_KEY)
+#   or-grok-web          Grok, with web search (OPENROUTER_API_KEY)
+assistants:
+  - openai-luna-web
+  - or-perplexity-sonar
+  - or-gemini-web
+  - or-claude-web
+
+# How many times each question is asked on each assistant in a check.
+# Answers vary from one ask to the next, so more than once is better.
+answers_per_question: 2
+
+# Spending limits for paid API calls, in US dollars. A run stops before it
+# would go over either one, and you see a quote before anything is spent.
+caps:
+  per_run_usd: 2
+  per_month_usd: 10

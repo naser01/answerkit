@@ -1,0 +1,16 @@
+# The businesses buyers compare you with. Answerkit counts how often AI
+# names each of them, so list the other ways their names are written too.
+#
+# Each competitor has:
+#   name     as buyers write it
+#   aliases  optional; other spellings
+#   domains  optional; their domains, such as [example.com]
+#
+# For example:
+#
+# competitors:
+#   - name: Acme
+#     aliases: ["Acme Inc", "Acme.io"]
+#     domains: [acme.io]
+
+competitors: []

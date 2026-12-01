@@ -1,0 +1,6 @@
+# Keys and local caches never go into git.
+.env
+.env.*
+!.env.example
+*.key.json
+cache/
