@@ -141,9 +141,18 @@ export function addComment(workspace: string, id: string, comment: string, now =
 
 export type RefreshInfo = { source: string; repo: string | null; path: string | null; extension: string; hash: string; preparedAt: string };
 
+/** A path with links and short names resolved (macOS /var → /private/var, Windows RUNNER~1 → runneradmin), as git reports paths. */
+function realPath(target: string) {
+  try {
+    return fs.realpathSync.native(target);
+  } catch {
+    return path.resolve(target);
+  }
+}
+
 function gitRoot(file: string): string | null {
   const result = spawnSync("git", ["-C", path.dirname(file), "rev-parse", "--show-toplevel"], { encoding: "utf8", windowsHide: true });
-  return result.status === 0 ? path.resolve(result.stdout.trim()) : null;
+  return result.status === 0 ? realPath(result.stdout.trim()) : null;
 }
 
 /**
@@ -152,7 +161,7 @@ function gitRoot(file: string): string | null {
  * edit. The patch is made from the two.
  */
 export function prepareRefresh(workspace: string, id: string, sourceFile: string, now = new Date()): RefreshInfo {
-  const source = path.resolve(sourceFile);
+  const source = realPath(sourceFile);
   const text = fs.readFileSync(source, "utf8");
   const repo = gitRoot(source);
   const extension = path.extname(source).slice(1) || "txt";

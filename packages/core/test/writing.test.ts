@@ -334,6 +334,17 @@ describe("patches", () => {
     assert.equal(again.sourceChanged, true);
   });
 
+  test("a source reached through a linked folder still patches from the repository's root", { skip: !hasGit }, () => {
+    const workspace = fs.mkdtempSync(path.join(temp, "linked-"));
+    const { repo } = gitRepo("linked-site", { "src/page.md": "hello\n" });
+    const link = path.join(temp, `link-${path.basename(repo)}`);
+    fs.symlinkSync(repo, link, process.platform === "win32" ? "junction" : "dir");
+    const info = prepareRefresh(workspace, "linked", path.join(link, "src", "page.md"));
+    assert.equal(info.path, "src/page.md");
+    fs.writeFileSync(path.join(workspace, "content", "linked", "page.md"), "hello\nworld\n");
+    assert.equal(refreshDiff(workspace, "linked")!.applies, true);
+  });
+
   test("files without a final newline, and with Windows line endings, round-trip through git apply", { skip: !hasGit }, () => {
     const cases: [string, string][] = [
       ["one\ntwo\nthree", "one\ntwo\nthree\nfour"],
