@@ -213,6 +213,20 @@ describe("the spending cap", () => {
     }
   });
 
+  test("calls in progress don't end the run early: it waits for them to settle, then uses what's left", async () => {
+    const store = freshStore();
+    await newCheck(store, ["openai-luna-web"], 3);
+    const { ask, asked } = fakeAsker(0.01);
+    // Room for one call at its most, not two at once; at their real cost, eight fit.
+    const budget = 0.2;
+    const result = await processCheck(store, "2026-12-01", { budgetUsd: budget, concurrency: 2, ask, extract: fakeExtract });
+    assert.equal(result.status, "stopped");
+    assert.equal(asked.length, 8);
+    assert.ok(result.spentUsd <= budget);
+    const next = worstCaseUsd("gpt-5.6-luna", true) + extractionUsd("gpt-5.6-luna", "worst");
+    assert.ok(spendOf(await store.records("2026-12-01")).total + next > budget, "it stopped only when the next job couldn't fit");
+  });
+
   test("with no room for even one call, nothing is asked", async () => {
     const store = freshStore();
     await newCheck(store, ["or-claude-web"], 1);

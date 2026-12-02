@@ -395,6 +395,8 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
 
   let spent = 0;
   let reserved = 0;
+  // Jobs being worked on right now (their cost is held in `reserved`).
+  let inFlight = 0;
   let asked = 0;
   let parsed = 0;
   let failed = 0;
@@ -406,6 +408,14 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
   const exhausted = new Set<string>();
 
   const estimate = (job: JobState) => (job.state === "todo" ? worstCaseFor(getSurface(job.surface)) : 0) + extractMax;
+  // Workers waiting for a job in progress to settle, so they can check the cap again.
+  let waiters: (() => void)[] = [];
+  const nextRelease = () => new Promise<void>((resolve) => waiters.push(resolve));
+  const released = () => {
+    const waking = waiters;
+    waiters = [];
+    for (const wake of waking) wake();
+  };
   const stopping = () => budgetStop || extractionOut || options.signal?.aborted || Date.now() >= deadline;
 
   async function call<T>(job: JobState, stage: Stage, maxUsd: number, work: (call: string) => Promise<T>): Promise<T> {
@@ -454,11 +464,18 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
       // Hold back the most this job could cost; release each part as its real cost is known.
       let held = estimate(job);
       if (spent + reserved + held > options.budgetUsd) {
-        budgetStop = true;
         queue.unshift(job);
+        // Calls in progress are held at their most; once they settle at their
+        // real cost there may be room after all. Only stop when there isn't.
+        if (inFlight > 0) {
+          await nextRelease();
+          continue;
+        }
+        budgetStop = true;
         return;
       }
       reserved += held;
+      inFlight += 1;
       job.tries += 1;
       const tag = `${surface.assistant} #${job.attempt} "${job.question.text.slice(0, 48)}${job.question.text.length > 48 ? "…" : ""}"`;
       try {
@@ -520,6 +537,8 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
         }
       } finally {
         reserved -= held;
+        inFlight -= 1;
+        released();
       }
     }
   }
