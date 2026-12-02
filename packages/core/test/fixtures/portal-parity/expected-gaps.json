@@ -1,0 +1,451 @@
+{
+  "note": "Synthetic data. These gaps were ranked by the Growth Avenue portal's suggestion code (suggestions.ts) from the same report; Answerkit must rank them the same way (runId aside).",
+  "gaps": [
+    {
+      "kind": "new_article",
+      "fingerprint": "question:00000000-0000-4000-8000-000000000003",
+      "questionId": "00000000-0000-4000-8000-000000000003",
+      "title": "How much does website analytics software cost for a startup?",
+      "rationale": "AI named Acme Analytics in 1 of 5 answers to this question. It recommended Bolt Metrics, Delta Insights, Echo Stats instead, drawing on review-site.example, bolt.example.",
+      "score": 78.5,
+      "evidence": {
+        "runAt": "2026-11-30T09:20:00.000Z",
+        "brand": "Acme Analytics",
+        "named": 1,
+        "total": 5,
+        "intent": "recommendation",
+        "assistants": [
+          {
+            "name": "ChatGPT",
+            "named": 0,
+            "total": 1
+          },
+          {
+            "name": "Gemini",
+            "named": 1,
+            "total": 2
+          },
+          {
+            "name": "Perplexity",
+            "named": 0,
+            "total": 2
+          }
+        ],
+        "competitors": [
+          {
+            "name": "Bolt Metrics",
+            "answers": 3
+          },
+          {
+            "name": "Delta Insights",
+            "answers": 2
+          },
+          {
+            "name": "Echo Stats",
+            "answers": 2
+          },
+          {
+            "name": "Fathom-like Tool",
+            "answers": 1
+          },
+          {
+            "name": "Crate",
+            "answers": 1
+          }
+        ],
+        "pages": [
+          {
+            "url": "https://review-site.example/page-21-0",
+            "title": "Page 0",
+            "domain": "review-site.example",
+            "answers": 1
+          },
+          {
+            "url": "https://bolt.example/page-18-0",
+            "title": "Page 0",
+            "domain": "bolt.example",
+            "answers": 1
+          },
+          {
+            "url": "https://review-site.example/page-18-1",
+            "title": null,
+            "domain": "review-site.example",
+            "answers": 1
+          }
+        ],
+        "excerpts": [
+          {
+            "assistant": "ChatGPT",
+            "text": "Answer 21 to \"How much does website analytics software cost for a startup?\". Delta Insights, Bolt Metrics, Echo Stats, Bolt Metrics"
+          },
+          {
+            "assistant": "Gemini",
+            "text": "Answer 22 to \"How much does website analytics software cost for a startup?\". Crate, Acme Analytics, Fathom-like Tool, Bolt Metrics, Echo Stats"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "new_article",
+      "fingerprint": "question:00000000-0000-4000-8000-000000000001",
+      "questionId": "00000000-0000-4000-8000-000000000001",
+      "title": "Which analytics tools suit a small online shop?",
+      "rationale": "AI named Acme Analytics in 2 of 5 answers to this question. It recommended Crate, Fathom-like Tool, Delta Insights instead, drawing on bolt.example, g2.example, review-site.example.",
+      "score": 75.5,
+      "evidence": {
+        "runAt": "2026-11-30T09:20:00.000Z",
+        "brand": "Acme Analytics",
+        "named": 2,
+        "total": 5,
+        "intent": "pricing",
+        "assistants": [
+          {
+            "name": "ChatGPT",
+            "named": 1,
+            "total": 2
+          },
+          {
+            "name": "Gemini",
+            "named": 0,
+            "total": 1
+          },
+          {
+            "name": "Perplexity",
+            "named": 1,
+            "total": 2
+          }
+        ],
+        "competitors": [
+          {
+            "name": "Crate",
+            "answers": 2
+          },
+          {
+            "name": "Fathom-like Tool",
+            "answers": 2
+          },
+          {
+            "name": "Delta Insights",
+            "answers": 1
+          },
+          {
+            "name": "Bolt Metrics",
+            "answers": 1
+          },
+          {
+            "name": "Acme",
+            "answers": 1
+          }
+        ],
+        "pages": [
+          {
+            "url": "https://bolt.example/page-3-0",
+            "title": null,
+            "domain": "bolt.example",
+            "answers": 1
+          },
+          {
+            "url": "https://bolt.example/page-1-0",
+            "title": null,
+            "domain": "bolt.example",
+            "answers": 1
+          },
+          {
+            "url": "https://g2.example/page-1-1",
+            "title": "Page 1",
+            "domain": "g2.example",
+            "answers": 1
+          },
+          {
+            "url": "https://review-site.example/page-2-0",
+            "title": null,
+            "domain": "review-site.example",
+            "answers": 1
+          },
+          {
+            "url": "https://g2.example/page-2-2",
+            "title": null,
+            "domain": "g2.example",
+            "answers": 1
+          }
+        ],
+        "excerpts": [
+          {
+            "assistant": "ChatGPT",
+            "text": "Answer 3 to \"Which analytics tools suit a small online shop?\". Crate"
+          },
+          {
+            "assistant": "ChatGPT",
+            "text": "Answer 4 to \"Which analytics tools suit a small online shop?\". Crate, Crate, Acme Analytics, Delta Insights, Delta Insights, Crate"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "get_listed",
+      "fingerprint": "site:g2.example",
+      "questionId": null,
+      "title": "Get featured on g2.example",
+      "rationale": "AI used g2.example as a source in 8 answers across 4 of your questions. Being featured on the pages it reads gives assistants a reason to name Acme Analytics.",
+      "score": 64,
+      "evidence": {
+        "runAt": "2026-11-30T09:20:00.000Z",
+        "brand": "Acme Analytics",
+        "competitors": [],
+        "pages": [
+          {
+            "url": "https://g2.example/page-1-1",
+            "title": "Page 1",
+            "domain": "g2.example",
+            "answers": 1
+          },
+          {
+            "url": "https://g2.example/page-2-2",
+            "title": null,
+            "domain": "g2.example",
+            "answers": 1
+          },
+          {
+            "url": "https://g2.example/page-10-1",
+            "title": "Page 1",
+            "domain": "g2.example",
+            "answers": 1
+          },
+          {
+            "url": "https://g2.example/page-14-0",
+            "title": null,
+            "domain": "g2.example",
+            "answers": 1
+          },
+          {
+            "url": "https://g2.example/page-16-0",
+            "title": null,
+            "domain": "g2.example",
+            "answers": 1
+          },
+          {
+            "url": "https://g2.example/page-12-0",
+            "title": null,
+            "domain": "g2.example",
+            "answers": 1
+          }
+        ],
+        "questions": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "text": "Which analytics tools suit a small online shop?"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "text": "What are good alternatives to big web analytics suites?"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000004",
+            "text": "Which privacy-friendly analytics tools are worth paying for?"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000005",
+            "text": "Which analytics agency can set up tracking for a B2B site?"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "get_listed",
+      "fingerprint": "site:bolt.example",
+      "questionId": null,
+      "title": "Get featured on bolt.example",
+      "rationale": "AI used bolt.example as a source in 6 answers across 5 of your questions. Being featured on the pages it reads gives assistants a reason to name Acme Analytics.",
+      "score": 56,
+      "evidence": {
+        "runAt": "2026-11-30T09:20:00.000Z",
+        "brand": "Acme Analytics",
+        "competitors": [],
+        "pages": [
+          {
+            "url": "https://bolt.example/page-3-0",
+            "title": null,
+            "domain": "bolt.example",
+            "answers": 1
+          },
+          {
+            "url": "https://bolt.example/page-1-0",
+            "title": null,
+            "domain": "bolt.example",
+            "answers": 1
+          },
+          {
+            "url": "https://bolt.example/page-8-1",
+            "title": "Page 1",
+            "domain": "bolt.example",
+            "answers": 1
+          },
+          {
+            "url": "https://bolt.example/page-18-0",
+            "title": "Page 0",
+            "domain": "bolt.example",
+            "answers": 1
+          },
+          {
+            "url": "https://bolt.example/page-16-1",
+            "title": null,
+            "domain": "bolt.example",
+            "answers": 1
+          },
+          {
+            "url": "https://bolt.example/page-24-2",
+            "title": "Page 2",
+            "domain": "bolt.example",
+            "answers": 1
+          }
+        ],
+        "questions": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "text": "Which analytics tools suit a small online shop?"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "text": "What are good alternatives to big web analytics suites?"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "text": "How much does website analytics software cost for a startup?"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000004",
+            "text": "Which privacy-friendly analytics tools are worth paying for?"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000005",
+            "text": "Which analytics agency can set up tracking for a B2B site?"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "get_listed",
+      "fingerprint": "site:notacme.example",
+      "questionId": null,
+      "title": "Get featured on notacme.example",
+      "rationale": "AI used notacme.example as a source in 7 answers across 3 of your questions. Being featured on the pages it reads gives assistants a reason to name Acme Analytics.",
+      "score": 54,
+      "evidence": {
+        "runAt": "2026-11-30T09:20:00.000Z",
+        "brand": "Acme Analytics",
+        "competitors": [],
+        "pages": [
+          {
+            "url": "https://notacme.example/page-8-0",
+            "title": "Page 0",
+            "domain": "notacme.example",
+            "answers": 1
+          },
+          {
+            "url": "https://notacme.example/page-14-1",
+            "title": "Page 1",
+            "domain": "notacme.example",
+            "answers": 1
+          },
+          {
+            "url": "https://notacme.example/page-15-0",
+            "title": "Page 0",
+            "domain": "notacme.example",
+            "answers": 1
+          },
+          {
+            "url": "https://notacme.example/page-12-1",
+            "title": "Page 1",
+            "domain": "notacme.example",
+            "answers": 1
+          },
+          {
+            "url": "https://notacme.example/page-13-2",
+            "title": null,
+            "domain": "notacme.example",
+            "answers": 1
+          },
+          {
+            "url": "https://notacme.example/page-27-0",
+            "title": null,
+            "domain": "notacme.example",
+            "answers": 1
+          }
+        ],
+        "questions": [
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "text": "What are good alternatives to big web analytics suites?"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000004",
+            "text": "Which privacy-friendly analytics tools are worth paying for?"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000005",
+            "text": "Which analytics agency can set up tracking for a B2B site?"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "get_listed",
+      "fingerprint": "site:review-site.example",
+      "questionId": null,
+      "title": "Get featured on review-site.example",
+      "rationale": "AI used review-site.example as a source in 5 answers across 3 of your questions. Being featured on the pages it reads gives assistants a reason to name Acme Analytics.",
+      "score": 42,
+      "evidence": {
+        "runAt": "2026-11-30T09:20:00.000Z",
+        "brand": "Acme Analytics",
+        "competitors": [],
+        "pages": [
+          {
+            "url": "https://review-site.example/page-2-0",
+            "title": null,
+            "domain": "review-site.example",
+            "answers": 1
+          },
+          {
+            "url": "https://review-site.example/page-9-0",
+            "title": "Page 0",
+            "domain": "review-site.example",
+            "answers": 1
+          },
+          {
+            "url": "https://review-site.example/page-10-0",
+            "title": "Page 0",
+            "domain": "review-site.example",
+            "answers": 1
+          },
+          {
+            "url": "https://review-site.example/page-21-0",
+            "title": "Page 0",
+            "domain": "review-site.example",
+            "answers": 1
+          },
+          {
+            "url": "https://review-site.example/page-18-1",
+            "title": null,
+            "domain": "review-site.example",
+            "answers": 1
+          }
+        ],
+        "questions": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "text": "Which analytics tools suit a small online shop?"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "text": "What are good alternatives to big web analytics suites?"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "text": "How much does website analytics software cost for a startup?"
+          }
+        ]
+      }
+    }
+  ]
+}

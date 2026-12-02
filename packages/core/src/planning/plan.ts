@@ -1,0 +1,334 @@
+import fs from "node:fs";
+import path from "node:path";
+import { localDay } from "../tracking/run.ts";
+import { slugify } from "../workspace/sources.ts";
+import type { ChangedFact, Gap, SearchOpportunity } from "./gaps.ts";
+
+/* ---------------------------------------------------------------
+   The content plan: one queue of pieces, ranked, each with its reason
+   and evidence, and a calendar at the pace the owner sets. Kept in
+   plan.json (the command's record) and plan.md (for people).
+
+   Refreshing the plan never undoes the owner's decisions: a piece
+   that has been started, pinned to a date or dismissed stays as it is;
+   only untouched pieces are updated, re-dated or withdrawn when the
+   evidence no longer supports them.
+   --------------------------------------------------------------- */
+
+export const PLAN_FILE = "plan.json";
+export const PLAN_MARKDOWN = "plan.md";
+export const CONTENT_DIR = "content";
+export const PLAN_FORMAT = 1;
+
+export type PieceKind = "new_page" | "refresh" | "placement";
+export const PIECE_STATUSES = ["planned", "researched", "writing", "review", "approved", "published", "dismissed"] as const;
+export type PieceStatus = (typeof PIECE_STATUSES)[number];
+export type PieceSource = "ai-gap" | "ai-source" | "search" | "fact";
+
+export type Piece = {
+  /** A short name, also the folder under content/. */
+  id: string;
+  /** What the piece answers to, so a refresh finds it again: question:<id>, site:<domain>, query:<text>, page:<url>, fact:<text>. */
+  fingerprint: string;
+  kind: PieceKind;
+  source: PieceSource;
+  title: string;
+  targetQuestions: { id: string | null; text: string }[];
+  format: string;
+  reason: string;
+  score: number;
+  intent: string | null;
+  /** An existing page to change, for refreshes. */
+  page: string | null;
+  evidence: Record<string, unknown>;
+  status: PieceStatus;
+  date: string | null;
+  /** The owner fixed the date: the calendar leaves it alone. */
+  pinned: boolean;
+  addedAt: string;
+  updatedAt: string;
+  /** content/<id>/research.md once the research pack is made. */
+  research: string | null;
+};
+
+export type Pace = { perWeek: number; days: string[] };
+export const DEFAULT_PACE: Pace = { perWeek: 2, days: ["monday", "thursday"] };
+export const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+export type Plan = {
+  format: number;
+  updatedAt: string;
+  basedOn: { check: string | null };
+  pace: Pace;
+  /** The fact base when the plan was last made, to notice facts that change. */
+  facts: { section: string; text: string }[];
+  pieces: Piece[];
+};
+
+/* ---------- Formats ---------- */
+
+const FORMATS: [RegExp, string][] = [
+  [/alternative/i, "Alternatives page"],
+  [/comparison|compare|versus|\bvs\b/i, "Comparison page"],
+  [/pricing|price|cost/i, "Pricing explainer"],
+  [/recommend|best|evaluation/i, '"Best for" guide'],
+  [/problem|how/i, "How-to guide"],
+];
+
+/** The format that usually answers a question of this intent best. */
+export function formatFor(intent: string | null, question: string): string {
+  for (const [pattern, format] of FORMATS) if (pattern.test(intent ?? "")) return format;
+  for (const [pattern, format] of FORMATS) if (pattern.test(question)) return format;
+  return "Answer page";
+}
+
+/* ---------- Building the queue ---------- */
+
+export type PlanInputs = {
+  gaps: Gap[];
+  search: SearchOpportunity[];
+  facts: { change: ChangedFact; pages: { url: string; marker: string }[] }[];
+};
+
+type Candidate = Omit<Piece, "id" | "status" | "date" | "pinned" | "addedAt" | "updatedAt" | "research">;
+
+export function candidates(inputs: PlanInputs): Candidate[] {
+  const out: Candidate[] = [];
+  for (const gap of inputs.gaps) {
+    if (gap.kind === "new_article") {
+      out.push({
+        fingerprint: gap.fingerprint,
+        kind: "new_page",
+        source: "ai-gap",
+        title: gap.title,
+        targetQuestions: [{ id: gap.questionId, text: gap.title }],
+        format: formatFor(gap.evidence.intent ?? null, gap.title),
+        reason: gap.rationale,
+        score: gap.score,
+        intent: gap.evidence.intent ?? null,
+        page: null,
+        evidence: gap.evidence,
+      });
+    } else {
+      out.push({
+        fingerprint: gap.fingerprint,
+        kind: "placement",
+        source: "ai-source",
+        title: gap.title,
+        targetQuestions: (gap.evidence.questions ?? []).map((question) => ({ id: question.id, text: question.text })),
+        format: "Placement brief",
+        reason: gap.rationale,
+        score: gap.score,
+        intent: null,
+        page: null,
+        evidence: gap.evidence,
+      });
+    }
+  }
+  for (const item of inputs.search) {
+    out.push({
+      fingerprint: item.fingerprint,
+      kind: "refresh",
+      source: "search",
+      title: item.title,
+      targetQuestions: item.query ? [{ id: null, text: item.query }] : [],
+      format: item.kind === "near_first_page" ? "Page improvement" : "Refresh",
+      reason: item.rationale,
+      score: item.score,
+      intent: null,
+      page: item.page ?? null,
+      evidence: item.evidence,
+    });
+  }
+  for (const { change, pages } of inputs.facts) {
+    for (const page of pages) {
+      out.push({
+        fingerprint: `fact:${page.url}:${change.before}`,
+        kind: "refresh",
+        source: "fact",
+        title: `Update ${page.url}: it still says ${page.marker}`,
+        targetQuestions: [],
+        format: "Fact update",
+        reason: change.after
+          ? `The fact base changed from "${change.before}" to "${change.after}", but this page still says ${page.marker}.`
+          : `"${change.before}" is no longer in the fact base, but this page still says ${page.marker}.`,
+        // Wrong facts on your own pages are what assistants repeat: fix them first.
+        score: 90,
+        intent: null,
+        page: page.url,
+        evidence: { before: change.before, after: change.after, marker: page.marker },
+      });
+    }
+  }
+  return out;
+}
+
+function uniqueId(title: string, taken: Set<string>) {
+  const base = slugify(title, "piece").slice(0, 60).replace(/-+$/, "");
+  let id = base;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  taken.add(id);
+  return id;
+}
+
+const STARTED: PieceStatus[] = ["researched", "writing", "review", "approved", "published", "dismissed"];
+
+export type Refresh = { plan: Plan; added: Piece[]; updated: Piece[]; withdrawn: Piece[]; kept: Piece[] };
+
+/**
+ * Brings the plan up to date with the latest evidence: adds new pieces,
+ * updates untouched ones, withdraws untouched ones the evidence no longer
+ * supports, and re-dates the calendar.
+ */
+export function refreshPlan(
+  previous: Plan | null,
+  inputs: PlanInputs,
+  options: { pace: Pace; check: string | null; facts: { section: string; text: string }[]; now?: Date },
+): Refresh {
+  const now = options.now ?? new Date();
+  const stamp = now.toISOString();
+  const old = previous?.pieces ?? [];
+  const taken = new Set(old.map((piece) => piece.id));
+  const found = candidates(inputs);
+  const fingerprints = new Set(found.map((item) => item.fingerprint));
+
+  const added: Piece[] = [];
+  const updated: Piece[] = [];
+  const kept: Piece[] = [];
+  const pieces: Piece[] = [];
+  for (const piece of old) {
+    const fresh = found.find((item) => item.fingerprint === piece.fingerprint);
+    if (STARTED.includes(piece.status) || piece.pinned) {
+      kept.push(piece);
+      pieces.push(piece);
+    } else if (fresh) {
+      const next = { ...piece, ...fresh, updatedAt: stamp };
+      updated.push(next);
+      pieces.push(next);
+    }
+  }
+  const withdrawn = old.filter((piece) => !STARTED.includes(piece.status) && !piece.pinned && !fingerprints.has(piece.fingerprint));
+  for (const item of found) {
+    if (old.some((piece) => piece.fingerprint === item.fingerprint)) continue;
+    const piece: Piece = { id: uniqueId(item.title, taken), ...item, status: "planned", date: null, pinned: false, addedAt: stamp, updatedAt: stamp, research: null };
+    added.push(piece);
+    pieces.push(piece);
+  }
+
+  const plan: Plan = {
+    format: PLAN_FORMAT,
+    updatedAt: stamp,
+    basedOn: { check: options.check },
+    pace: options.pace,
+    facts: options.facts,
+    pieces: schedule(pieces, options.pace, now),
+  };
+  return { plan, added, updated, withdrawn, kept };
+}
+
+/* ---------- The calendar ---------- */
+
+const KIND_ORDER: Record<PieceKind, number> = { new_page: 0, refresh: 1, placement: 2 };
+/** Pieces of writing per day at most, so a week's work isn't all on one day. */
+const perDay = (pace: Pace) => Math.max(1, Math.ceil(pace.perWeek / Math.max(1, pace.days.length)));
+
+/** The Monday of a date's week, as YYYY-MM-DD. */
+export function weekOf(day: string) {
+  const date = new Date(`${day}T12:00:00`);
+  date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+  return localDay(date);
+}
+
+export function rank(pieces: Piece[]) {
+  return [...pieces].sort((a, b) => b.score - a.score || KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.id.localeCompare(b.id));
+}
+
+/**
+ * Dates every open piece. Pieces in progress, approved or pinned keep
+ * their dates and use up their week's room; the rest are placed by rank on
+ * the owner's writing days from tomorrow, at most `perWeek` pieces of
+ * writing a week. Placement briefs are outreach, not writing: one a week,
+ * on the week's first writing day.
+ */
+export function schedule(pieces: Piece[], pace: Pace, now = new Date()): Piece[] {
+  const days = pace.days.filter((day) => WEEKDAYS.includes(day));
+  const open = (piece: Piece) => piece.status !== "published" && piece.status !== "dismissed";
+  const fixed = (piece: Piece) => piece.pinned || piece.status === "writing" || piece.status === "review" || piece.status === "approved";
+  const writing = new Map<string, number>();
+  const writingByDay = new Map<string, number>();
+  const outreach = new Map<string, number>();
+  for (const piece of pieces) {
+    if (!open(piece) || !fixed(piece) || !piece.date) continue;
+    const lane = piece.kind === "placement" ? outreach : writing;
+    lane.set(weekOf(piece.date), (lane.get(weekOf(piece.date)) ?? 0) + 1);
+    if (piece.kind !== "placement") writingByDay.set(piece.date, (writingByDay.get(piece.date) ?? 0) + 1);
+  }
+
+  const slots = function* () {
+    const cursor = new Date(now);
+    cursor.setHours(12, 0, 0, 0);
+    for (let step = 0; step < 3660; step++) {
+      cursor.setDate(cursor.getDate() + 1);
+      if (days.includes(WEEKDAYS[cursor.getDay()])) yield localDay(cursor);
+    }
+  };
+
+  const dated = new Map<string, string | null>();
+  const toPlace = rank(pieces.filter((piece) => open(piece) && !fixed(piece)));
+  const writingQueue = toPlace.filter((piece) => piece.kind !== "placement");
+  const outreachQueue = toPlace.filter((piece) => piece.kind === "placement");
+  if (days.length && pace.perWeek > 0) {
+    let next = 0;
+    for (const day of slots()) {
+      if (next >= writingQueue.length) break;
+      const week = weekOf(day);
+      while (next < writingQueue.length && (writing.get(week) ?? 0) < pace.perWeek && (writingByDay.get(day) ?? 0) < perDay(pace)) {
+        dated.set(writingQueue[next++].id, day);
+        writing.set(week, (writing.get(week) ?? 0) + 1);
+        writingByDay.set(day, (writingByDay.get(day) ?? 0) + 1);
+      }
+    }
+    next = 0;
+    for (const day of slots()) {
+      if (next >= outreachQueue.length) break;
+      const week = weekOf(day);
+      if ((outreach.get(week) ?? 0) >= 1) continue;
+      dated.set(outreachQueue[next++].id, day);
+      outreach.set(week, 1);
+    }
+  }
+  return pieces.map((piece) => (dated.has(piece.id) ? { ...piece, date: dated.get(piece.id)! } : !open(piece) || fixed(piece) ? piece : { ...piece, date: null }));
+}
+
+/* ---------- Files ---------- */
+
+export class PlanFileError extends Error {}
+
+export function loadPlan(workspace: string): Plan | null {
+  const file = path.join(workspace, PLAN_FILE);
+  let text: string;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  let plan: Plan;
+  try {
+    plan = JSON.parse(text) as Plan;
+  } catch {
+    throw new PlanFileError(`${PLAN_FILE} isn't valid JSON. It is written by Answerkit; restore it from git, or delete it and run \`npx answerkit plan\` again.`);
+  }
+  if (plan.format !== PLAN_FORMAT || !Array.isArray(plan.pieces)) {
+    throw new PlanFileError(`${PLAN_FILE} isn't a plan this version of Answerkit reads (format ${plan.format}).`);
+  }
+  return plan;
+}
+
+export function savePlan(workspace: string, plan: Plan, markdown: string) {
+  const file = path.join(workspace, PLAN_FILE);
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, `${JSON.stringify(plan, null, 2)}\n`);
+  fs.renameSync(temp, file);
+  fs.writeFileSync(path.join(workspace, PLAN_MARKDOWN), markdown);
+}

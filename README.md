@@ -18,8 +18,9 @@ You bring your own API keys, and nothing is published without your OK.
 > workspace, learns from the website and the owner, and drafts the brand
 > files), audits its website for search engines and AI crawlers, and
 > tracks it: a weekly check of what ChatGPT, Perplexity, Gemini, Claude and
-> Grok say, within spending caps you set. The content plan, writing and
-> publishing come in the next releases.
+> Grok say, within spending caps you set. Then it plans what to publish,
+> with a research pack per piece. Writing and publishing come in the next
+> releases.
 
 ## Quick start
 
@@ -102,6 +103,29 @@ If a check is cut off (the cap, Ctrl-C, a crash), `check --yes` picks it up
 again without asking anything twice, and within seven days it adds to the
 last check instead of starting over.
 
+### Plan what to publish
+
+```sh
+npx answerkit plan                 # the ranked, dated queue: answerkit/plan.md
+npx answerkit research --next 2    # research packs for the next two pieces
+```
+
+The plan comes from evidence: questions where AI doesn't name you, sites
+AI relies on that don't mention you, Google searches just off the first
+page and pages losing clicks (with Search Console), and facts that changed
+while a page of yours still states the old one. Buying questions come
+first. Each piece says what it should win, why, and in which format
+(comparison, alternatives, pricing explainer, "best for" guide, how-to,
+fact update, placement brief), and is dated at the pace you set in
+`answerkit.yaml` (two a week by default). Refreshing the plan keeps
+your decisions: pieces you started, dated or dismissed stay as you left
+them.
+
+A research pack (`content/<piece>/research.md`) holds what AI answered
+and who it named, the pages it cited (read and outlined), your own pages
+on the topic, the facts that apply and the evidence that touches it. The
+answerkit-plan skill finishes it with summaries and an outline.
+
 ### With your coding agent
 
 Point the agent at this repository's [`kit.md`](kit.md). The kit follows
@@ -126,6 +150,8 @@ answerkit/
 ├── checks/            every check: answers, brands named, pages cited, cost
 ├── reports/           a report per check, Markdown and HTML
 ├── audit/             site audits: fix list and readiness view
+├── plan.json, plan.md the content plan: queue and calendar
+├── content/           a research pack per planned piece
 ├── .env.example       the keys Answerkit can use
 └── .gitignore         keeps .env out of git
 ```
@@ -144,6 +170,8 @@ The formats are described in
 | `npx answerkit evidence <file\|url\|-> [--label <text>]` | Keeps call notes, a sales email or a thread in `sources/evidence/` |
 | `npx answerkit export` | Writes the fact base as Markdown and JSON to `exports/` |
 | `npx answerkit audit [--site <url>] [--pages <n>] [--json]` | Audits the website for search engines and AI crawlers and writes a fix list to `audit/` (free) |
+| `npx answerkit plan [piece] [--status <s>] [--date <day>]` | Makes or refreshes the content plan; with a piece, records its status or fixes its date |
+| `npx answerkit research [piece...] [--next <n>] [--all]` | Gathers research packs into `content/<piece>/research.md` |
 | `npx answerkit check [--yes] [--new] [--questions <n>] [--answers <n>] [--assistants <keys>]` | Quotes a check of what AI assistants say; with `--yes`, runs it within the caps and writes the report |
 | `npx answerkit report [check] [--json]` | Writes the report for a check (default: the latest) to `reports/` |
 | `npx answerkit answers [check] [--named] [--question <n>] [--assistant <key>]` | Prints a check's answers, for reading or review |

@@ -1,13 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
-import { BRAND, DEFAULT_AUDIT_PAGES, DEFAULT_PAGES, initWorkspace, InitError, REUSE_DAYS, runDoctor, WORKSPACE_DIR, type DoctorReport, type Status } from "@answerkit/core";
+import { BRAND, DEFAULT_AUDIT_PAGES, DEFAULT_PAGES, PIECE_STATUSES, initWorkspace, InitError, REUSE_DAYS, runDoctor, WORKSPACE_DIR, type DoctorReport, type Status } from "@answerkit/core";
 import { CliError, evidence, exportCommand, learn, voice } from "./commands.ts";
 import { answers, check, report, type CheckOptions } from "./tracking.ts";
 import { audit } from "./audit.ts";
+import { plan, research } from "./planning.ts";
 import { colourSupport, makeStyle } from "./terminal.ts";
 
 const VERSION = (JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
+
+const PIECE_STATUSES_TEXT = PIECE_STATUSES.join(", ");
 
 const HELP = `${BRAND.credit} ${VERSION}: GEO and SEO for your coding agent.
 
@@ -40,6 +43,16 @@ Commands:
                       address such as http://localhost:3000 works too
       --pages <n>     How many pages, 1 to 1000 (default: ${DEFAULT_AUDIT_PAGES})
       --json          Print the full result as JSON
+  plan [piece]    Make or refresh the content plan from the latest check,
+                  Search Console and changed facts: a ranked queue with
+                  evidence, and a calendar. Writes plan.json and plan.md.
+      --status <s>    With a piece: set its status (${PIECE_STATUSES_TEXT})
+      --date <day>    With a piece: fix its date (YYYY-MM-DD), or none
+      --json          Print the plan as JSON
+  research [piece...]
+                  Gather research packs into content/<piece>/research.md.
+      --next <n>      The next n scheduled pieces without one (default: 1)
+      --all           Every open piece
   check           Ask your buyer questions on each assistant and store the
                   answers, the brands they name and the pages they cite.
                   Without --yes it only shows what that would cost.
@@ -193,6 +206,20 @@ export async function main(argv: string[]): Promise<number> {
         });
         if (positionals.length) throw new UsageError(`audit takes no other arguments; use --site ${positionals[0]}`);
         return await audit(values as { dir?: string; site?: string; pages?: string; json?: boolean }, style);
+      }
+      case "plan": {
+        const { values, positionals } = parse(rest, {
+          dir: { type: "string" },
+          status: { type: "string" },
+          date: { type: "string" },
+          json: { type: "boolean" },
+        });
+        if (positionals.length > 1) throw new UsageError("plan takes one piece at a time.");
+        return await plan(positionals[0], values as { dir?: string; status?: string; date?: string; json?: boolean }, style);
+      }
+      case "research": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, next: { type: "string" }, all: { type: "boolean" } });
+        return await research(positionals, values as { dir?: string; next?: string; all?: boolean }, style);
       }
       case "check": {
         const { values, positionals } = parse(rest, {

@@ -29,6 +29,9 @@ Run it again at any time: it adds missing files and never overwrites.
 | `checks/<check>/` | One AI visibility check: every answer, the brands and pages in each, its cost | `answerkit check` |
 | `checks/<check>/statements.yaml` | Answers that contradict the fact base | The agent |
 | `reports/<check>.md`, `.html` | The report for a check | `answerkit check`, `answerkit report` |
+| `plan.json`, `plan.md` | The content plan: every piece with its evidence, status and date | `answerkit plan` (the agent records progress with it) |
+| `content/<piece>/research.md` | A piece's research pack | `answerkit research`, finished by the agent |
+| `sources/research/` | Copies of the pages AI cites, for research packs (git-ignored) | `answerkit research` |
 | `audit/<date>.md`, `audit/<date>.json` | A site audit: the fix list, crawler access and every page's readiness | `answerkit audit` (the agent adds the answer check to the `.md`) |
 
 `sources/` is git-ignored: evidence can hold private details about
@@ -47,6 +50,9 @@ caps:
   per_run_usd: 2              # one check never spends more than this
   per_month_usd: 10           # nor do all checks in a calendar month (UTC)
 search_console: sc-domain:example.com   # optional; Google Search data in each check
+content:
+  per_week: 2                 # pieces of writing a week in the content plan (0 to 20)
+  days: [monday, thursday]    # the days they're planned for
 ```
 
 A check stops before any call that could take spending past either cap.

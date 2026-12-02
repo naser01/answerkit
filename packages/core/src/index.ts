@@ -33,3 +33,7 @@ export * from "./audit/checks.ts";
 export * from "./audit/structured-data.ts";
 export * from "./audit/search.ts";
 export * from "./audit/audit.ts";
+export * from "./planning/gaps.ts";
+export * from "./planning/plan.ts";
+export * from "./planning/research.ts";
+export * from "./planning/make.ts";

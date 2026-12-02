@@ -13,6 +13,7 @@ import { jobStates } from "./tracking/run.ts";
 import { loadStatements } from "./tracking/statements.ts";
 import { spendOf } from "./tracking/store.ts";
 import { AUDIT_DIR } from "./audit/audit.ts";
+import { loadPlan } from "./planning/plan.ts";
 
 /**
  * `answerkit doctor`: checks the setup and says what to fix, in plain
@@ -100,6 +101,24 @@ function fileFinding(report: FileReport, shown: string): Finding {
     status: worst,
     title,
     details: report.issues.map((issue) => (issue.fix ? `${issue.message} ${issue.fix}` : issue.message)),
+  };
+}
+
+/** The content plan, if any: how many pieces are open and what's next. */
+function planFinding(workspace: string): Finding {
+  let plan;
+  try {
+    plan = loadPlan(workspace);
+  } catch (error) {
+    return { id: "plan", status: "problem", title: (error as Error).message };
+  }
+  if (!plan) return { id: "plan", status: "optional", title: "No content plan yet.", fix: "After a check, plan what to publish: npx answerkit plan" };
+  const open = plan.pieces.filter((piece) => piece.status !== "published" && piece.status !== "dismissed");
+  const next = open.filter((piece) => piece.date).sort((a, b) => a.date!.localeCompare(b.date!))[0];
+  return {
+    id: "plan",
+    status: "ok",
+    title: `Content plan: ${open.length} open piece${open.length === 1 ? "" : "s"}${next ? `; next on ${next.date}: ${next.title.length > 60 ? `${next.title.slice(0, 59)}…` : next.title}` : ""}.`,
   };
 }
 
@@ -299,6 +318,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
 
     for (const finding of await checkFindings(workspace, show)) add(finding);
     add(auditFinding(workspace));
+    add(planFinding(workspace));
   }
 
   // API keys for the assistants.

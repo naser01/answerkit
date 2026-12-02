@@ -3,7 +3,7 @@ kit: 1
 name: answerkit
 title: Answerkit
 summary: GEO and SEO for your coding agent. Find out what AI assistants and Google say about your business, fix what blocks you, write the pages most worth publishing, and track what moved.
-release: 0.4.0
+release: 0.5.0
 license: MIT
 entry: answerkit-setup
 workflows:
@@ -19,6 +19,10 @@ workflows:
     title: Audit the site
     skill: answerkit-audit
     summary: Check what search engines and AI crawlers can read, every page's basics and structured data, and whether key pages answer the buyer questions; fix what's mechanical in a pull request.
+  - id: plan
+    title: Plan the content
+    skill: answerkit-plan
+    summary: Turn the latest check, Search Console and changed facts into a ranked, dated plan of pages to write, pages to fix and sites to be featured on, with a research pack per piece.
   - id: track
     title: Track AI visibility
     skill: answerkit-tracking
@@ -50,8 +54,8 @@ repository and the owner, and drafts the brand files every later job is
 built from), audits its website (what search engines and AI crawlers
 can read, and what to fix), and tracks it: what AI assistants say about
 the business each week, who they recommend instead, which sites they rely
-on, and what moved. The content plan, writing and publishing are added in
-later releases.
+on, and what moved; then plans what to publish, with a research pack per
+piece. Writing and publishing are added in later releases.
 
 ## Before the first run
 
@@ -72,6 +76,7 @@ asks for a key in chat and never reads, prints or commits that file.
 - `npx answerkit evidence` keeps call notes, emails and threads.
 - `npx answerkit export` writes the fact base as Markdown and JSON.
 - `npx answerkit audit` audits the site and writes a fix list (free).
+- `npx answerkit plan` makes the content plan; `npx answerkit research` gathers research packs.
 - `npx answerkit check` quotes a check; `--yes` runs it within the caps.
 - `npx answerkit report` writes the report as Markdown and HTML.
 - `npx answerkit answers` prints a check's answers for review.
@@ -82,5 +87,5 @@ asks for a key in chat and never reads, prints or commits that file.
 Plain files the owner can read and edit: settings, profile, facts, voice,
 buyer questions and competitors, plus `sources/` (git-ignored) for what was
 read from the web and the owner's evidence, `checks/` for every answer
-stored, `reports/` and `audit/`. The formats are described in
+stored, `reports/`, `audit/`, `plan.json` and `content/`. The formats are described in
 `skills/answerkit-setup/references/workspace-files.md`.

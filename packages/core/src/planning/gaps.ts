@@ -1,0 +1,295 @@
+import { nameKey } from "../tracking/mentions.ts";
+import type { Report } from "../tracking/report.ts";
+import type { SearchConsoleData } from "../tracking/search-console.ts";
+
+/* ---------------------------------------------------------------
+   Gaps: where the business is missing from AI answers, turned into a
+   ranked queue. Every gap keeps its evidence (who AI named instead,
+   which pages it relied on, from which check), so the owner can see
+   why it's on the list.
+
+   Two kinds, ported from the Growth Avenue engine (suggestions.ts) and
+   kept in step with it, so the portal and the kit rank the same check
+   the same way:
+   - new_article: a tracked question where AI rarely names the brand
+   - get_listed:  a third-party site AI keeps using as a source
+   --------------------------------------------------------------- */
+
+export type GapEvidence = {
+  runId: string;
+  runAt: string;
+  brand: string;
+  named?: number;
+  total?: number;
+  intent?: string | null;
+  assistants?: { name: string; named: number; total: number }[];
+  competitors: { name: string; answers: number }[];
+  pages: { url: string; title: string | null; domain: string; answers: number }[];
+  questions?: { id: string; text: string }[];
+  excerpts?: { assistant: string; text: string }[];
+};
+
+export type Gap = {
+  kind: "new_article" | "get_listed";
+  fingerprint: string;
+  questionId: string | null;
+  title: string;
+  rationale: string;
+  score: number;
+  evidence: GapEvidence;
+};
+
+/** A question counts as a gap below this share of answers naming the brand. */
+export const GAP_THRESHOLD = 0.5;
+const BUYING_INTENTS = /recommend|comparison|alternatives|pricing|evaluation/i;
+
+/** Sources nobody can be "featured on": documentation, encyclopedias, AI vendors, government. */
+const NOT_PLACEABLE =
+  /(^|\.)(google\.com|blog\.google|bing\.com|duckduckgo\.com|yahoo\.com|wikipedia\.org|openai\.com|anthropic\.com|microsoft\.com|apple\.com|github\.com|w3\.org|schema\.org)$|\.gov(\.[a-z]{2})?$/;
+
+/**
+ * True when a site belongs to one of the brands AI recommended (their own
+ * blog or service page), matched loosely: beomniscient.com → Omniscient
+ * Digital, gofishdigital.com → Go Fish Digital. Short names are ignored to
+ * avoid false matches.
+ */
+export function isBrandSite(domain: string, brandKeys: Iterable<string>) {
+  // Domains have no spaces ("siegemedia"), brand keys may ("siege media"): compare letters and digits only.
+  const squash = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const label = squash(nameKey(domain.split(".").slice(0, -1).join(".")));
+  if (!label) return false;
+  for (const raw of brandKeys) {
+    const key = squash(raw);
+    if (key.length >= 5 && (label.includes(key) || (label.length >= 5 && key.includes(label)))) return true;
+  }
+  return false;
+}
+
+const isOwn = (domain: string, own: string[]) => own.some((site) => domain === site || domain.endsWith(`.${site}`));
+const top = <T>(map: Map<string, T & { answers: number }>, count: number) => [...map.values()].sort((a, b) => b.answers - a.answers).slice(0, count);
+
+export function plainExcerpt(text: string, length = 600) {
+  const plain = text
+    .replace(/\(\[[^\]]*\]\([^)]*\)\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[*_#`>|]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return plain.length > length ? `${plain.slice(0, length)}…` : plain;
+}
+
+/** Works out the gaps in one report. Pure, so it can be tested without a database. */
+export function gapsFromReport(report: Report): Gap[] {
+  const runId = report.check.id;
+  const brand = report.brand.name;
+  const own = report.brand.domains;
+  const runAt = new Date(report.check.finishedAt ?? report.check.createdAt).toISOString();
+  const gaps: Gap[] = [];
+
+  // Names AI recommended anywhere in the check: their own sites are not placement targets.
+  const recommendedKeys = new Set(report.questions.flatMap((question) => question.answers.flatMap((answer) => answer.recommended.map(nameKey))));
+  const isCompetitorSite = (domain: string) => isBrandSite(domain, recommendedKeys);
+
+  const sitePages = new Map<string, Map<string, { url: string; title: string | null; domain: string; answers: number }>>();
+  const siteAnswers = new Map<string, number>();
+  const siteQuestions = new Map<string, Map<string, { id: string; text: string }>>();
+
+  for (const question of report.questions) {
+    const competitors = new Map<string, { name: string; answers: number }>();
+    const pages = new Map<string, { url: string; title: string | null; domain: string; answers: number }>();
+    const assistants = new Map<string, { name: string; named: number; total: number }>();
+
+    for (const answer of question.answers) {
+      for (const name of new Set(answer.recommended)) {
+        const key = nameKey(name);
+        if (key === nameKey(brand)) continue;
+        const entry = competitors.get(key) ?? { name, answers: 0 };
+        entry.answers += 1;
+        competitors.set(key, entry);
+      }
+      const seenUrls = new Set<string>();
+      const seenDomains = new Set<string>();
+      for (const citation of answer.citations) {
+        if (isOwn(citation.domain, own)) continue;
+        if (!seenUrls.has(citation.url)) {
+          seenUrls.add(citation.url);
+          const page = pages.get(citation.url) ?? { url: citation.url, title: citation.title, domain: citation.domain, answers: 0 };
+          page.answers += 1;
+          pages.set(citation.url, page);
+
+          const byDomain = sitePages.get(citation.domain) ?? new Map();
+          const sitePage = byDomain.get(citation.url) ?? { ...page, answers: 0 };
+          sitePage.answers += 1;
+          byDomain.set(citation.url, sitePage);
+          sitePages.set(citation.domain, byDomain);
+        }
+        if (!seenDomains.has(citation.domain)) {
+          seenDomains.add(citation.domain);
+          siteAnswers.set(citation.domain, (siteAnswers.get(citation.domain) ?? 0) + 1);
+          const questions = siteQuestions.get(citation.domain) ?? new Map();
+          questions.set(question.id, { id: question.id, text: question.text });
+          siteQuestions.set(citation.domain, questions);
+        }
+      }
+      const tally = assistants.get(answer.assistant) ?? { name: answer.assistant, named: 0, total: 0 };
+      tally.total += 1;
+      if (answer.named) tally.named += 1;
+      assistants.set(answer.assistant, tally);
+    }
+
+    const rate = question.total ? question.named / question.total : 1;
+    if (!question.total || rate >= GAP_THRESHOLD) continue;
+
+    const rivals = top(competitors, 6);
+    const sources = top(pages, 6);
+    // How big the gap is, whether AI recommends providers here at all (room to be named),
+    // buying intent, and how much third-party material there is to beat or get onto.
+    const recommending = question.answers.filter((answer) => answer.recommended.length > 0).length / question.total;
+    const sourceDomains = new Set([...pages.values()].map((page) => page.domain)).size;
+    const score =
+      (1 - rate) * 45 +
+      recommending * 20 +
+      (BUYING_INTENTS.test(question.intent ?? "") ? 15 : 5) +
+      Math.min(10, sourceDomains * 2) +
+      Math.min(10, competitors.size * 1.5);
+    const rivalText = rivals.length ? ` It recommended ${rivals.slice(0, 3).map((rival) => rival.name).join(", ")} instead` : "";
+    const sourceText = sources.length ? `${rivals.length ? "," : " It"} drawing on ${[...new Set(sources.map((page) => page.domain))].slice(0, 3).join(", ")}` : "";
+
+    gaps.push({
+      kind: "new_article",
+      fingerprint: `question:${question.id}`,
+      questionId: question.id,
+      title: question.text,
+      rationale: `AI named ${brand} in ${question.named} of ${question.total} answers to this question.${rivalText}${sourceText}.`,
+      score: Math.round(score * 100) / 100,
+      evidence: {
+        runId,
+        runAt,
+        brand,
+        named: question.named,
+        total: question.total,
+        intent: question.intent,
+        assistants: [...assistants.values()],
+        competitors: rivals,
+        pages: sources,
+        excerpts: question.answers.slice(0, 2).map((answer) => ({ assistant: answer.assistant, text: plainExcerpt(answer.text) })),
+      },
+    });
+  }
+
+  // Third-party sites AI used on several of the brand's questions.
+  const sites = [...siteAnswers.entries()]
+    .filter(([domain, answers]) => !isOwn(domain, own) && !isCompetitorSite(domain) && !NOT_PLACEABLE.test(domain) && answers >= 3 && (siteQuestions.get(domain)?.size ?? 0) >= 2)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5);
+  for (const [domain, answers] of sites) {
+    const questions = [...(siteQuestions.get(domain)?.values() ?? [])];
+    const pages = top(sitePages.get(domain) ?? new Map(), 6);
+    gaps.push({
+      kind: "get_listed",
+      fingerprint: `site:${domain}`,
+      questionId: null,
+      title: `Get featured on ${domain}`,
+      rationale: `AI used ${domain} as a source in ${answers} answers across ${questions.length} of your questions. Being featured on the pages it reads gives assistants a reason to name ${brand}.`,
+      score: Math.min(100, answers * 6 + questions.length * 4),
+      evidence: { runId, runAt, brand, competitors: [], pages, questions },
+    });
+  }
+
+  return gaps.sort((a, b) => b.score - a.score);
+}
+
+/* ---------------------------------------------------------------
+   The kit's other sources of work.
+   --------------------------------------------------------------- */
+
+export type SearchOpportunity = {
+  fingerprint: string;
+  kind: "near_first_page" | "slipping_page";
+  title: string;
+  rationale: string;
+  score: number;
+  query?: string;
+  page?: string;
+  evidence: { range: string; clicks: number; impressions: number; position?: number; before?: number };
+};
+
+/**
+ * Google Search, from the checks' Search Console data: searches just off
+ * the first page (positions 8 to 20 with real impressions), and pages that
+ * lost clicks since the previous check's data.
+ */
+export function searchOpportunities(now: SearchConsoleData | null, before: SearchConsoleData | null): SearchOpportunity[] {
+  if (!now) return [];
+  const range = `${now.range.start} to ${now.range.end}`;
+  const out: SearchOpportunity[] = [];
+  for (const row of now.queries) {
+    if (row.position < 8 || row.position > 20 || row.impressions < 50) continue;
+    out.push({
+      fingerprint: `query:${row.key.toLowerCase()}`,
+      kind: "near_first_page",
+      title: `Lift "${row.key}" onto Google's first page`,
+      rationale: `Shown ${row.impressions} times in Google at an average position of ${row.position.toFixed(1)} (${range}); a few places higher puts it on the first page.`,
+      score: Math.round(Math.min(80, 35 + row.impressions / 40 + (row.position <= 12 ? 10 : 0))),
+      query: row.key,
+      evidence: { range, clicks: row.clicks, impressions: row.impressions, position: row.position },
+    });
+  }
+  if (before) {
+    for (const row of before.pages) {
+      const current = now.pages.find((item) => item.key === row.key);
+      const clicks = current?.clicks ?? 0;
+      if (row.clicks < 10 || row.clicks - clicks < 10 || clicks > row.clicks * 0.7) continue;
+      out.push({
+        fingerprint: `page:${row.key}`,
+        kind: "slipping_page",
+        title: `Refresh ${row.key}: it is losing Google clicks`,
+        rationale: `${row.clicks} clicks in the 28 days to ${before.range.end}, ${clicks} in the 28 days to ${now.range.end}.`,
+        score: Math.round(Math.min(85, 40 + (row.clicks - clicks))),
+        page: row.key,
+        evidence: { range, clicks, impressions: current?.impressions ?? 0, before: row.clicks },
+      });
+    }
+  }
+  return out;
+}
+
+/** Distinctive bits of a fact worth looking for on pages: amounts, numbers with units, years. */
+export function factMarkers(text: string): string[] {
+  const markers = new Set<string>();
+  for (const match of text.matchAll(/([$€£¥₹]\s?\d[\d,.]*|\d[\d,.]*\s?(%|[$€£]|usd|eur|gbp|aed|sar|k\b|m\b|per cent|percent|customers|clients|users|countries|languages|years|hours|days|minutes))/gi)) {
+    markers.add(match[0].trim().toLowerCase());
+  }
+  for (const match of text.matchAll(/\b(19|20)\d{2}\b/g)) markers.add(match[0]);
+  return [...markers];
+}
+
+export type ChangedFact = { before: string; after: string | null; markers: string[] };
+
+/**
+ * Facts that changed since the last plan: lines that are gone or reworded,
+ * paired with the closest new line in the same section. Only facts with
+ * something checkable on a page (an amount, a number, a year) count.
+ */
+export function changedFacts(previous: { section: string; text: string }[], current: { section: string; text: string }[]): ChangedFact[] {
+  const now = new Set(current.map((fact) => fact.text));
+  const words = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+  const out: ChangedFact[] = [];
+  for (const old of previous) {
+    if (now.has(old.text)) continue;
+    const markers = factMarkers(old.text);
+    if (!markers.length) continue;
+    const oldWords = words(old.text);
+    let best: { text: string; overlap: number } | null = null;
+    for (const fact of current.filter((item) => item.section === old.section)) {
+      const factWords = words(fact.text);
+      const overlap = [...oldWords].filter((word) => factWords.has(word)).length / Math.max(1, oldWords.size);
+      if (!best || overlap > best.overlap) best = { text: fact.text, overlap };
+    }
+    const after = best && best.overlap >= 0.4 ? best.text : null;
+    // Markers the new wording still uses aren't stale.
+    const stale = after ? markers.filter((marker) => !after.toLowerCase().includes(marker)) : markers;
+    if (stale.length) out.push({ before: old.text, after, markers: stale });
+  }
+  return out;
+}

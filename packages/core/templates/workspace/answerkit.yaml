@@ -34,3 +34,9 @@ caps:
 # names it: sc-domain:example.com, or https://www.example.com/ for a URL
 # prefix. Needs GOOGLE_SERVICE_ACCOUNT_FILE in .env.
 # search_console: sc-domain:example.com
+
+# The content plan's pace: how many pieces of writing a week, and the days
+# they're planned for. Placement briefs (outreach) come on top, one a week.
+content:
+  per_week: 2
+  days: [monday, thursday]

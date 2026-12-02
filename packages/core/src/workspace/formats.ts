@@ -26,7 +26,11 @@ export type Settings = {
   caps: { perRunUsd: number; perMonthUsd: number };
   /** Google Search Console property, such as sc-domain:example.com (optional). */
   searchConsole: string | null;
+  /** The content plan's pace: pieces of writing a week, and the days they're planned for. */
+  content: { perWeek: number; days: string[] };
 };
+
+const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
 export type Profile = {
   name: string;
@@ -64,6 +68,7 @@ export const DEFAULT_SETTINGS: Settings = {
   answersPerQuestion: 2,
   caps: { perRunUsd: 2, perMonthUsd: 10 },
   searchConsole: null,
+  content: { perWeek: 2, days: ["monday", "thursday"] },
 };
 
 const LANGUAGE = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i;
@@ -240,8 +245,27 @@ export function parseSettings(text: string): Parsed<Settings> {
     );
   }
 
+  reader.known.add("content");
+  const content = { ...DEFAULT_SETTINGS.content, days: [...DEFAULT_SETTINGS.content.days] };
+  const rawContent = obj.content;
+  if (rawContent !== undefined && rawContent !== null) {
+    if (typeof rawContent !== "object" || Array.isArray(rawContent)) {
+      reader.problem("`content` should hold `per_week` and `days`.");
+    } else {
+      const contentReader = new Reader(rawContent as Bag, "content: ", issues);
+      content.perWeek = contentReader.number("per_week", content.perWeek, { min: 0, max: 20, integer: true });
+      const days = contentReader.list("days").map((day) => day.toLowerCase());
+      for (const day of days.filter((item) => !WEEKDAY_NAMES.includes(item))) {
+        contentReader.problem(`\`days\` has "${day}", which isn't a day of the week.`, "Write days in full, such as monday or thursday.");
+      }
+      const known = days.filter((day) => WEEKDAY_NAMES.includes(day));
+      if (known.length) content.days = [...new Set(known)];
+      contentReader.unknownFields();
+    }
+  }
+
   reader.unknownFields();
-  return { value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null }, issues };
+  return { value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content }, issues };
 }
 
 export function parseProfile(text: string): Parsed<Profile> {

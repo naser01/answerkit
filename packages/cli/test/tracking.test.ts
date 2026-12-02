@@ -163,3 +163,38 @@ describe("audit", () => {
     assert.equal(after.findings.find((finding: { id: string }) => finding.id === "audit").title, "Last audit 2026-12-02: readiness 42/100, 2 critical or high items to fix.");
   });
 });
+
+describe("plan and research", () => {
+  test("a plan from a stored check; changing a piece; research needs a plan", () => {
+    const project = workspace("planned");
+    assert.match(run(project, "research").err, /no plan yet/);
+    const empty = run(project, "plan");
+    assert.equal(empty.code, 0, empty.err);
+    assert.match(empty.out, /No check with parsed answers yet/);
+    assert.match(empty.out, /0 pieces in the plan/);
+
+    const checks = path.join(project, "answerkit", "checks", "2026-11-30");
+    fs.mkdirSync(checks, { recursive: true });
+    for (const file of fs.readdirSync(PARITY)) fs.copyFileSync(path.join(PARITY, file), path.join(checks, file));
+    const made = run(project, "plan");
+    assert.equal(made.code, 0, made.err);
+    assert.match(made.out, /6 pieces in the plan \(from check 2026-11-30\): 6 new, 0 updated, 0 withdrawn/);
+    const planFile = JSON.parse(fs.readFileSync(path.join(project, "answerkit", "plan.json"), "utf8"));
+    const id = planFile.pieces[0].id;
+    assert.match(fs.readFileSync(path.join(project, "answerkit", "plan.md"), "utf8"), /## Calendar/);
+
+    const dismissed = run(project, "plan", id, "--status", "dismissed");
+    assert.equal(dismissed.code, 0, dismissed.err);
+    assert.match(dismissed.out, new RegExp(`${id}: dismissed`));
+    assert.match(run(project, "plan", id, "--date", "2027-02-01").out, /2027-02-01 \(fixed\)/);
+    assert.equal(run(project, "plan", id, "--status", "finished").code, 2);
+    assert.equal(run(project, "plan", id, "--date", "soon").code, 2);
+    assert.equal(run(project, "plan", "no-such-piece", "--status", "writing").code, 2);
+    assert.equal(run(project, "plan", id).code, 2, "a piece needs a change");
+    assert.equal(run(project, "research", "no-such-piece").code, 2);
+    assert.equal(run(project, "research", "--next", "0").code, 2);
+
+    const again = run(project, "plan");
+    assert.match(again.out, /1 kept as you left them/);
+  });
+});
