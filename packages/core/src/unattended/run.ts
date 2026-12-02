@@ -97,14 +97,16 @@ async function runCheck(workspace: string, loaded: Workspace, startNew: boolean,
   const latest = ids.length ? await store.loadCheck(ids.at(-1)!) : null;
   const recent = latest && ageInDays(latest, now) < 7;
   if (!startNew && !(recent && latest!.status !== "done")) return null;
-  if (startNew && recent && latest!.status === "done") return { job: "check", outcome: "skipped", detail: `this week's check (${latest!.id}) is done`, spentUsd: 0 };
+  // A tracking day starts a new check unless one finished in the last few days (say, run by hand on Friday).
+  if (startNew && recent && latest!.status === "done" && ageInDays(latest!, now) < 4) return { job: "check", outcome: "skipped", detail: `a check finished ${latest!.id} is recent enough`, spentUsd: 0 };
   if (!loaded.profile.name || !loaded.questions.length || !loaded.settings.assistants.length) {
     return { job: "check", outcome: "skipped", detail: "the brand files aren't ready (a name, questions and assistants are needed)", spentUsd: 0 };
   }
 
   const planned = planFromWorkspace(loaded);
-  const run = recent ? mergeRun(latest!, planned) : createRun({ id: newCheckId(ids, now), ...planned, now });
-  const records = recent ? await store.records(run.id) : { calls: [], answers: [], extractions: [], failures: [], damaged: 0 };
+  const resume = recent && latest!.status !== "done";
+  const run = resume ? mergeRun(latest!, planned) : createRun({ id: newCheckId(ids, now), ...planned, now });
+  const records = resume ? await store.records(run.id) : { calls: [], answers: [], extractions: [], failures: [], damaged: 0 };
   const inPlan = [...new Set(run.plan.map((item) => item.surface))];
   const { surfaces } = options.ask ? { surfaces: inPlan.map((key) => SURFACES[key]) } : await runnableSurfaces(inPlan);
   if (!options.extract && !extractRoute(run.extractModel)) return { job: "check", outcome: "skipped", detail: "no OpenAI or OpenRouter key in .env", spentUsd: 0 };

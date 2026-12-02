@@ -218,6 +218,19 @@ describe("when writing can't happen", () => {
   });
 });
 
+describe("tracking days", () => {
+  test("a new check unless one finished in the last few days; never two in a day", async () => {
+    const dir = workspace("tracking");
+    fs.writeFileSync(path.join(dir, "answerkit.yaml"), fs.readFileSync(path.join(dir, "answerkit.yaml"), "utf8").replace("track: [monday]", "track: [monday, thursday, saturday]").replace("write: [monday, thursday]", "write: []"));
+    const { ask, extract } = assistants();
+    const steps = async (day: number) => (await runScheduled(dir, { ask, extract, writer: null, fetcher, now: at(day) })).steps.map((step) => `${step.job} ${step.outcome}`);
+    assert.deepEqual(await steps(7), ["check done"]);
+    assert.deepEqual(await steps(10), ["check skipped"], "three days after Monday's");
+    assert.deepEqual(await steps(12), ["check done"], "five days after Monday's: a new one");
+    assert.deepEqual(await new FileCheckStore(dir).listChecks(), ["2026-12-07", "2026-12-12"]);
+  });
+});
+
 describe("the schedule settings and the schedulers", () => {
   test("answerkit.yaml's schedule block, with defaults and mistakes", () => {
     const parsed = parseSettings("format: 1\nschedule:\n  track: [tuesday]\n  write: [monday, friday]\n  writer_model: gpt-5.6-luna\n  publish: [repo, document]\n");
