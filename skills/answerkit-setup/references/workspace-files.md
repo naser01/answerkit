@@ -35,6 +35,8 @@ Run it again at any time: it adds missing files and never overwrites.
 | `content/<piece>/scorecard.json`, `versions/`, `comments.md` | The editor's verdict, every version, the owner's comments | `answerkit edit`, `answerkit comment` |
 | `content/<piece>/page.<ext>`, `refresh.diff` | A change to a live page, and its patch | `answerkit refresh` |
 | `formats/<id>.md` | Your own page formats (optional) | Owner, with the agent |
+| `content/<piece>/publish.json` | Where a piece was sent, when it went live, its re-checks with the before and after numbers | `answerkit publish`, `published` |
+| `content/<piece>/<slug>.docx` | The piece as a Word document | `answerkit publish --to document` |
 | `sources/research/` | Copies of the pages AI cites, for research packs (git-ignored) | `answerkit research` |
 | `audit/<date>.md`, `audit/<date>.json` | A site audit: the fix list, crawler access and every page's readiness | `answerkit audit` (the agent adds the answer check to the `.md`) |
 

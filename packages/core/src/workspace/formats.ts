@@ -28,6 +28,13 @@ export type Settings = {
   searchConsole: string | null;
   /** The content plan's pace: pieces of writing a week, and the days they're planned for. */
   content: { perWeek: number; days: string[] };
+  /** Where approved pieces go as drafts. Credentials live in .env. */
+  publish: {
+    repo: { path: string; contentDir: string | null; base: string | null } | null;
+    wordpress: { url: string } | null;
+    webflow: { collectionId: string | null } | null;
+    indexnow: boolean;
+  };
 };
 
 const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -69,6 +76,7 @@ export const DEFAULT_SETTINGS: Settings = {
   caps: { perRunUsd: 2, perMonthUsd: 10 },
   searchConsole: null,
   content: { perWeek: 2, days: ["monday", "thursday"] },
+  publish: { repo: null, wordpress: null, webflow: null, indexnow: false },
 };
 
 const LANGUAGE = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i;
@@ -264,8 +272,55 @@ export function parseSettings(text: string): Parsed<Settings> {
     }
   }
 
+  reader.known.add("publish");
+  const publish: Settings["publish"] = { repo: null, wordpress: null, webflow: null, indexnow: false };
+  const rawPublish = obj.publish;
+  if (rawPublish !== undefined && rawPublish !== null) {
+    if (typeof rawPublish !== "object" || Array.isArray(rawPublish)) {
+      reader.problem("`publish` should hold `repo`, `wordpress`, `webflow` or `indexnow`.");
+    } else {
+      const publishReader = new Reader(rawPublish as Bag, "publish: ", issues);
+      const section = (key: string) => {
+        publishReader.known.add(key);
+        const value = (rawPublish as Bag)[key];
+        if (value === undefined || value === null) return null;
+        if (typeof value !== "object" || Array.isArray(value)) {
+          publishReader.problem(`\`${key}\` should hold its settings, indented below it.`);
+          return null;
+        }
+        return new Reader(value as Bag, `publish: ${key}: `, issues);
+      };
+      const repo = section("repo");
+      if (repo) {
+        const repoPath = repo.text("path");
+        const contentDir = repo.text("content_dir") || null;
+        const base = repo.text("base") || null;
+        if (!repoPath) repo.problem("`path` is missing.", "Set it to the site's repository folder, relative to this one, such as ../website");
+        else publish.repo = { path: repoPath, contentDir, base };
+        repo.unknownFields();
+      }
+      const wordpress = section("wordpress");
+      if (wordpress) {
+        const url = wordpress.text("url");
+        if (!/^https?:\/\/[^\s/]+/i.test(url)) wordpress.problem("`url` should be the site's address, such as https://example.com");
+        else publish.wordpress = { url: url.replace(/\/+$/, "") };
+        wordpress.unknownFields();
+      }
+      const webflow = section("webflow");
+      if (webflow) {
+        publish.webflow = { collectionId: webflow.text("collection_id") || null };
+        webflow.unknownFields();
+      }
+      publishReader.known.add("indexnow");
+      const indexnow = (rawPublish as Bag).indexnow;
+      if (indexnow !== undefined && typeof indexnow !== "boolean") publishReader.problem("`indexnow` should be true or false.");
+      publish.indexnow = indexnow === true;
+      publishReader.unknownFields();
+    }
+  }
+
   reader.unknownFields();
-  return { value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content }, issues };
+  return { value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish }, issues };
 }
 
 export function parseProfile(text: string): Parsed<Profile> {

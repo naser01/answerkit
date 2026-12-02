@@ -3,7 +3,7 @@ kit: 1
 name: answerkit
 title: Answerkit
 summary: GEO and SEO for your coding agent. Find out what AI assistants and Google say about your business, fix what blocks you, write the pages most worth publishing, and track what moved.
-release: 0.6.0
+release: 0.7.0
 license: MIT
 entry: answerkit-setup
 workflows:
@@ -27,6 +27,10 @@ workflows:
     title: Write and revise
     skill: answerkit-write
     summary: Draft planned pieces from their research packs and the fact base, pass the automatic editor, revise from the owner's comments, and turn changes to live pages into patches.
+  - id: publish
+    title: Publish
+    skill: answerkit-publish
+    summary: Send approved pieces to the site as drafts (a pull request, WordPress, Webflow or a Word document), record when they go live, and follow their re-checks.
   - id: track
     title: Track AI visibility
     skill: answerkit-tracking
@@ -40,11 +44,15 @@ uses:
     - oauth2.googleapis.com
     - searchconsole.googleapis.com
     - schema.org
+    - api.github.com
+    - api.webflow.com
+    - api.indexnow.org
     - nodejs.org
   effects:
     - read
     - write
     - spend
+    - publish
 ---
 
 # Answerkit
@@ -61,8 +69,8 @@ can read, and what to fix), and tracks it: what AI assistants say about
 the business each week, who they recommend instead, which sites they rely
 on, and what moved; then plans what to publish, with a research pack per
 piece, and writes it: drafts checked by an automatic editor against the
-fact base, revised from the owner's comments. Publishing is added in a
-later release.
+fact base, revised from the owner's comments; and publishes it as a draft for the
+owner to make live, then re-checks it at two, four and eight weeks.
 
 ## Before the first run
 
@@ -85,6 +93,7 @@ asks for a key in chat and never reads, prints or commits that file.
 - `npx answerkit audit` audits the site and writes a fix list (free).
 - `npx answerkit plan` makes the content plan; `npx answerkit research` gathers research packs.
 - `npx answerkit draft`, `edit`, `diff`, `comment` and `refresh` write, check and revise pieces.
+- `npx answerkit publish`, `published` and `rechecks` send approved pieces as drafts and follow them up.
 - `npx answerkit check` quotes a check; `--yes` runs it within the caps.
 - `npx answerkit report` writes the report as Markdown and HTML.
 - `npx answerkit answers` prints a check's answers for review.

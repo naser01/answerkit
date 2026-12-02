@@ -22,6 +22,7 @@ import {
   planFromWorkspace,
   processCheck,
   quoteJobs,
+  recheckStatus,
   recordsByJob,
   reportHtml,
   reportMarkdown,
@@ -39,6 +40,14 @@ import { CliError, workspaceFrom } from "./commands.ts";
 import type { Style } from "./terminal.ts";
 
 export const REPORTS_DIR = "reports";
+
+/** A check's report view, with published pieces' before and after when there are any. */
+async function viewOf(store: FileCheckStore, id: string) {
+  const view = await loadView(store, id);
+  if (!view) return view;
+  const published = await recheckStatus(store.workspace);
+  return published.length ? { ...view, published } : view;
+}
 
 const shown = (target: string) => path.relative(process.cwd(), target) || ".";
 const usd = (value: number) => `$${value.toFixed(2)}`;
@@ -204,7 +213,7 @@ export async function check(options: CheckOptions, style: Style) {
       return 0;
     }
     await searchConsole(store, run.id, loaded.settings.searchConsole, style);
-    const view = await loadView(store, run.id);
+    const view = await viewOf(store, run.id);
     if (view?.report.totals.answers) {
       const files = writeReport(workspace, view);
       printHeadline(view, style);
@@ -287,7 +296,7 @@ export async function check(options: CheckOptions, style: Style) {
   );
   appendLog(workspace, { command: "check", check: run.id, status: result.status, asked: result.asked, failed: result.failed, spentUsd: Number(result.spentUsd.toFixed(6)) });
 
-  const view = await loadView(store, run.id);
+  const view = await viewOf(store, run.id);
   if (view && view.report.totals.answers) {
     const files = writeReport(workspace, view);
     console.log("");
@@ -326,7 +335,7 @@ async function pickCheck(store: FileCheckStore, wanted: string | undefined) {
 export async function report(id: string | undefined, options: { dir?: string; json?: boolean }, style: Style) {
   const workspace = workspaceFrom(options.dir);
   const store = new FileCheckStore(workspace);
-  const view = await loadView(store, await pickCheck(store, id));
+  const view = await viewOf(store, await pickCheck(store, id));
   if (!view) throw new CliError("That check couldn't be read.");
   if (options.json) {
     console.log(JSON.stringify(view, null, 2));

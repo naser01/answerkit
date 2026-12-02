@@ -40,3 +40,16 @@ caps:
 content:
   per_week: 2
   days: [monday, thursday]
+
+# Optional: where approved pieces go as drafts (`npx answerkit publish`).
+# Credentials go in .env: WORDPRESS_USER and WORDPRESS_APP_PASSWORD,
+# WEBFLOW_API_TOKEN, GITHUB_TOKEN (to open pull requests), INDEXNOW_KEY.
+# publish:
+#   repo:
+#     path: ..                  # the site's repository, relative to this folder
+#     content_dir: content/blog # default: where its posts already are
+#   wordpress:
+#     url: https://example.com
+#   webflow:
+#     collection_id: ""         # default: the site's blog collection
+#   indexnow: false             # tell Bing and others when a page goes live

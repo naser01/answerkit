@@ -1,0 +1,123 @@
+import path from "node:path";
+import {
+  appendLog,
+  CmsError,
+  markPublished,
+  publishPiece,
+  PublishBlocked,
+  PublishError,
+  recheckStatus,
+  RepoError,
+  TARGETS,
+  useEnvFile,
+  FILES,
+  type Target,
+} from "@answerkit/core";
+import { CliError, workspaceFrom } from "./commands.ts";
+import type { Style } from "./terminal.ts";
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const shown = (target: string) => path.relative(process.cwd(), target) || ".";
+
+export type PublishCliOptions = {
+  dir?: string;
+  to?: string;
+  push?: boolean;
+  date?: string;
+  repo?: string;
+  "content-dir"?: string;
+  base?: string;
+  url?: string;
+  collection?: string;
+};
+
+export async function publish(id: string | undefined, options: PublishCliOptions, style: Style) {
+  const workspace = workspaceFrom(options.dir);
+  useEnvFile(path.join(workspace, FILES.env));
+  if (!id) throw new CliError("Name the piece: npx answerkit publish <piece> --to <target>", 2);
+  if (!options.to || !(TARGETS as readonly string[]).includes(options.to)) throw new CliError(`Say where it goes: --to ${TARGETS.join(", --to ")}`, 2);
+  if (options.date && (!DATE.test(options.date) || Number.isNaN(Date.parse(options.date)))) throw new CliError("--date should be a date such as 2026-12-14.", 2);
+  let sent;
+  try {
+    sent = await publishPiece(workspace, id, options.to as Target, {
+      date: options.date,
+      push: options.push,
+      repo: { path: options.repo ? path.resolve(options.repo) : undefined, contentDir: options["content-dir"], base: options.base },
+      wordpressUrl: options.url,
+      webflowCollection: options.collection,
+    });
+  } catch (error) {
+    if (error instanceof PublishBlocked) throw new CliError(error.message, 1);
+    if (error instanceof PublishError || error instanceof RepoError || error instanceof CmsError) throw new CliError(error.message, 1);
+    throw error;
+  }
+  const { record, result } = sent;
+  appendLog(workspace, { command: "publish", piece: id, target: options.to });
+  const label = { repo: "the site's repository", wordpress: "WordPress", webflow: "Webflow", document: "a Word document" }[options.to as Target];
+  console.log(`${style.highlight(`Sent to ${label} as a draft`)}: ${id}`);
+  switch (options.to as Target) {
+    case "document":
+      console.log(`  ${shown(path.join(workspace, String(result.file)))}`);
+      break;
+    case "repo": {
+      const pr = result.pullRequest as { url: string; draft: boolean } | null;
+      console.log(`  ${result.file} on branch ${result.branch} (from ${result.base}), commit ${String(result.commit).slice(0, 7)}${result.pushed ? ", pushed" : ""}`);
+      if (pr) console.log(`  ${pr.draft ? "Draft pull request" : "Pull request"}: ${pr.url}`);
+      if (result.note) console.log(`  ${result.note}`);
+      break;
+    }
+    case "wordpress":
+      console.log(`  Draft post ${result.id}${result.updated ? " (updated)" : ""}: ${result.editUrl}`);
+      break;
+    case "webflow":
+      console.log(`  Draft item ${result.itemId}${result.updated ? " (updated)" : ""} in the ${result.collection} collection (body in "${(result.fields as { body: string }).body}").`);
+      break;
+  }
+  console.log(`Re-checks: ${record.rechecks.map((recheck) => `${recheck.due} (${recheck.weeks} weeks)`).join(", ")}, counted from ${record.publishDate}.`);
+  console.log(style.dim(`When it's live: npx answerkit published ${id} --url <address>`));
+  return 0;
+}
+
+export async function published(id: string | undefined, options: { dir?: string; url?: string; date?: string }, style: Style) {
+  const workspace = workspaceFrom(options.dir);
+  useEnvFile(path.join(workspace, FILES.env));
+  if (!id || !options.url) throw new CliError("npx answerkit published <piece> --url <the live page's address> [--date YYYY-MM-DD]", 2);
+  if (options.date && (!DATE.test(options.date) || Number.isNaN(Date.parse(options.date)))) throw new CliError("--date should be a date such as 2026-12-14.", 2);
+  let record;
+  try {
+    record = await markPublished(workspace, id, options.url, { date: options.date });
+  } catch (error) {
+    if (error instanceof PublishError) throw new CliError(error.message, 2);
+    throw error;
+  }
+  appendLog(workspace, { command: "published", piece: id, url: options.url });
+  console.log(`${style.highlight("Published")}: ${id} at ${record.live!.url} on ${record.live!.date}.`);
+  console.log(`Re-checks: ${record.rechecks.map((recheck) => recheck.due).join(", ")}. The weekly check asks its questions; npx answerkit rechecks shows before and after.`);
+  if (record.live!.indexnow) console.log(`IndexNow: ${record.live!.indexnow}.`);
+  return 0;
+}
+
+export async function rechecks(options: { dir?: string; json?: boolean }, style: Style) {
+  const workspace = workspaceFrom(options.dir);
+  const status = await recheckStatus(workspace);
+  if (options.json) {
+    console.log(JSON.stringify(status, null, 2));
+    return 0;
+  }
+  if (!status.length) {
+    console.log("Nothing published yet, so no re-checks. They're scheduled when a piece goes out: npx answerkit publish");
+    return 0;
+  }
+  const rate = (named: number | null, total: number | null) => (named === null || !total ? "not asked" : `${named} of ${total}`);
+  for (const item of status) {
+    const label = item.state === "done" ? style.dim("done    ") : item.state === "due" ? style.bold("due     ") : "upcoming";
+    console.log(`${label} ${item.due}  ${item.piece} (${item.weeks} weeks)`);
+    for (const before of item.before) {
+      const after = item.after?.find((result) => result.question === before.question);
+      console.log(`           "${before.question.length > 70 ? `${before.question.slice(0, 69)}…` : before.question}": named ${rate(before.named, before.total)} before${after ? `, ${after.named} of ${after.total} in ${item.check}` : ""}`);
+    }
+  }
+  const due = status.filter((item) => item.state === "due").length;
+  if (due) console.log(`\n${due} re-check${due === 1 ? " is" : "s are"} due: the next check asks these questions (npx answerkit check).`);
+  return 0;
+}

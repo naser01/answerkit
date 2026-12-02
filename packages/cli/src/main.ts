@@ -7,6 +7,7 @@ import { answers, check, report, type CheckOptions } from "./tracking.ts";
 import { audit } from "./audit.ts";
 import { plan, research } from "./planning.ts";
 import { comment, diff, draft, edit, refresh } from "./writing.ts";
+import { publish, published, rechecks, type PublishCliOptions } from "./publishing.ts";
 import { colourSupport, makeStyle } from "./terminal.ts";
 
 const VERSION = (JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
@@ -70,6 +71,21 @@ Commands:
   refresh <piece> Change an existing page: with --file, start from its
                   source; without, write the patch and check it applies.
       --file <path>   The page's source file in the site's repository
+  publish <piece> Send an approved piece to the site as a draft, and
+                  schedule its re-checks at 2, 4 and 8 weeks. Refuses until
+                  it's approved, passes the editor, has nothing [to confirm]
+                  or open, uses the business's own facts, and fits the
+                  weekly limit.
+      --to <target>   repo, wordpress, webflow or document
+      --push          repo: push the branch and open a draft pull request
+      --date <day>    When it's planned to go live (default: its plan date)
+      --repo <folder> --content-dir <path> --base <branch>
+                      repo: instead of answerkit.yaml's publish.repo
+      --url <site>    wordpress: instead of publish.wordpress.url
+      --collection <id>  webflow: instead of publish.webflow.collection_id
+  published <piece> --url <address> [--date <day>]
+                  Record that a piece went live; tells IndexNow if it's on.
+  rechecks        Show each published piece's re-checks: before and after.
   check           Ask your buyer questions on each assistant and store the
                   answers, the brands they name and the pages they cite.
                   Without --yes it only shows what that would cost.
@@ -261,6 +277,31 @@ export async function main(argv: string[]): Promise<number> {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, file: { type: "string" } });
         if (positionals.length > 1) throw new UsageError("refresh takes one piece.");
         return refresh(positionals[0], values as { dir?: string; file?: string }, style);
+      }
+      case "publish": {
+        const { values, positionals } = parse(rest, {
+          dir: { type: "string" },
+          to: { type: "string" },
+          push: { type: "boolean" },
+          date: { type: "string" },
+          repo: { type: "string" },
+          "content-dir": { type: "string" },
+          base: { type: "string" },
+          url: { type: "string" },
+          collection: { type: "string" },
+        });
+        if (positionals.length > 1) throw new UsageError("publish takes one piece.");
+        return await publish(positionals[0], values as PublishCliOptions, style);
+      }
+      case "published": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, url: { type: "string" }, date: { type: "string" } });
+        if (positionals.length > 1) throw new UsageError("published takes one piece.");
+        return await published(positionals[0], values as { dir?: string; url?: string; date?: string }, style);
+      }
+      case "rechecks": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, json: { type: "boolean" } });
+        if (positionals.length) throw new UsageError("rechecks takes no arguments.");
+        return await rechecks(values as { dir?: string; json?: boolean }, style);
       }
       case "check": {
         const { values, positionals } = parse(rest, {

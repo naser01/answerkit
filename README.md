@@ -20,7 +20,8 @@ You bring your own API keys, and nothing is published without your OK.
 > tracks it: a weekly check of what ChatGPT, Perplexity, Gemini, Claude and
 > Grok say, within spending caps you set. Then it plans what to publish,
 > with a research pack per piece, and writes it: every draft checked against
-> your fact base before you read it. Publishing comes in the next release.
+> your fact base before you read it; then sends approved pieces to your site
+> as drafts and re-checks them after they go live.
 
 ## Quick start
 
@@ -157,6 +158,28 @@ A draft passes when nothing fails. Your comments are answered with
 revisions, every version is kept, and the changes are shown. A change to
 a live page becomes a patch checked with `git apply --check`.
 
+### Publish
+
+```sh
+npx answerkit plan <piece> --status approved       # only on the owner's word
+npx answerkit publish <piece> --to repo --push     # a branch and a draft pull request
+npx answerkit publish <piece> --to wordpress       # a draft post
+npx answerkit publish <piece> --to webflow         # a draft CMS item
+npx answerkit publish <piece> --to document        # a Word document
+npx answerkit published <piece> --url https://example.com/guides/...
+npx answerkit rechecks                             # before, and at 2, 4 and 8 weeks
+```
+
+Nothing goes live from Answerkit: every target gets a draft for you to
+review and make live. A piece is sent only when you've approved it, it
+passes the editor, nothing is left `[to confirm]` or open, it uses your
+own facts, and it fits the weekly limit. A repository branch is made in a
+temporary worktree, so your checkout is never touched. When a page goes
+live, it's registered against its questions (and IndexNow is told, if you
+turn it on), and the weekly check re-asks them at two, four and eight
+weeks, so the report shows before and after. Setup for each target:
+[skills/answerkit-publish/references/targets.md](skills/answerkit-publish/references/targets.md).
+
 ### With your coding agent
 
 Point the agent at this repository's [`kit.md`](kit.md). The kit follows
@@ -208,6 +231,9 @@ The formats are described in
 | `npx answerkit diff <piece> [--from <n>] [--to <n>]` | Shows what changed between versions |
 | `npx answerkit comment <piece> <text>` | Records the owner's comment for the next revision |
 | `npx answerkit refresh <piece> [--file <path>]` | Starts a change to a live page from its source, then writes the patch and checks it applies |
+| `npx answerkit publish <piece> --to <target> [--push] [--date <day>]` | Sends an approved piece as a draft to the repository, WordPress, Webflow or a Word document, and schedules its re-checks |
+| `npx answerkit published <piece> --url <address>` | Records that a piece went live (and tells IndexNow) |
+| `npx answerkit rechecks` | Shows published pieces' re-checks: before and after |
 | `npx answerkit check [--yes] [--new] [--questions <n>] [--answers <n>] [--assistants <keys>]` | Quotes a check of what AI assistants say; with `--yes`, runs it within the caps and writes the report |
 | `npx answerkit report [check] [--json]` | Writes the report for a check (default: the latest) to `reports/` |
 | `npx answerkit answers [check] [--named] [--question <n>] [--assistant <key>]` | Prints a check's answers, for reading or review |

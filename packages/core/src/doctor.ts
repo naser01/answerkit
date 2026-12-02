@@ -14,6 +14,8 @@ import { loadStatements } from "./tracking/statements.ts";
 import { spendOf } from "./tracking/store.ts";
 import { AUDIT_DIR } from "./audit/audit.ts";
 import { loadPlan } from "./planning/plan.ts";
+import { allPublished } from "./publishing/publish.ts";
+import { localDay } from "./tracking/run.ts";
 
 /**
  * `answerkit doctor`: checks the setup and says what to fix, in plain
@@ -101,6 +103,22 @@ function fileFinding(report: FileReport, shown: string): Finding {
     status: worst,
     title,
     details: report.issues.map((issue) => (issue.fix ? `${issue.message} ${issue.fix}` : issue.message)),
+  };
+}
+
+/** Published pieces' re-checks: how many are due, and when the next one is. */
+function recheckFinding(workspace: string): Finding | null {
+  const records = allPublished(workspace);
+  if (!records.length) return null;
+  const today = localDay(new Date());
+  const open = records.flatMap((record) => record.rechecks.filter((recheck) => !recheck.check).map((recheck) => ({ piece: record.piece, due: recheck.due })));
+  const due = open.filter((item) => item.due <= today);
+  const next = open.filter((item) => item.due > today).sort((a, b) => a.due.localeCompare(b.due))[0];
+  return {
+    id: "rechecks",
+    status: due.length ? "todo" : "ok",
+    title: `${records.length} piece${records.length === 1 ? "" : "s"} sent out; ${due.length ? `${due.length} re-check${due.length === 1 ? "" : "s"} due` : "no re-check due"}${next ? `, next on ${next.due}` : ""}.`,
+    ...(due.length ? { fix: "Run the check (npx answerkit check), then npx answerkit rechecks shows before and after." } : {}),
   };
 }
 
@@ -319,6 +337,8 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
     for (const finding of await checkFindings(workspace, show)) add(finding);
     add(auditFinding(workspace));
     add(planFinding(workspace));
+    const recheck = recheckFinding(workspace);
+    if (recheck) add(recheck);
   }
 
   // API keys for the assistants.

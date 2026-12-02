@@ -184,6 +184,29 @@ export function reportMarkdown(view: ReportView): string {
     }
   }
 
+  if (view.published?.length) {
+    out.push("");
+    out.push("## Published pages");
+    out.push("");
+    out.push(
+      table(
+        ["Page", "Question", "Before", "Re-check", "After"],
+        view.published.flatMap((item) =>
+          item.before.map((before) => {
+            const after = item.after?.find((result) => result.question === before.question);
+            return [
+              item.piece,
+              before.question,
+              before.total ? `${before.named} of ${before.total}` : "not asked",
+              `${item.weeks} weeks (${item.due})`,
+              after ? `${after.named} of ${after.total}` : item.state === "due" ? "due" : "upcoming",
+            ];
+          }),
+        ),
+      ),
+    );
+  }
+
   if (view.trend.length > 1) {
     out.push("");
     out.push("## Trend");
@@ -395,6 +418,27 @@ export function reportHtml(view: ReportView): string {
       searchRows(items, previous).map((row) => row.map((value) => escape(String(value))));
     if (now.pages.length) parts.push(htmlTable(["Page", "Clicks", "Impressions", "Click rate", "Position", "Clicks vs last"], rows(now.pages, before?.pages), [1, 2, 3, 4, 5]));
     if (now.queries.length) parts.push(`<p></p>` + htmlTable(["Search", "Clicks", "Impressions", "Click rate", "Position", "Clicks vs last"], rows(now.queries, before?.queries), [1, 2, 3, 4, 5]));
+  }
+
+  if (view.published?.length) {
+    parts.push(`<h2>Published pages</h2>`);
+    parts.push(
+      htmlTable(
+        ["Page", "Question", "Before", "Re-check", "After"],
+        view.published.flatMap((item) =>
+          item.before.map((before) => {
+            const after = item.after?.find((result) => result.question === before.question);
+            return [
+              escape(item.piece),
+              escape(before.question),
+              before.total ? `${before.named} of ${before.total}` : "not asked",
+              escape(`${item.weeks} weeks (${item.due})`),
+              after ? `${after.named} of ${after.total}` : item.state === "due" ? "due" : "upcoming",
+            ];
+          }),
+        ),
+      ),
+    );
   }
 
   if (view.trend.length > 1) {
