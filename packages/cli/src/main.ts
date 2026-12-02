@@ -9,6 +9,8 @@ import { plan, research } from "./planning.ts";
 import { comment, diff, draft, edit, refresh } from "./writing.ts";
 import { publish, published, rechecks, type PublishCliOptions } from "./publishing.ts";
 import { run, schedule, status, type ScheduleOptions } from "./unattended.ts";
+import { crawlers, keywords } from "./addons.ts";
+import { mcp } from "./mcp.ts";
 import { colourSupport, makeStyle } from "./terminal.ts";
 
 const VERSION = (JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
@@ -122,6 +124,22 @@ Commands:
   status          The last run, what's waiting for you, and this month's
                   spending against the cap.
       --json          Print it as JSON
+  keywords [term...]
+                  Monthly Google searches, cost per click and difficulty for
+                  search terms, from DataForSEO (your own account). Without
+                  --yes it only quotes; without terms it shows what's stored.
+      --serp          Also today's top ten results for each term
+      --yes           Fetch it, within the caps in answerkit.yaml
+      --json          Print it as JSON
+  crawlers <log...>
+                  Which search and AI crawlers fetched which pages, from your
+                  server or CDN access logs (plain or .gz), each request
+                  checked against the addresses the crawler's owner
+                  publishes. Visitors are left out. Writes crawlers/<date>.md.
+      --offline       Don't fetch the published address lists
+      --json          Print the report as JSON
+  mcp             The assistant connector: serve this workspace to Claude or
+                  another assistant over the Model Context Protocol (stdio).
   help            Show this help.
 
 Options:
@@ -372,6 +390,19 @@ export async function main(argv: string[]): Promise<number> {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, json: { type: "boolean" } });
         if (positionals.length) throw new UsageError("status takes no arguments.");
         return await status(values as { dir?: string; json?: boolean }, style);
+      }
+      case "keywords": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, serp: { type: "boolean" }, yes: { type: "boolean" }, json: { type: "boolean" } });
+        return await keywords(positionals, values as { dir?: string; serp?: boolean; yes?: boolean; json?: boolean }, style);
+      }
+      case "crawlers": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, offline: { type: "boolean" }, json: { type: "boolean" } });
+        return await crawlers(positionals, values as { dir?: string; offline?: boolean; json?: boolean }, style);
+      }
+      case "mcp": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" } });
+        if (positionals.length) throw new UsageError("mcp takes no arguments.");
+        return await mcp(values as { dir?: string }, VERSION);
       }
       default:
         throw new UsageError(`Unknown command "${command}".`);

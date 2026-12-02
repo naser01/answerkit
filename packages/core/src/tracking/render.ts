@@ -68,6 +68,53 @@ function searchRows(rows: SearchRow[], before: SearchRow[] | undefined) {
   });
 }
 
+/* ---------- Optional add-ons: AI visits (Google Analytics) and Bing ---------- */
+
+const sources = (counts: Record<string, number>) =>
+  Object.entries(counts)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([name, count]) => `${name} ${count}`)
+    .join(", ");
+
+function analyticsSummary(view: NonNullable<ReportView["analytics"]>) {
+  const { now, before } = view;
+  return (
+    `${now.range.start} to ${now.range.end} (property ${now.property}): ${now.totals.aiSessions} of ${now.totals.sessions} visits came from AI assistants` +
+    (now.totals.aiSessions ? ` (${sources(now.totals.aiSources)})` : "") +
+    `; ${now.totals.views} page views in all.` +
+    (before ? ` The 28 days to ${before.range.end}: ${before.totals.aiSessions} AI visits (${signed(now.totals.aiSessions - before.totals.aiSessions)}).` : "") +
+    " Assistants that hide where a visit came from show up as direct, so AI visits are undercounted."
+  );
+}
+
+function analyticsRows(view: NonNullable<ReportView["analytics"]>) {
+  return view.now.pages
+    .filter((page) => page.aiSessions || page.views)
+    .slice(0, 10)
+    .map((page) => {
+      const then = view.before?.pages.find((item) => item.path === page.path);
+      return [page.path, page.views, page.sessions, page.aiSessions, sources(page.aiSources) || "–", then ? signed(page.aiSessions - then.aiSessions) : view.before ? "new" : "–"];
+    });
+}
+
+function bingSummary(view: NonNullable<ReportView["bing"]>) {
+  const { now, before } = view;
+  return (
+    `${now.range.start} to ${now.range.end} (${now.site}): ${now.totals.clicks} clicks, ${now.totals.impressions} impressions.` +
+    (before ? ` The 28 days to ${before.range.end}: ${before.totals.clicks} clicks (${signed(now.totals.clicks - before.totals.clicks)}), ${before.totals.impressions} impressions (${signed(now.totals.impressions - before.totals.impressions)}).` : "")
+  );
+}
+
+function bingRows(rows: { key: string; clicks: number; impressions: number; position: number }[], before: { key: string; clicks: number }[] | undefined) {
+  return rows.slice(0, 10).map((row) => {
+    const then = before?.find((item) => item.key === row.key);
+    return [row.key, row.clicks, row.impressions, row.position.toFixed(1), then ? signed(row.clicks - then.clicks) : before ? "new" : "–"];
+  });
+}
+
+const ANALYTICS_HEAD = ["Page", "Views", "Visits started", "From AI", "Assistants", "AI vs last"];
+const BING_HEAD = (first: string) => [first, "Clicks", "Impressions", "Position", "Clicks vs last"];
+
 export function reportMarkdown(view: ReportView): string {
   const { report, comparison } = view;
   const out: string[] = [];
@@ -182,6 +229,19 @@ export function reportMarkdown(view: ReportView): string {
     if (now.queries.length) {
       out.push("", "Top searches:", "", table(["Search", "Clicks", "Impressions", "Click rate", "Position", "Clicks vs last"], searchRows(now.queries, before?.queries)));
     }
+  }
+
+  if (view.analytics) {
+    out.push("", "## AI visits (Google Analytics)", "", analyticsSummary(view.analytics));
+    const rows = analyticsRows(view.analytics);
+    if (rows.length) out.push("", table(ANALYTICS_HEAD, rows));
+  }
+
+  if (view.bing) {
+    const { now, before } = view.bing;
+    out.push("", "## Bing", "", bingSummary(view.bing));
+    if (now.pages.length) out.push("", "Top pages:", "", table(BING_HEAD("Page"), bingRows(now.pages, before?.pages)));
+    if (now.queries.length) out.push("", "Top searches:", "", table(BING_HEAD("Search"), bingRows(now.queries, before?.queries)));
   }
 
   if (view.published?.length) {
@@ -418,6 +478,20 @@ export function reportHtml(view: ReportView): string {
       searchRows(items, previous).map((row) => row.map((value) => escape(String(value))));
     if (now.pages.length) parts.push(htmlTable(["Page", "Clicks", "Impressions", "Click rate", "Position", "Clicks vs last"], rows(now.pages, before?.pages), [1, 2, 3, 4, 5]));
     if (now.queries.length) parts.push(`<p></p>` + htmlTable(["Search", "Clicks", "Impressions", "Click rate", "Position", "Clicks vs last"], rows(now.queries, before?.queries), [1, 2, 3, 4, 5]));
+  }
+
+  if (view.analytics) {
+    parts.push(`<h2>AI visits (Google Analytics)</h2>`, `<p>${escape(analyticsSummary(view.analytics))}</p>`);
+    const rows = analyticsRows(view.analytics).map((row) => row.map((value) => escape(String(value))));
+    if (rows.length) parts.push(htmlTable(ANALYTICS_HEAD, rows, [1, 2, 3, 5]));
+  }
+
+  if (view.bing) {
+    const { now, before } = view.bing;
+    parts.push(`<h2>Bing</h2>`, `<p>${escape(bingSummary(view.bing))}</p>`);
+    const rows = (items: typeof now.pages, previous?: typeof now.pages) => bingRows(items, previous).map((row) => row.map((value) => escape(String(value))));
+    if (now.pages.length) parts.push(htmlTable(BING_HEAD("Page"), rows(now.pages, before?.pages), [1, 2, 3, 4]));
+    if (now.queries.length) parts.push(`<p></p>` + htmlTable(BING_HEAD("Search"), rows(now.queries, before?.queries), [1, 2, 3, 4]));
   }
 
   if (view.published?.length) {

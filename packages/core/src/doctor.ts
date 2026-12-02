@@ -273,6 +273,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
 
   let chosen = [...FREE_CHECK_SURFACES];
   let searchConsole: string | null = null;
+  let addons: { analytics: string | null; bing: string | null } = { analytics: null, bing: null };
   if (workspace) {
     add({ id: "workspace", status: "ok", title: `Workspace: ${show(workspace)}` });
     const loaded = loadWorkspace(workspace);
@@ -281,6 +282,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
     }
     chosen = loaded.settings.assistants;
     searchConsole = loaded.settings.searchConsole;
+    addons = { analytics: loaded.settings.analytics, bing: loaded.settings.bing };
   }
 
   // Where keys come from: the real environment first, then the workspace's .env.
@@ -516,6 +518,28 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
         });
       }
     }
+  }
+
+  // Optional add-ons: set up ones missing a key are to do; the rest is one line saying what's on.
+  if (workspace) {
+    if (addons.analytics && !googleSet) {
+      add({ id: "analytics", status: "todo", title: `answerkit.yaml asks for Google Analytics (property ${addons.analytics}), but there's no Google service account to read it with.`, fix: "Set GOOGLE_SERVICE_ACCOUNT_FILE in .env and add the service account to the property as a Viewer, or remove `analytics`." });
+    }
+    if (addons.bing && !process.env.BING_WEBMASTER_API_KEY) {
+      add({ id: "bing", status: "todo", title: `answerkit.yaml asks for Bing data (${addons.bing}), but there's no BING_WEBMASTER_API_KEY in .env.`, fix: "Make a key in Bing Webmaster Tools > Settings > API access and type it into .env yourself, or remove `bing`." });
+    }
+    const on = [
+      addons.analytics && googleSet ? "AI visits (Google Analytics)" : null,
+      addons.bing && process.env.BING_WEBMASTER_API_KEY ? "Bing" : null,
+      process.env.DATAFORSEO_LOGIN && process.env.DATAFORSEO_PASSWORD ? "keyword data (DataForSEO)" : null,
+    ].filter((item): item is string => item !== null);
+    const off = ["AI visits (Google Analytics)", "Bing", "keyword data (DataForSEO)"].filter((item) => !on.includes(item));
+    add({
+      id: "addons",
+      status: on.length ? "ok" : "optional",
+      title: `Add-ons${on.length ? ` on: ${on.join(", ")}` : ": none set up"}${off.length ? `${on.length ? "; off" : ""} (${off.join(", ")} need setting up)` : ""}. The crawler report and the assistant connector need no setup.`,
+      ...(off.length ? { fix: "Optional; the kit works the same without them. See skills/answerkit-addons in the kit." } : {}),
+    });
   }
 
   const counts: Record<Status, number> = { ok: 0, todo: 0, optional: 0, warn: 0, problem: 0 };

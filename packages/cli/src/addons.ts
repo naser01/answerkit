@@ -1,0 +1,126 @@
+import fs from "node:fs";
+import path from "node:path";
+import {
+  appendLog,
+  cleanTerms,
+  crawlerReport,
+  fetchKeywords,
+  FILES,
+  KeywordError,
+  KEYWORDS_DIR,
+  loadKeywords,
+  loadWorkspace,
+  MAX_TERMS,
+  monthSpending,
+  quoteKeywords,
+  saveCrawlerReport,
+  saveKeywords,
+  useEnvFile,
+  type KeywordRecord,
+} from "@answerkit/core";
+import { CliError, workspaceFrom } from "./commands.ts";
+import type { Style } from "./terminal.ts";
+
+const usd = (value: number) => `$${value < 0.1 ? value.toFixed(3) : value.toFixed(2)}`;
+const shown = (target: string) => {
+  const relative = path.relative(process.cwd(), target);
+  return relative.startsWith("..") ? target : relative || ".";
+};
+
+function printKeywords(records: KeywordRecord[]) {
+  const width = Math.max(4, ...records.map((record) => record.keyword.length));
+  console.log(`${"Term".padEnd(width)}  Searches/month  Difficulty  Cost per click`);
+  for (const record of records) {
+    console.log(
+      `${record.keyword.padEnd(width)}  ${String(record.volume ?? "–").padStart(14)}  ${String(record.difficulty ?? "–").padStart(10)}  ${(record.cpc === null ? "–" : `$${record.cpc.toFixed(2)}`).padStart(14)}`,
+    );
+  }
+}
+
+/** `answerkit keywords`: monthly searches, difficulty and live results for search terms, from DataForSEO. */
+export async function keywords(terms: string[], options: { dir?: string; serp?: boolean; yes?: boolean; json?: boolean }, style: Style) {
+  const workspace = workspaceFrom(options.dir);
+  useEnvFile(path.join(workspace, FILES.env));
+  const loaded = loadWorkspace(workspace);
+
+  if (!terms.length) {
+    const stored = loadKeywords(workspace);
+    if (options.json) console.log(JSON.stringify(stored, null, 2));
+    else if (!stored.length) console.log("No keyword data yet. Quote some terms first: npx answerkit keywords \"<term>\" \"<term>\"");
+    else {
+      printKeywords(stored);
+      console.log(style.dim(`All of it, with live results: ${shown(path.join(workspace, KEYWORDS_DIR, "keywords.md"))}`));
+    }
+    return 0;
+  }
+
+  const { ok, refused } = cleanTerms(terms);
+  if (refused.length) console.log(style.dim(`Left out (Google takes at most 80 characters and 10 words, without symbols): ${refused.join("; ")}`));
+  if (!ok.length) throw new CliError("No terms left to look up.", 2);
+  if (ok.length > MAX_TERMS) throw new CliError(`At most ${MAX_TERMS} terms at a time.`, 2);
+  const location = loaded.settings.keywords.location;
+  const language = loaded.settings.keywords.language ?? loaded.profile.languages[0]?.split("-")[0] ?? "en";
+  const quote = quoteKeywords(ok.length, Boolean(options.serp));
+  const login = process.env.DATAFORSEO_LOGIN;
+  const password = process.env.DATAFORSEO_PASSWORD;
+
+  if (!options.yes) {
+    if (options.json) {
+      console.log(JSON.stringify({ terms: ok, location, language, quoteUsd: quote, ready: Boolean(login && password) }, null, 2));
+      return 0;
+    }
+    console.log(`Keyword data for ${ok.length} term${ok.length === 1 ? "" : "s"} (${location}, ${language}): about ${usd(quote.total)}`);
+    console.log(`  search volume ${usd(quote.volume)}, difficulty ${usd(quote.difficulty)}${options.serp ? `, top ten results ${usd(quote.serp)}` : ""} (DataForSEO list prices)`);
+    if (!login || !password) {
+      console.log(style.bold("Needs a DataForSEO account: put DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD (from app.dataforseo.com > API Access) in .env yourself."));
+      return 1;
+    }
+    console.log(style.bold(`Nothing spent yet. To fetch it: npx answerkit keywords ${ok.map((term) => `"${term}"`).join(" ")}${options.serp ? " --serp" : ""} --yes`));
+    return 0;
+  }
+
+  if (!login || !password) throw new CliError("Keyword data needs DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in the workspace's .env. Add them yourself; never paste them into a chat.");
+  const month = await monthSpending(workspace);
+  const { perRunUsd, perMonthUsd } = loaded.settings.caps;
+  if (quote.total > perRunUsd) throw new CliError(`That could cost ${usd(quote.total)}, over the ${usd(perRunUsd)} per-run cap in answerkit.yaml. Look up fewer terms, or leave out --serp.`);
+  if (month.total + quote.total > perMonthUsd) throw new CliError(`That could take this month's spending to ${usd(month.total + quote.total)}, over the ${usd(perMonthUsd)} monthly cap in answerkit.yaml.`);
+
+  let result;
+  try {
+    result = await fetchKeywords({ terms: ok, location, language, serp: Boolean(options.serp), login, password });
+  } catch (error) {
+    if (error instanceof KeywordError) throw new CliError(error.message);
+    throw error;
+  }
+  saveKeywords(workspace, result.records);
+  appendLog(workspace, { command: "keywords", terms: ok.length, serp: Boolean(options.serp), location, language, spentUsd: Number(result.costUsd.toFixed(6)) });
+  if (options.json) console.log(JSON.stringify({ records: result.records, spentUsd: result.costUsd }, null, 2));
+  else {
+    printKeywords(result.records);
+    console.log(`Spent ${usd(result.costUsd)} (as DataForSEO reported). Saved to ${shown(path.join(workspace, KEYWORDS_DIR, "keywords.md"))}; research packs on these topics show it.`);
+  }
+  return 0;
+}
+
+/** `answerkit crawlers`: which search and AI crawlers fetched which pages, from access logs. */
+export async function crawlers(files: string[], options: { dir?: string; offline?: boolean; json?: boolean }, style: Style) {
+  const workspace = workspaceFrom(options.dir);
+  if (!files.length) throw new CliError("Give the access log files: npx answerkit crawlers <access.log> [<access.log.1.gz> ...]", 2);
+  for (const file of files) if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new CliError(`There's no file ${file}.`, 2);
+  const report = await crawlerReport(workspace, files.map((file) => path.resolve(file)), { offline: options.offline });
+  const saved = saveCrawlerReport(workspace, report);
+  if (options.json) {
+    console.log(JSON.stringify(report, null, 2));
+    return 0;
+  }
+  console.log(`${report.lines} lines read (${report.understood} understood), ${report.from?.slice(0, 10) ?? "?"} to ${report.to?.slice(0, 10) ?? "?"}; ${report.crawlerRequests} from search and AI crawlers.`);
+  if (report.lines && report.understood < report.lines * 0.5) console.log(style.bold("Most lines weren't understood. This reads Apache and nginx combined logs, W3C logs (IIS, CloudFront) and JSON lines (Cloudflare, Vercel)."));
+  for (const row of report.crawlers) {
+    const checks = [row.verified ? `${row.verified} verified` : "", row.notFromItsAddresses ? style.bold(`${row.notFromItsAddresses} not from its addresses`) : "", row.byNameOnly ? `${row.byNameOnly} by name only` : ""].filter(Boolean).join(", ");
+    const errors = row.status.clientError + row.status.serverError;
+    console.log(`  ${row.token.padEnd(20)} ${String(row.requests).padStart(6)} requests (${checks})${errors ? style.bold(`, ${errors} errors`) : ""}`);
+  }
+  if (options.offline) console.log(style.dim("Offline: no published address lists fetched, so crawlers are counted by name only (unless a copy was kept)."));
+  console.log(`Report: ${shown(saved.markdown)}`);
+  return 0;
+}

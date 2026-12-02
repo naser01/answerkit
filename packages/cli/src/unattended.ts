@@ -3,21 +3,18 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   FILES,
-  FileCheckStore,
   githubWorkflow,
   installLocal,
   loadWorkspace,
   localInstalled,
   localSchedule,
-  monthStart,
+  monthSpending,
   parseLog,
   removeLocal,
   runCommand,
   runScheduled,
-  spendOf,
   waitingForOwner,
   WEEKDAYS,
-  writingSpend,
   type RunReport,
 } from "@answerkit/core";
 import { CliError, workspaceFrom } from "./commands.ts";
@@ -140,11 +137,7 @@ export async function status(options: { dir?: string; json?: boolean }, style: S
   } catch {}
   const runs = parseLog(text).value.filter((entry) => entry.command === "run");
   const now = new Date();
-  const since = monthStart(now);
-  const store = new FileCheckStore(workspace);
-  let checks = 0;
-  for (const id of await store.listChecks()) checks += spendOf(await store.records(id), since).total;
-  const writing = writingSpend(workspace, since);
+  const month = await monthSpending(workspace, now);
   const waiting = waitingForOwner(workspace);
   const next = (days: string[]) => {
     for (let ahead = 1; ahead <= 7; ahead++) {
@@ -156,7 +149,7 @@ export async function status(options: { dir?: string; json?: boolean }, style: S
   const data = {
     lastRun: runs.at(-1) ?? null,
     runs: runs.length,
-    spentThisMonthUsd: { checks, writing, total: checks + writing, cap: loaded.settings.caps.perMonthUsd },
+    spentThisMonthUsd: { ...month, cap: loaded.settings.caps.perMonthUsd },
     nextTracking: next(loaded.settings.schedule.track),
     nextWriting: next(loaded.settings.schedule.write),
     waiting,
@@ -171,7 +164,7 @@ export async function status(options: { dir?: string; json?: boolean }, style: S
     console.log(`Last run ${String(last.day)} (${String(last.weekday)}), ${usd(Number(last.spentUsd ?? 0))} spent; ${runs.length} run${runs.length === 1 ? "" : "s"} logged.`);
     for (const step of (last.steps as { job: string; piece?: string; outcome: string; detail: string }[] | undefined) ?? []) console.log(`  ${step.outcome.padEnd(8)} ${step.job}${step.piece ? ` ${step.piece}` : ""}: ${step.detail}`);
   }
-  console.log(`This month: ${usd(checks)} on checks + ${usd(writing)} on writing = ${usd(checks + writing)} of the ${usd(loaded.settings.caps.perMonthUsd)} cap.`);
+  console.log(`This month: ${usd(month.checks)} on checks + ${usd(month.writing)} on writing${month.keywords ? ` + ${usd(month.keywords)} on keyword data` : ""} = ${usd(month.total)} of the ${usd(loaded.settings.caps.perMonthUsd)} cap.`);
   console.log(`Next tracking: ${data.nextTracking} · next writing: ${data.nextWriting}`);
   if (waiting.length) {
     console.log(style.highlight("Waiting for you:"));

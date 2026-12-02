@@ -3,7 +3,7 @@ kit: 1
 name: answerkit
 title: Answerkit
 summary: GEO and SEO for your coding agent. Find out what AI assistants and Google say about your business, fix what blocks you, write the pages most worth publishing, and track what moved.
-release: 0.8.0
+release: 0.9.0
 license: MIT
 entry: answerkit-setup
 workflows:
@@ -39,6 +39,10 @@ workflows:
     title: Run unattended
     skill: answerkit-unattended
     summary: Schedule a daily run on this computer or in GitHub Actions that tracks, plans, writes and sends approved pieces as drafts with nobody present, within the caps, logging what each run did and spent.
+  - id: addons
+    title: Add-ons
+    skill: answerkit-addons
+    summary: Optional extras, each off until set up. Keyword data from DataForSEO, AI visits from Google Analytics, Bing Webmaster Tools, a crawler report from access logs that verifies crawlers against their published addresses, and an MCP connector so Claude or another assistant can use the workspace.
 uses:
   hosts:
     - registry.npmjs.org
@@ -51,6 +55,14 @@ uses:
     - api.github.com
     - api.webflow.com
     - api.indexnow.org
+    - api.dataforseo.com
+    - analyticsdata.googleapis.com
+    - ssl.bing.com
+    - openai.com
+    - www.perplexity.ai
+    - developers.google.com
+    - www.bing.com
+    - search.developer.apple.com
     - nodejs.org
   effects:
     - read
@@ -76,7 +88,9 @@ piece, and writes it: drafts checked by an automatic editor against the
 fact base, revised from the owner's comments; and publishes it as a draft for the
 owner to make live, then re-checks it at two, four and eight weeks. It
 can also run all of that by itself on a schedule, leaving the owner only
-the approvals.
+the approvals. Optional add-ons bring in keyword data, AI visits from
+Google Analytics, Bing, a report of which AI crawlers fetch the site, and
+a connector for chat assistants.
 
 ## Before the first run
 
@@ -101,6 +115,7 @@ asks for a key in chat and never reads, prints or commits that file.
 - `npx answerkit draft`, `edit`, `diff`, `comment` and `refresh` write, check and revise pieces.
 - `npx answerkit publish`, `published` and `rechecks` send approved pieces as drafts and follow them up.
 - `npx answerkit run` does what's due today; `schedule` sets it to run daily; `status` shows the last run and what's waiting.
+- `npx answerkit keywords` quotes and fetches keyword data; `crawlers` reports AI crawlers from access logs; `mcp` serves the workspace to an assistant.
 - `npx answerkit check` quotes a check; `--yes` runs it within the caps.
 - `npx answerkit report` writes the report as Markdown and HTML.
 - `npx answerkit answers` prints a check's answers for review.

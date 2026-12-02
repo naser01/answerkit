@@ -39,6 +39,9 @@ Run it again at any time: it adds missing files and never overwrites.
 | `content/<piece>/<slug>.docx` | The piece as a Word document | `answerkit publish --to document` |
 | `sources/research/` | Copies of the pages AI cites, for research packs (git-ignored) | `answerkit research` |
 | `cache/` | Locks; on this computer, the scheduled run's script and its output, `run.log` (git-ignored) | The command |
+| `keywords/keywords.json`, `keywords.md` | Keyword data: monthly searches, cost per click, difficulty, top results | `answerkit keywords` |
+| `crawlers/<date>.md`, `.json` | An AI crawler report from access logs | `answerkit crawlers` |
+| `checks/<check>/analytics.json`, `bing.json` | AI visits (Google Analytics) and Bing for a check, when set up | `answerkit check`, `answerkit run` |
 | `audit/<date>.md`, `audit/<date>.json` | A site audit: the fix list, crawler access and every page's readiness | `answerkit audit` (the agent adds the answer check to the `.md`) |
 
 `sources/` is git-ignored: evidence can hold private details about
@@ -65,6 +68,11 @@ schedule:                     # what `answerkit run` does on which days
   write: [monday, thursday]   # plan, research, write due pieces, send approved ones
   writer_model: gpt-5.6-terra # writes when no agent is present; none leaves it to the agent
   publish: [document]         # where approved pieces go as drafts
+analytics: "123456789"        # optional: Google Analytics 4 property, for AI visits
+bing: https://example.com/  # optional: the site in Bing Webmaster Tools
+keywords:                     # optional: where keyword data counts searches
+  location: United States
+  language: en
 ```
 
 A check stops before any call that could take spending past either cap.

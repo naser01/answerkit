@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { keywordsForTopic, loadKeywords } from "../addons/keywords.ts";
 import path from "node:path";
 import { fetchPage, readablePage } from "../safe-fetch.ts";
 import { mainHeadings, mainText, type Fetcher } from "../site.ts";
@@ -301,6 +302,19 @@ export async function buildResearch(input: ResearchInput) {
   if (onTopic.length) {
     out.push("## Customer evidence", "", "Private notes that touch this topic. Read them for the words buyers use; reword, and never name a customer in a page.", "");
     for (const item of onTopic) out.push(`- ${item.file} (${item.terms.join(", ")})`);
+    out.push("");
+  }
+
+  // Keyword data (optional add-on), for stored terms that are about this topic.
+  const demand = keywordsForTopic(loadKeywords(input.workspace), wordSet(topic), keywords).slice(0, 10);
+  if (demand.length) {
+    out.push("## Search demand", "", "From keyword data (DataForSEO): monthly Google searches and how hard each term is to rank for, 0 to 100.", "");
+    out.push("| Term | Searches a month | Difficulty | Cost per click |", "|---|---:|---:|---:|");
+    for (const record of demand) out.push(`| ${record.keyword} | ${record.volume ?? "–"} | ${record.difficulty ?? "–"} | ${record.cpc === null ? "–" : `$${record.cpc.toFixed(2)}`} |`);
+    for (const record of demand.filter((item) => item.serp?.length)) {
+      out.push("", `Top results for "${record.keyword}" on ${record.fetchedAt.slice(0, 10)}:`, "");
+      for (const result of record.serp!.slice(0, 5)) out.push(`${result.rank}. ${result.title} (${result.domain}): ${result.url}`);
+    }
     out.push("");
   }
 

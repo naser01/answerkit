@@ -10,10 +10,9 @@ import {
   costHistory,
   createRun,
   extractRoute,
-  fetchSearchConsole,
+  fetchExtras,
   FileCheckStore,
   FILES,
-  GoogleNotConfigured,
   jobStates,
   loadView,
   loadWorkspace,
@@ -23,7 +22,7 @@ import {
   processCheck,
   quoteJobs,
   recheckStatus,
-  writingSpend,
+  loggedSpend,
   monthStart,
   recordsByJob,
   reportHtml,
@@ -114,22 +113,9 @@ function printHeadline(view: ReportView, style: Style) {
   if (rivals.length) console.log(`Recommended most instead: ${rivals.map((entry) => `${entry.name} (${entry.answers})`).join(", ")}`);
 }
 
-/** Fetches Google Search data into the check, once, if the workspace has a property and a service account. */
-async function searchConsole(store: FileCheckStore, id: string, property: string | null, style: Style) {
-  if (!property) return;
-  const file = store.file(id, CHECK_FILES.searchConsole);
-  if (fs.existsSync(file)) return;
-  try {
-    const data = await fetchSearchConsole(property);
-    fs.writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
-    console.log(`Google Search: ${data.totals.clicks} clicks, ${data.totals.impressions} impressions (${data.range.start} to ${data.range.end})`);
-  } catch (error) {
-    if (error instanceof GoogleNotConfigured) {
-      console.log(style.dim("Google Search left out: no Google service account in .env (search_console is set in answerkit.yaml)."));
-    } else {
-      console.log(style.dim(`Google Search left out: ${(error as Error).message.slice(0, 200)}`));
-    }
-  }
+/** Fetches the add-ons' numbers into the check, once each: Google Search, AI visits, Bing. */
+async function extras(store: FileCheckStore, id: string, settings: Parameters<typeof fetchExtras>[2], style: Style) {
+  for (const line of await fetchExtras(store, id, settings)) console.log(/ left out: /.test(line) ? style.dim(line) : line);
 }
 
 export type CheckOptions = {
@@ -178,7 +164,7 @@ export async function check(options: CheckOptions, style: Style) {
   const states = jobStates(run, records);
   const open = states.filter((job) => job.state === "parse" || (job.state === "todo" && runnable.some((surface) => surface.key === job.surface)));
   const quote = quoteJobs(open, run.extractModel, costHistory([...all.values()]));
-  const budget = allowance({ caps: loaded.settings.caps, check: records, all: [...all.values()], otherMonthUsd: writingSpend(workspace, monthStart(new Date())) });
+  const budget = allowance({ caps: loaded.settings.caps, check: records, all: [...all.values()], otherMonthUsd: loggedSpend(workspace, monthStart(new Date())) });
   const cheapest = Math.min(
     ...open.map((job) => (job.state === "todo" ? worstCaseFor(SURFACES[job.surface]) : 0) + extractionUsd(run.extractModel, "worst")),
   );
@@ -214,7 +200,7 @@ export async function check(options: CheckOptions, style: Style) {
       console.log("See the report: npx answerkit report");
       return 0;
     }
-    await searchConsole(store, run.id, loaded.settings.searchConsole, style);
+    await extras(store, run.id, loaded.settings, style);
     const view = await viewOf(store, run.id);
     if (view?.report.totals.answers) {
       const files = writeReport(workspace, view);
@@ -290,7 +276,7 @@ export async function check(options: CheckOptions, style: Style) {
     await release();
   }
 
-  await searchConsole(store, run.id, loaded.settings.searchConsole, style);
+  await extras(store, run.id, loaded.settings, style);
   console.log("");
   console.log(
     `${result.status === "done" ? style.highlight("Done") : style.bold(result.status)}: ${plural(result.asked, "answer")} asked, ${result.parsed} parsed, ${result.failed} failed; ${usd(result.spentUsd)} spent in this run.` +

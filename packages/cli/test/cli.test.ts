@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -18,7 +18,7 @@ const fresh = (name: string) => fs.mkdtempSync(path.join(temp, `${name}-`));
 const cleanEnv = () => {
   const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1" };
   for (const name of Object.keys(env)) {
-    if (/^(OPENAI_API_KEY|OPENROUTER_API_KEY|GOOGLE_SERVICE_ACCOUNT_(FILE|JSON))$/i.test(name)) delete env[name];
+    if (/^(OPENAI_API_KEY|OPENROUTER_API_KEY|GOOGLE_SERVICE_ACCOUNT_(FILE|JSON)|DATAFORSEO_(LOGIN|PASSWORD)|BING_WEBMASTER_API_KEY)$/i.test(name)) delete env[name];
   }
   return env;
 };
@@ -286,6 +286,102 @@ describe("run, schedule, status", () => {
       const refused = run(outside, "schedule", "--install", "github");
       assert.equal(refused.code, 1);
       assert.match(refused.err, /isn't in a git repository/);
+    }
+  });
+});
+
+describe("add-ons", () => {
+  test("keywords: a quote, and what's needed, before anything is spent", () => {
+    const project = fresh("keywords");
+    run(project, "init");
+    const quote = run(project, "keywords", "bookkeeping cost", "payroll software", "--serp");
+    assert.equal(quote.code, 1, "no DataForSEO account yet");
+    assert.match(quote.out, /Keyword data for 2 terms \(United States, en\): about \$0\.089/);
+    assert.match(quote.out, /DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD/);
+    assert.equal(fs.existsSync(path.join(project, "answerkit", "keywords")), false);
+    assert.match(run(project, "keywords").out, /No keyword data yet/);
+    assert.equal(run(project, "keywords", "x", "--yes").code, 1);
+  });
+
+  test("crawlers: a report from an access log, offline", () => {
+    const project = fresh("crawlers");
+    run(project, "init");
+    const log = path.join(project, "access.log");
+    fs.writeFileSync(
+      log,
+      [
+        '20.171.207.10 - - [01/Dec/2026:08:00:00 +0000] "GET /guide HTTP/1.1" 200 512 "-" "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.1; +https://openai.com/gptbot)"',
+        '198.51.100.7 - - [01/Dec/2026:09:00:00 +0000] "GET / HTTP/1.1" 200 512 "-" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0"',
+      ].join("\n"),
+    );
+    const result = run(project, "crawlers", log, "--offline");
+    assert.equal(result.code, 0, result.err);
+    assert.match(result.out, /2 lines read \(2 understood\), 2026-12-01 to 2026-12-01; 1 from search and AI crawlers/);
+    assert.match(result.out, /GPTBot\s+1 requests \(1 by name only\)/);
+    const reports = fs.readdirSync(path.join(project, "answerkit", "crawlers"));
+    assert.ok(reports.some((name) => name.endsWith(".md")));
+    assert.equal(run(project, "crawlers").code, 2);
+  });
+
+  test("the assistant connector speaks MCP over stdio and keeps to its rules", async () => {
+    const project = fresh("mcp");
+    run(project, "init");
+    fs.writeFileSync(path.join(project, "answerkit", ".env"), "OPENAI_API_KEY=secret-test-value\n");
+    const child = spawn(process.execPath, [CLI, "mcp"], { cwd: project, env: cleanEnv(), stdio: ["pipe", "pipe", "pipe"] });
+    const replies = new Map<number, { result?: Record<string, unknown>; error?: { code: number } }>();
+    let buffer = "";
+    const waiting = new Map<number, () => void>();
+    child.stdout.on("data", (chunk: Buffer) => {
+      buffer += chunk.toString("utf8");
+      let newline;
+      while ((newline = buffer.indexOf("\n")) !== -1) {
+        const message = JSON.parse(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+        replies.set(message.id, message);
+        waiting.get(message.id)?.();
+      }
+    });
+    let id = 0;
+    const ask = (method: string, params: Record<string, unknown> = {}) => {
+      const mine = ++id;
+      child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: mine, method, params })}\n`);
+      return new Promise<{ result?: Record<string, unknown>; error?: { code: number } }>((resolve) => waiting.set(mine, () => resolve(replies.get(mine)!)));
+    };
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const reply = await ask("tools/call", { name, arguments: args });
+      const result = reply.result as { content: { text: string }[]; isError?: boolean };
+      return { text: result.content[0].text, isError: Boolean(result.isError) };
+    };
+    try {
+      const init = await ask("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+      assert.equal(init.result!.protocolVersion, "2025-06-18");
+      assert.equal((init.result!.serverInfo as { name: string }).name, "answerkit");
+      child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+      const tools = (await ask("tools/list")).result!.tools as { name: string }[];
+      assert.deepEqual(tools.map((tool) => tool.name), ["answerkit_list", "answerkit_read", "answerkit"]);
+
+      const listed = await call("answerkit_list", {});
+      assert.match(listed.text, /^answerkit\.yaml$/m);
+      assert.doesNotMatch(listed.text, /^\.env$/m);
+      assert.match((await call("answerkit_read", { path: "profile.yaml" })).text, /^name:/m);
+      const secret = await call("answerkit_read", { path: ".env" });
+      assert.ok(secret.isError);
+      assert.doesNotMatch(secret.text, /secret-test-value/);
+      assert.ok((await call("answerkit_read", { path: "../access.log" })).isError);
+
+      const status = await call("answerkit", { command: "status" });
+      assert.match(status.text, /No unattended run yet/);
+      assert.match(status.text, /\[exit code 0\]/);
+      const spend = await call("answerkit", { command: "check", args: ["--yes"] });
+      assert.ok(spend.isError);
+      assert.match(spend.text, /^Not run: it spends money/);
+      assert.match((await call("answerkit", { command: "schedule", args: ["--install", "local"] })).text, /ask them to run/);
+      assert.match((await call("answerkit", { command: "init" })).text, /isn't available through the connector/);
+      assert.match((await call("answerkit", { command: "plan", args: ["--dir", ".."] })).text, /leave out --dir/);
+      assert.equal((await ask("no/such/method")).error!.code, -32601);
+    } finally {
+      child.stdin.end();
+      await new Promise((resolve) => child.on("close", resolve));
     }
   });
 });

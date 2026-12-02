@@ -37,6 +37,12 @@ export type Settings = {
   };
   /** Running unattended (`answerkit run`, daily): which days do what. */
   schedule: { track: string[]; write: string[]; writerModel: string; publish: string[] };
+  /** Optional add-ons. Google Analytics 4 property id (digits), for AI visits per page. */
+  analytics: string | null;
+  /** Bing Webmaster Tools site, as Bing names it (https://www.example.com/). */
+  bing: string | null;
+  /** Keyword data (DataForSEO): where and in which language searches are counted. */
+  keywords: { location: string; language: string | null };
 };
 
 const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -80,6 +86,9 @@ export const DEFAULT_SETTINGS: Settings = {
   content: { perWeek: 2, days: ["monday", "thursday"] },
   publish: { repo: null, wordpress: null, webflow: null, indexnow: false },
   schedule: { track: ["monday"], write: ["monday", "thursday"], writerModel: "gpt-5.6-terra", publish: ["document"] },
+  analytics: null,
+  bing: null,
+  keywords: { location: "United States", language: null },
 };
 
 const LANGUAGE = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i;
@@ -352,8 +361,38 @@ export function parseSettings(text: string): Parsed<Settings> {
     }
   }
 
+  // Optional add-ons.
+  let analytics = reader.text("analytics").replace(/^properties\//, "") || null;
+  if (analytics && !/^\d{6,12}$/.test(analytics)) {
+    reader.problem(`\`analytics\` is "${analytics}", which isn't a Google Analytics 4 property id.`, "Use the property's number, as in Admin > Property details, such as 123456789.");
+    analytics = null;
+  }
+  let bing = reader.text("bing") || null;
+  if (bing && !/^https?:\/\/[^\s/]+\/?(\S*)$/i.test(bing)) {
+    reader.problem(`\`bing\` is "${bing}", which isn't a site address.`, "Write the site as Bing Webmaster Tools lists it, such as https://www.example.com/.");
+    bing = null;
+  } else if (bing && !bing.endsWith("/")) bing = `${bing}/`;
+  reader.known.add("keywords");
+  const keywords: Settings["keywords"] = { ...DEFAULT_SETTINGS.keywords };
+  const rawKeywords = obj.keywords;
+  if (rawKeywords !== undefined && rawKeywords !== null) {
+    if (typeof rawKeywords !== "object" || Array.isArray(rawKeywords)) {
+      reader.problem("`keywords` should hold `location` and `language`.");
+    } else {
+      const keywordReader = new Reader(rawKeywords as Bag, "keywords: ", issues);
+      keywords.location = keywordReader.text("location") || keywords.location;
+      const language = keywordReader.text("language");
+      if (language && !LANGUAGE.test(language)) keywordReader.problem(`\`language\` is "${language}", which isn't a language code.`, "Use a code such as en or de.");
+      else keywords.language = language || null;
+      keywordReader.unknownFields();
+    }
+  }
+
   reader.unknownFields();
-  return { value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule }, issues };
+  return {
+    value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule, analytics, bing, keywords },
+    issues,
+  };
 }
 
 export function parseProfile(text: string): Parsed<Profile> {

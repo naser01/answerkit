@@ -35,6 +35,19 @@ caps:
 # prefix. Needs GOOGLE_SERVICE_ACCOUNT_FILE in .env.
 # search_console: sc-domain:example.com
 
+# Optional add-ons; the kit works the same without them.
+# AI visits per page from Google Analytics 4: the property's number (Admin >
+# Property details). Needs GOOGLE_SERVICE_ACCOUNT_FILE, added as a Viewer.
+# analytics: "123456789"
+# Bing clicks and impressions, from Bing Webmaster Tools: the site as Bing
+# lists it. Needs BING_WEBMASTER_API_KEY in .env.
+# bing: https://www.example.com/
+# Keyword data (npx answerkit keywords): where searches are counted.
+# Needs DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in .env.
+# keywords:
+#   location: United States
+#   language: en
+
 # The content plan's pace: how many pieces of writing a week, and the days
 # they're planned for. Placement briefs (outreach) come on top, one a week.
 content:

@@ -22,7 +22,9 @@ You bring your own API keys, and nothing is published without your OK.
 > with a research pack per piece, and writes it: every draft checked against
 > your fact base before you read it; then sends approved pieces to your site
 > as drafts and re-checks them after they go live. It can run all of that
-> on a schedule by itself, leaving you only the approvals.
+> on a schedule by itself, leaving you only the approvals. Optional
+> add-ons bring in keyword data, AI visits, Bing, an AI crawler report and
+> a connector for chat assistants.
 
 ## Quick start
 
@@ -200,6 +202,32 @@ the one step left to you. The days, the writing model and the targets are
 under `schedule:` in `answerkit.yaml`; see
 [skills/answerkit-unattended/references/schedules.md](skills/answerkit-unattended/references/schedules.md).
 
+### Add-ons
+
+All optional; with none set up, everything above works the same.
+
+```sh
+npx answerkit keywords "client intake software" --serp   # quote; --yes fetches (DataForSEO, your account)
+npx answerkit crawlers /var/log/nginx/access.log*         # which AI crawlers fetched what, verified
+npx answerkit mcp                                         # the workspace for Claude Desktop or another MCP client
+```
+
+- **Keyword data:** monthly searches, cost per click, difficulty and
+  today's top results, shown in the research packs. Paid, quoted first,
+  within your caps.
+- **AI visits:** with `analytics:` in answerkit.yaml, each check's report
+  shows the visits ChatGPT, Perplexity, Gemini, Copilot and Claude sent to
+  each page (Google Analytics 4).
+- **Bing:** with `bing:`, each report shows Bing clicks, searches and pages
+  (Bing Webmaster Tools).
+- **AI crawler report:** from your server or CDN logs, which search and AI
+  crawlers fetched which pages and what they got. Each request is checked
+  against the addresses the crawler's owner publishes. Visitors are left out.
+- **Assistant connector:** an MCP server, so Claude or another assistant
+  can read the workspace and run jobs. It asks before spending.
+
+Setup for each: [skills/answerkit-addons/references/setup.md](skills/answerkit-addons/references/setup.md).
+
 ### With your coding agent
 
 Point the agent at this repository's [`kit.md`](kit.md). The kit follows
@@ -227,6 +255,8 @@ answerkit/
 ├── plan.json, plan.md the content plan: queue and calendar
 ├── content/           per piece: research pack, draft, scorecard, versions, comments
 ├── cache/             locks, and the scheduled run's output (git-ignored)
+├── keywords/          keyword data, if you use it
+├── crawlers/          AI crawler reports, if you make them
 ├── .env.example       the keys Answerkit can use
 └── .gitignore         keeps .env out of git
 ```
@@ -258,6 +288,9 @@ The formats are described in
 | `npx answerkit run [--json]` | Does what's due today: finishes a cut-off check; the weekly check on tracking days; on writing days plans, researches, writes due pieces, revises from comments and sends approved pieces as drafts. Logged, within the caps |
 | `npx answerkit schedule [--install local\|github] [--time <HH:MM>] [--yes] [--remove]` | Shows the daily run's schedule; adds it to this computer's scheduler or writes a GitHub Actions workflow (only with `--yes`) |
 | `npx answerkit status [--json]` | The last run, this month's spending against the cap, the next tracking and writing days, and what's waiting for you |
+| `npx answerkit keywords [term...] [--serp] [--yes]` | Quotes, then (with `--yes`) fetches monthly searches, cost per click, difficulty and top results from DataForSEO; without terms, shows what's stored |
+| `npx answerkit crawlers <log...> [--offline]` | Reports which search and AI crawlers fetched which pages, from access logs, verified against their published addresses |
+| `npx answerkit mcp` | Serves the workspace to Claude or another assistant over the Model Context Protocol |
 | `npx answerkit check [--yes] [--new] [--questions <n>] [--answers <n>] [--assistants <keys>]` | Quotes a check of what AI assistants say; with `--yes`, runs it within the caps and writes the report |
 | `npx answerkit report [check] [--json]` | Writes the report for a check (default: the latest) to `reports/` |
 | `npx answerkit answers [check] [--named] [--question <n>] [--assistant <key>]` | Prints a check's answers, for reading or review |

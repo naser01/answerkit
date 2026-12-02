@@ -15,6 +15,7 @@ import { buildReport } from "../tracking/report.ts";
 import { reportHtml, reportMarkdown } from "../tracking/render.ts";
 import { ageInDays, allowance, createRun, jobStates, localDay, mergeRun, monthStart, newCheckId, planFromWorkspace, processCheck, type Asker, type Extractor } from "../tracking/run.ts";
 import { loadView } from "../tracking/view.ts";
+import { fetchExtras } from "../addons/extras.ts";
 import { appendLog, FILES } from "../workspace/files.ts";
 import { parseLog } from "../workspace/formats.ts";
 import { loadWorkspace, type Workspace } from "../workspace/load.ts";
@@ -56,8 +57,11 @@ export type RunOptions = {
   log?: (line: string) => void;
 };
 
-/** What runs and writing spent this calendar month (UTC), from the run log: it counts against the monthly cap with the checks. */
-export function writingSpend(workspace: string, since: Date) {
+/** Spending recorded in the log rather than in a check: writing through the API ("write") and keyword data ("keywords"). */
+export const LOGGED_SPEND = ["write", "keywords"] as const;
+
+/** What those spent since a date, from the log: it counts against the monthly cap with the checks. */
+export function loggedSpend(workspace: string, since: Date, commands: readonly string[] = LOGGED_SPEND) {
   let text = "";
   try {
     text = fs.readFileSync(path.join(workspace, FILES.log), "utf8");
@@ -65,8 +69,22 @@ export function writingSpend(workspace: string, since: Date) {
     return 0;
   }
   return parseLog(text)
-    .value.filter((entry) => entry.command === "write" && Date.parse(entry.at) >= since.getTime() && typeof entry.spentUsd === "number")
+    .value.filter((entry) => commands.includes(entry.command) && Date.parse(entry.at) >= since.getTime() && typeof entry.spentUsd === "number")
     .reduce((sum, entry) => sum + (entry.spentUsd as number), 0);
+}
+
+/** What writing through the API spent since a date. */
+export const writingSpend = (workspace: string, since: Date) => loggedSpend(workspace, since, ["write"]);
+
+/** This calendar month's spending (UTC): checks, writing and keyword data, against the monthly cap. */
+export async function monthSpending(workspace: string, now = new Date()) {
+  const since = monthStart(now);
+  const store = new FileCheckStore(workspace);
+  let checks = 0;
+  for (const id of await store.listChecks()) checks += spendOf(await store.records(id), since).total;
+  const writing = loggedSpend(workspace, since, ["write"]);
+  const keywords = loggedSpend(workspace, since, ["keywords"]);
+  return { checks, writing, keywords, total: checks + writing + keywords };
 }
 
 /** Jobs a run already did today, so a second run the same day does nothing twice. */
@@ -111,7 +129,7 @@ async function runCheck(workspace: string, loaded: Workspace, startNew: boolean,
   const { surfaces } = options.ask ? { surfaces: inPlan.map((key) => SURFACES[key]) } : await runnableSurfaces(inPlan);
   if (!options.extract && !extractRoute(run.extractModel)) return { job: "check", outcome: "skipped", detail: "no OpenAI or OpenRouter key in .env", spentUsd: 0 };
   if (!surfaces.length) return { job: "check", outcome: "skipped", detail: "no assistant can be asked (keys or credit)", spentUsd: 0 };
-  const budget = allowance({ caps: loaded.settings.caps, check: records, all: await allRecords(store), now, otherMonthUsd: writingSpend(workspace, monthStart(now)) });
+  const budget = allowance({ caps: loaded.settings.caps, check: records, all: await allRecords(store), now, otherMonthUsd: loggedSpend(workspace, monthStart(now)) });
   const open = jobStates(run, records).filter((job) => job.state !== "done");
   const cheapest = Math.min(...open.map((job) => (job.state === "todo" ? worstCaseFor(SURFACES[job.surface]) : 0) + extractionUsd(run.extractModel, "worst")));
   if (open.length && budget.usd < cheapest) return { job: "check", outcome: "stopped", detail: `the ${budget.limit === "check" ? "per-check" : "monthly"} cap is reached`, spentUsd: 0 };
@@ -130,7 +148,9 @@ async function runCheck(workspace: string, loaded: Workspace, startNew: boolean,
   } finally {
     await release();
   }
-  // The report, with published pieces' before and after.
+  // Search and visit numbers from the add-ons that are set up, then the report, with published pieces' before and after.
+  const extras = result.status === "done" ? await fetchExtras(store, run.id, loaded.settings, { now }) : [];
+  for (const line of extras) options.log?.(line);
   const view = await loadView(store, run.id, now);
   if (view?.report.totals.answers) {
     const published = await recheckStatus(workspace, now);
@@ -188,7 +208,7 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
   const writingBefore = writingSpend(workspace, since);
   const cap = () => {
     const thisRun = writingSpend(workspace, since) - writingBefore;
-    return Math.max(0, Math.min(loaded.settings.caps.perRunUsd - thisRun, loaded.settings.caps.perMonthUsd - checksThisMonth - writingSpend(workspace, since)));
+    return Math.max(0, Math.min(loaded.settings.caps.perRunUsd - thisRun, loaded.settings.caps.perMonthUsd - checksThisMonth - loggedSpend(workspace, since)));
   };
   const worst = writer ? writingWorstCase(model) : 0;
   const { formats } = loadFormats(workspace);

@@ -37,6 +37,8 @@ export const CHECK_FILES = {
   failures: "failures.jsonl",
   statements: "statements.yaml",
   searchConsole: "search-console.json",
+  analytics: "analytics.json",
+  bing: "bing.json",
 } as const;
 /** Locks live in the git-ignored cache folder, so a crashed run never leaves one in git. */
 const LOCKS_DIR = path.join("cache", "locks");
