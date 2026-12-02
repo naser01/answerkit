@@ -29,6 +29,7 @@ Run it again at any time: it adds missing files and never overwrites.
 | `checks/<check>/` | One AI visibility check: every answer, the brands and pages in each, its cost | `answerkit check` |
 | `checks/<check>/statements.yaml` | Answers that contradict the fact base | The agent |
 | `reports/<check>.md`, `.html` | The report for a check | `answerkit check`, `answerkit report` |
+| `audit/<date>.md`, `audit/<date>.json` | A site audit: the fix list, crawler access and every page's readiness | `answerkit audit` (the agent adds the answer check to the `.md`) |
 
 `sources/` is git-ignored: evidence can hold private details about
 customers, and the site pages are a cache that `learn` refreshes. Every

@@ -74,7 +74,8 @@ couldn't find.** The owner's time is the scarce thing.
 10. **Offer a baseline check.** Once doctor shows an assistant ready, quote
     the first AI visibility check (`npx answerkit check`) and, if the
     owner agrees to the cost, run it following the answerkit-tracking
-    skill. It is the baseline every later week is compared with.
+    skill. It is the baseline every later week is compared with. Then run
+    the audit (the answerkit-audit skill, free) and end with its top fixes.
 
 ## Reference
 

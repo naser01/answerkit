@@ -12,6 +12,7 @@ import { CHECK_FILES, FileCheckStore } from "./tracking/file-store.ts";
 import { jobStates } from "./tracking/run.ts";
 import { loadStatements } from "./tracking/statements.ts";
 import { spendOf } from "./tracking/store.ts";
+import { AUDIT_DIR } from "./audit/audit.ts";
 
 /**
  * `answerkit doctor`: checks the setup and says what to fix, in plain
@@ -100,6 +101,25 @@ function fileFinding(report: FileReport, shown: string): Finding {
     title,
     details: report.issues.map((issue) => (issue.fix ? `${issue.message} ${issue.fix}` : issue.message)),
   };
+}
+
+/** The latest site audit, if any. */
+function auditFinding(workspace: string): Finding {
+  const dir = path.join(workspace, AUDIT_DIR);
+  const latest = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((name) => /^\d{4}-\d{2}-\d{2}\.json$/.test(name)).sort().at(-1);
+  if (!latest) return { id: "audit", status: "optional", title: "The site hasn't been audited yet.", fix: "See what search engines and AI crawlers can read: npx answerkit audit (free)" };
+  try {
+    const result = JSON.parse(fs.readFileSync(path.join(dir, latest), "utf8")) as { score?: number; counts?: Record<string, number> };
+    const counts = result.counts ?? {};
+    const urgent = (counts.critical ?? 0) + (counts.high ?? 0);
+    return {
+      id: "audit",
+      status: "ok",
+      title: `Last audit ${latest.slice(0, 10)}: readiness ${result.score ?? "?"}/100, ${urgent} critical or high item${urgent === 1 ? "" : "s"} to fix.`,
+    };
+  } catch {
+    return { id: "audit", status: "warn", title: `${latest} in ${AUDIT_DIR}/ can't be read.`, fix: "Run the audit again: npx answerkit audit" };
+  }
 }
 
 /** The latest AI visibility check: finished, waiting to be finished, or damaged. */
@@ -278,6 +298,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
     }
 
     for (const finding of await checkFindings(workspace, show)) add(finding);
+    add(auditFinding(workspace));
   }
 
   // API keys for the assistants.

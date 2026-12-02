@@ -138,3 +138,28 @@ describe("report, answers and doctor on a stored check", () => {
     assert.match(fs.readFileSync(path.join(project, "answerkit", "reports", "2026-11-30.md"), "utf8"), /Reviewed: no answer said anything about you/);
   });
 });
+
+describe("audit", () => {
+  test("needs a site, an http(s) address and a sensible page limit", () => {
+    const project = fresh("audit");
+    run(project, "init");
+    const none = run(project, "audit");
+    assert.equal(none.code, 2);
+    assert.match(none.err, /No website to audit/);
+    assert.equal(run(project, "audit", "--site", "ftp://files.example.com").code, 2);
+    assert.match(run(project, "audit", "--site", "ftp://files.example.com").err, /Only http and https/);
+    assert.equal(run(project, "audit", "--site", "https://example.com", "--pages", "0").code, 2);
+    assert.match(run(project, "help").out, /audit\s+Crawl the site/);
+  });
+
+  test("doctor shows the last audit", () => {
+    const project = fresh("audited");
+    run(project, "init", "--site", "https://acme.example");
+    const before = JSON.parse(run(project, "doctor", "--json", "--offline").out);
+    assert.equal(before.findings.find((finding: { id: string }) => finding.id === "audit").status, "optional");
+    fs.mkdirSync(path.join(project, "answerkit", "audit"));
+    fs.writeFileSync(path.join(project, "answerkit", "audit", "2026-12-02.json"), JSON.stringify({ score: 42, counts: { critical: 1, high: 1, medium: 1, low: 0 } }));
+    const after = JSON.parse(run(project, "doctor", "--json", "--offline").out);
+    assert.equal(after.findings.find((finding: { id: string }) => finding.id === "audit").title, "Last audit 2026-12-02: readiness 42/100, 2 critical or high items to fix.");
+  });
+});

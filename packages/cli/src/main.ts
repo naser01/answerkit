@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
-import { BRAND, DEFAULT_PAGES, initWorkspace, InitError, REUSE_DAYS, runDoctor, WORKSPACE_DIR, type DoctorReport, type Status } from "@answerkit/core";
+import { BRAND, DEFAULT_AUDIT_PAGES, DEFAULT_PAGES, initWorkspace, InitError, REUSE_DAYS, runDoctor, WORKSPACE_DIR, type DoctorReport, type Status } from "@answerkit/core";
 import { CliError, evidence, exportCommand, learn, voice } from "./commands.ts";
 import { answers, check, report, type CheckOptions } from "./tracking.ts";
+import { audit } from "./audit.ts";
 import { colourSupport, makeStyle } from "./terminal.ts";
 
 const VERSION = (JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
@@ -32,6 +33,13 @@ Commands:
                   Use - to read pasted text from standard input.
       --label <text>  What it is, such as "Call with a buyer"
   export          Write the fact base as Markdown and JSON to exports/.
+  audit           Crawl the site and check what search engines and AI
+                  crawlers can read: robots.txt, sitemaps, crawler access,
+                  pages, structured data. Writes a fix list to audit/. Free.
+      --site <url>    The site (default: site in profile.yaml); a local
+                      address such as http://localhost:3000 works too
+      --pages <n>     How many pages, 1 to 1000 (default: ${DEFAULT_AUDIT_PAGES})
+      --json          Print the full result as JSON
   check           Ask your buyer questions on each assistant and store the
                   answers, the brands they name and the pages they cite.
                   Without --yes it only shows what that would cost.
@@ -175,6 +183,16 @@ export async function main(argv: string[]): Promise<number> {
         const { values, positionals } = parse(rest, { dir: { type: "string" } });
         if (positionals.length) throw new UsageError("export takes no arguments.");
         return exportCommand(values as { dir?: string }, style);
+      }
+      case "audit": {
+        const { values, positionals } = parse(rest, {
+          dir: { type: "string" },
+          site: { type: "string" },
+          pages: { type: "string" },
+          json: { type: "boolean" },
+        });
+        if (positionals.length) throw new UsageError(`audit takes no other arguments; use --site ${positionals[0]}`);
+        return await audit(values as { dir?: string; site?: string; pages?: string; json?: boolean }, style);
       }
       case "check": {
         const { values, positionals } = parse(rest, {

@@ -1,6 +1,6 @@
 {
   "name": "@answerkit/core",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "The Answerkit engine: workspace files, AI assistants and checks, with no database. Used by the answerkit command.",
   "license": "MIT",
   "type": "module",

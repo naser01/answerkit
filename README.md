@@ -16,9 +16,10 @@ You bring your own API keys, and nothing is published without your OK.
 
 > **Status: early.** This release sets a business up (it creates the
 > workspace, learns from the website and the owner, and drafts the brand
-> files) and tracks it: a weekly check of what ChatGPT, Perplexity, Gemini,
-> Claude and Grok say, within spending caps you set. The audit, the content
-> plan, writing and publishing come in the next releases.
+> files), audits its website for search engines and AI crawlers, and
+> tracks it: a weekly check of what ChatGPT, Perplexity, Gemini, Claude and
+> Grok say, within spending caps you set. The content plan, writing and
+> publishing come in the next releases.
 
 ## Quick start
 
@@ -47,6 +48,36 @@ plain words. It never prints your keys and never spends anything: it checks
 keys with free calls (`--offline` skips them). It exits with code 1 only
 when something must be fixed, and `--json` gives the same result to your
 agent.
+
+### Audit your site
+
+```sh
+npx answerkit audit                                  # the site in profile.yaml
+npx answerkit audit --site http://localhost:3000     # a copy running on your computer
+```
+
+Free, no keys needed. It crawls the site (100 pages by default) and checks:
+
+- **Can they read you?** robots.txt rules for Googlebot, Bingbot and the AI
+  crawlers (search, on-request and training, reported separately), and a
+  live fetch of the home page as each one, which catches a firewall or CDN
+  that turns crawlers away.
+- **Is the content in the page?** Pages whose text only appears after
+  JavaScript runs, which most AI crawlers never see.
+- **Basics per page:** status, redirects, canonical address, noindex,
+  title, description, main heading, language and hreflang, broken links,
+  orphan and thin pages, sitemap coverage, missing prices.
+- **Structured data:** valid JSON-LD, the properties each type needs, and
+  whether prices, FAQ questions, names and headlines match the page.
+- **Google's view** (optional, with Search Console): key pages not indexed,
+  pages losing clicks, searches that show you but aren't clicked.
+
+It writes one ordered fix list with addresses, reasons and exact changes,
+and a readiness view of every page, to `answerkit/audit/<date>.md` (every
+detail in `.json`). The score is a readiness assessment, not a ranking
+prediction. The answerkit-audit skill adds the judgement (do key pages
+answer the buyer questions? do they agree with the fact base?) and can
+open the mechanical fixes as a pull request.
 
 ### Your first check
 
@@ -94,6 +125,7 @@ answerkit/
 ├── exports/           the fact base as Markdown and JSON
 ├── checks/            every check: answers, brands named, pages cited, cost
 ├── reports/           a report per check, Markdown and HTML
+├── audit/             site audits: fix list and readiness view
 ├── .env.example       the keys Answerkit can use
 └── .gitignore         keeps .env out of git
 ```
@@ -111,6 +143,7 @@ The formats are described in
 | `npx answerkit voice <page...>` | Measures how three to five pages are written: sentence length, reading level, "you" and "we", favourite words |
 | `npx answerkit evidence <file\|url\|-> [--label <text>]` | Keeps call notes, a sales email or a thread in `sources/evidence/` |
 | `npx answerkit export` | Writes the fact base as Markdown and JSON to `exports/` |
+| `npx answerkit audit [--site <url>] [--pages <n>] [--json]` | Audits the website for search engines and AI crawlers and writes a fix list to `audit/` (free) |
 | `npx answerkit check [--yes] [--new] [--questions <n>] [--answers <n>] [--assistants <keys>]` | Quotes a check of what AI assistants say; with `--yes`, runs it within the caps and writes the report |
 | `npx answerkit report [check] [--json]` | Writes the report for a check (default: the latest) to `reports/` |
 | `npx answerkit answers [check] [--named] [--question <n>] [--assistant <key>]` | Prints a check's answers, for reading or review |

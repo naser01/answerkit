@@ -54,7 +54,7 @@ export function isPrivateAddress(ip: string): boolean {
 
 // Resolves like dns.lookup but refuses private addresses. Used as the
 // socket's lookup function, so the check happens on the real connect.
-function guardedLookup(
+export function guardedLookup(
   hostname: string,
   options: dns.LookupOptions,
   callback: (error: NodeJS.ErrnoException | null, address: string | dns.LookupAddress[], family?: number) => void,
