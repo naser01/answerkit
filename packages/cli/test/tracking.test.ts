@@ -198,3 +198,47 @@ describe("plan and research", () => {
     assert.match(again.out, /1 kept as you left them/);
   });
 });
+
+describe("draft, edit, comment, diff, refresh", () => {
+  test("from a planned piece to a checked, revised draft", () => {
+    const project = workspace("writing");
+    assert.match(run(project, "draft", "x").err, /no plan yet/);
+    const checks = path.join(project, "answerkit", "checks", "2026-11-30");
+    fs.mkdirSync(checks, { recursive: true });
+    for (const file of fs.readdirSync(PARITY)) fs.copyFileSync(path.join(PARITY, file), path.join(checks, file));
+    run(project, "plan");
+    const pieces = JSON.parse(fs.readFileSync(path.join(project, "answerkit", "plan.json"), "utf8")).pieces as { id: string; kind: string }[];
+    const page = pieces.find((piece) => piece.kind === "new_page")!.id;
+    const placement = pieces.find((piece) => piece.kind === "placement")!.id;
+
+    assert.equal(run(project, "draft").code, 2);
+    assert.match(run(project, "draft", placement).err, /is a placement/);
+    const started = run(project, "draft", page);
+    assert.equal(started.code, 0, started.err);
+    assert.match(started.out, /Started .*draft\.md/);
+    assert.match(run(project, "draft", page).out, /already exists/);
+
+    const skeleton = run(project, "edit", page, "--offline");
+    assert.equal(skeleton.code, 1, "the skeleton doesn't pass");
+    assert.match(skeleton.out, /Doesn't pass yet: .*version 1/);
+    assert.match(skeleton.out, /FAIL {2}Title, description, address and images/);
+    const json = JSON.parse(run(project, "edit", page, "--offline", "--json").out);
+    assert.equal(json.passes, false);
+    assert.equal(json.version, 1);
+
+    assert.equal(run(project, "diff", page).code, 2, "one version only");
+    assert.equal(run(project, "comment", page).code, 2);
+    assert.match(run(project, "comment", page, "Answer", "in", "the", "first", "line").out, /Added to .*comments\.md/);
+    const file = path.join(project, "answerkit", "content", page, "draft.md");
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^Write the direct answer here.*$/m, "Most small shops pay a fixed monthly fee for analytics."));
+    const second = run(project, "edit", page, "--offline");
+    assert.match(second.out, /version 2/);
+    assert.match(second.out, /Since v1: 1 line\(s\) added, 1 removed/);
+    assert.match(second.out, /1 open comment/);
+    assert.match(run(project, "diff", page).out, /^\+Most small shops pay a fixed monthly fee for analytics\.$/m);
+    assert.equal(run(project, "diff", page, "--from", "x").code, 2);
+
+    assert.match(run(project, "refresh", page).err, /Start the change from the page's source first/);
+    assert.equal(run(project, "refresh", page, "--file", "missing.md").code, 2);
+  });
+});

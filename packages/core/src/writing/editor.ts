@@ -1,0 +1,424 @@
+import { checkStructuredData } from "../audit/structured-data.ts";
+import type { PageFacts } from "../audit/page.ts";
+import { keywords } from "../planning/research.ts";
+import { textNames } from "../tracking/mentions.ts";
+import { voiceStats, type VoiceStats } from "../voice.ts";
+import type { Fact, Profile } from "../workspace/formats.ts";
+import { linksOf, parseDraft, plain, sentences, wordCount, type Block, type Draft } from "./draft.ts";
+import { checkRequirement, formatId, type Format } from "./formats.ts";
+
+/* ---------------------------------------------------------------
+   The automatic editor: what can be checked exactly, checked before a
+   person reads the draft. Every claim about the business must trace to
+   the fact base or be marked [to confirm]; nothing it says may be
+   invented. The result is a scorecard: a draft passes when no check
+   fails. Warnings are for the agent and the owner to look at.
+   --------------------------------------------------------------- */
+
+export type EditorStatus = "pass" | "warn" | "fail";
+export type EditorCheck = { id: string; title: string; status: EditorStatus; details: { line?: number; text: string }[] };
+
+export type Scorecard = {
+  checkedAt: string;
+  mode: "draft" | "refresh";
+  words: number;
+  passes: boolean;
+  counts: Record<EditorStatus, number>;
+  /** Sentences marked [to confirm] or [unknown]: the owner must settle them before publishing. */
+  toConfirm: number;
+  /** A translation, or anything else a person must review before publishing. */
+  humanReview: boolean;
+  checks: EditorCheck[];
+};
+
+export type LinkStatus = { status: number; error?: string };
+
+export type EditorInput = {
+  text: string;
+  mode?: "draft" | "refresh";
+  piece?: { targetQuestions: { text: string }[]; format: string | null } | null;
+  profile: Pick<Profile, "name" | "aliases" | "site" | "domains" | "languages">;
+  facts: Fact[];
+  formats: Map<string, Format>;
+  /** The business's pages (from `learn`), to catch drafts that repeat them. */
+  ownPages?: { url: string; text: string }[];
+  otherDrafts?: { id: string; text: string }[];
+  /** Addresses on the site known to exist (learned pages, the latest audit). */
+  knownPages?: string[];
+  voice?: VoiceStats | null;
+  openComments?: number;
+  /** Checks a link's status; omit to work offline. */
+  checkLink?: (url: string) => Promise<LinkStatus>;
+  now?: Date;
+};
+
+/* ---------- Claims ---------- */
+
+const CLAIM_PATTERNS = [
+  /[$€£¥₹]\s?\d[\d,.]*(?:\s?(?:k|m|bn)\b)?/gi,
+  /\b\d[\d,.]*\s?(?:usd|eur|gbp|aed|sar|dollars?|euros?|pounds?|dirhams?|riyals?)\b/gi,
+  /\b\d[\d,.]*\s?(?:%|percent\b|per cent\b)/gi,
+  /\b\d[\d,.]*\+?\s?(?:k\+?\s)?(?:customers|clients|users|companies|teams|studios|agencies|businesses|brands|countries|languages|projects|reviews|downloads|members|employees|people|years|hours|days|minutes|weeks|months|integrations|templates|offices|locations)\b/gi,
+  /\b\d+(?:\.\d+)?\s?(?:x|times)\s+(?:faster|more|less|cheaper|better|higher|lower|quicker)\b/gi,
+];
+const YEAR = /\b(?:19|20)\d{2}\b/g;
+const SUPERLATIVE = /\b(the best|#1|number one|no\.? ?1|leading|the only|the first|fastest|cheapest|most (?:popular|trusted|affordable|advanced|reliable)|award[- ]winning|guaranteed?|guarantees|unmatched|unrivall?ed|world-class|industry-leading)\b/i;
+const NOT_SUPERLATIVE = /\b(best for|best if|best when|best way|best fit|best suited|best option for)\b/i;
+const FIRST_PERSON = /\b(we|we're|we've|we'll|our|ours|us)\b|(?:^|\s)(نحن|لدينا|خدماتنا|عملاؤنا)(?:\s|$)/i;
+const MARKED = /\[(to confirm|unknown)[^\]]*\]/i;
+
+/** A claim marker in one form: "$1,299.00" → "$1299", "120+ customers" → "120customers". */
+export function normaliseMarker(marker: string) {
+  return marker
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .replace(/(?<=\d),(?=\d{3})/g, "")
+    .replace(/\+/g, "")
+    .replace(/\.00(?!\d)/, "")
+    .replace(/percent|percent/g, "%");
+}
+
+export function claimMarkers(text: string, includeYears: boolean): string[] {
+  const found = new Set<string>();
+  for (const pattern of CLAIM_PATTERNS) for (const match of text.matchAll(pattern)) found.add(match[0].trim());
+  if (includeYears) for (const match of text.matchAll(YEAR)) found.add(match[0]);
+  // "$49" inside "$49 a month" is one claim, not two.
+  return [...found].filter((marker, _, all) => !all.some((other) => other !== marker && other.includes(marker) && /^[$€£¥₹]/.test(marker) === /^[$€£¥₹]/.test(other)));
+}
+
+function customerNames(sentence: string): string[] {
+  const lists = [...sentence.matchAll(/\b(?:customers|clients|brands|teams|companies|studios|agencies)\s+(?:like|such as|including)\s+([^.;:]+)/gi), ...sentence.matchAll(/\b(?:used|trusted|loved|chosen)\s+by\s+([^.;:]+)/gi)].map((match) => match[1]);
+  const names = lists.flatMap((list) => list.match(/\b[A-Z][\w&'.-]*(?:\s+[A-Z][\w&'.-]*)*/g) ?? []);
+  return names.filter((name) => !/^(The|Our|We|And|Many|Some|Teams|Studios|Agencies|Companies|Brands)$/.test(name));
+}
+
+const normaliseText = (text: string) => text.toLowerCase().replace(/[“”"'‘’]/g, "").replace(/\s+/g, " ").trim();
+
+function checkClaims(draft: Draft, input: EditorInput): { check: EditorCheck; toConfirm: EditorCheck } {
+  const real = input.facts.filter((fact) => fact.status !== "never-claim");
+  const never = input.facts.filter((fact) => fact.status === "never-claim");
+  const factText = normaliseText(real.map((fact) => fact.text).join("\n"));
+  const index = new Map<string, Fact[]>();
+  for (const fact of real) {
+    for (const marker of claimMarkers(fact.text, true)) {
+      const key = normaliseMarker(marker);
+      index.set(key, [...(index.get(key) ?? []), fact]);
+    }
+  }
+  const moneyFacts = real.filter((fact) => /[$€£¥₹]\s?\d/.test(fact.text));
+  const brand = { name: input.profile.name, aliases: input.profile.aliases };
+  const external = (block: Block) => linksOf([block]).some((link) => /^https?:\/\//i.test(link.url) && !isOwnUrl(link.url, input.profile));
+
+  const fails: EditorCheck["details"] = [];
+  const warns: EditorCheck["details"] = [];
+  const marked: EditorCheck["details"] = [];
+  for (const sentence of sentences(draft.blocks)) {
+    if (MARKED.test(sentence.text)) {
+      marked.push({ line: sentence.line, text: sentence.text });
+      continue;
+    }
+    const sourced = external(sentence.block);
+    // About the business: it names the business or speaks as it, or its paragraph names the business and cites no one else.
+    const namesBrand = (text: string) => Boolean(brand.name) && textNames(text, brand);
+    const own = namesBrand(sentence.text) || FIRST_PERSON.test(sentence.text) || (!sourced && namesBrand(sentence.block.text));
+    const markers = claimMarkers(sentence.text, Boolean(own));
+    for (const marker of markers) {
+      const facts = index.get(normaliseMarker(marker)) ?? [];
+      if (own) {
+        if (!facts.length) {
+          const money = /^[$€£¥₹]|\d\s?(usd|eur|gbp|aed|sar|dollar|euro|pound)/i.test(marker) && moneyFacts.length;
+          fails.push({
+            line: sentence.line,
+            text: `"${marker}" isn't in the fact base${money ? ` (it has ${moneyFacts.map((fact) => `${claimMarkers(fact.text, false).filter((item) => /[$€£¥₹]/.test(item)).join(", ")} on line ${fact.line}`).join("; ")})` : ""}: ${sentence.text}`,
+          });
+        } else if (!facts.some((fact) => fact.status === "sourced")) {
+          warns.push({ line: sentence.line, text: `"${marker}" rests on a fact without a source (facts.md line ${facts[0].line}): confirm it before publishing.` });
+        }
+      } else if (!sourced && !facts.length) {
+        warns.push({ line: sentence.line, text: `"${marker}" has no source: link the page it comes from in the same paragraph.` });
+      }
+    }
+    if (own) {
+      const superlative = sentence.text.match(SUPERLATIVE);
+      if (superlative && !NOT_SUPERLATIVE.test(sentence.text) && !factText.includes(superlative[1].toLowerCase())) {
+        fails.push({ line: sentence.line, text: `"${superlative[1]}" is a claim the fact base doesn't support: ${sentence.text}` });
+      }
+      for (const rule of never) {
+        const terms = keywords(rule.text);
+        const hits = terms.filter((term) => keywords(sentence.text).includes(term)).length;
+        if (terms.length && hits >= Math.max(1, Math.ceil(terms.length * 0.6))) {
+          fails.push({ line: sentence.line, text: `makes a claim facts.md says never to make ("${rule.text}", line ${rule.line}): ${sentence.text}` });
+        }
+      }
+    }
+    for (const name of customerNames(sentence.text)) {
+      if (factText.includes(name.toLowerCase()) || (!own && sourced)) continue;
+      (own || /^(used|trusted|loved|chosen) by/i.test(sentence.text) ? fails : warns).push({ line: sentence.line, text: `names "${name}" as a customer or user, which the fact base doesn't: ${sentence.text}` });
+    }
+    for (const match of sentence.raw.matchAll(/[“"]([^”"]{25,})[”"]/g)) {
+      if (match[1].split(/\s+/).length < 6 || factText.includes(normaliseText(match[1])) || sourced) continue;
+      fails.push({ line: sentence.line, text: `a quote the fact base doesn't hold and no source backs: "${match[1].slice(0, 80)}"` });
+    }
+  }
+  const unique = (list: EditorCheck["details"]) => list.filter((item, index) => list.findIndex((other) => other.line === item.line && other.text === item.text) === index);
+  return {
+    check: {
+      id: "claims",
+      title: "Every claim traced to the fact base",
+      status: fails.length ? "fail" : warns.length ? "warn" : "pass",
+      details: [...unique(fails), ...unique(warns)],
+    },
+    toConfirm: {
+      id: "to-confirm",
+      title: "Nothing unverified left unmarked",
+      status: marked.length ? "warn" : "pass",
+      details: marked.map((item) => ({ ...item, text: `marked for the owner: ${item.text}` })),
+    },
+  };
+}
+
+/* ---------- The rest ---------- */
+
+function isOwnUrl(url: string, profile: EditorInput["profile"]) {
+  if (!/^https?:\/\//i.test(url)) return true;
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+    const own = [profile.site ? new URL(profile.site).hostname.replace(/^www\./, "").toLowerCase() : "", ...profile.domains].filter(Boolean);
+    return own.some((domain) => host === domain || host.endsWith(`.${domain}`));
+  } catch {
+    return false;
+  }
+}
+
+const CLICHES = [
+  "in today's fast-paced world", "in today's digital age", "in the ever-evolving", "ever-changing landscape", "navigate the complexities", "delve", "deep dive", "dive deep",
+  "unlock the power", "unlock the potential", "unleash", "game-changer", "game changer", "revolutionize", "revolutionise", "cutting-edge", "state-of-the-art", "seamless", "seamlessly",
+  "leverage", "elevate", "empower", "harness the power", "it's important to note", "it is important to note", "it's worth noting", "in conclusion", "tapestry", "embark",
+  "look no further", "take it to the next level", "to the next level", "plethora", "myriad", "realm", "synergy", "holistic", "paradigm", "best-in-class", "world-class", "one-stop shop", "supercharge", "skyrocket",
+];
+
+function shingles(text: string, size = 6) {
+  const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const out = new Set<string>();
+  for (let index = 0; index + size <= words.length; index++) out.add(words.slice(index, index + size).join(" "));
+  return out;
+}
+
+const result = (id: string, title: string, fails: EditorCheck["details"], warns: EditorCheck["details"] = []): EditorCheck => ({
+  id,
+  title,
+  status: fails.length ? "fail" : warns.length ? "warn" : "pass",
+  details: [...fails, ...warns],
+});
+
+export async function runEditor(input: EditorInput): Promise<Scorecard> {
+  const mode = input.mode ?? "draft";
+  const draft = parseDraft(input.text);
+  const meta = draft.meta;
+  const bodyText = draft.blocks.filter((block) => block.kind !== "code").map((block) => block.text).join("\n");
+  const words = wordCount(bodyText);
+  const language = (meta.language ?? input.profile.languages[0] ?? "en").toLowerCase();
+  const format = input.formats.get(formatId(meta.format ?? input.piece?.format ?? null) ?? "") ?? null;
+  const checks: EditorCheck[] = [];
+
+  // The header: title, description, address, language, images.
+  if (mode === "draft") {
+    const fails: EditorCheck["details"] = [];
+    const warns: EditorCheck["details"] = [];
+    if (!draft.hasMeta) fails.push({ line: 1, text: "there's no header (title, description, slug, language) between --- lines at the top" });
+    if (draft.metaError) fails.push({ line: 1, text: `the header isn't valid YAML: ${draft.metaError}` });
+    const title = typeof meta.title === "string" ? meta.title.trim() : "";
+    if (!title) fails.push({ line: 1, text: "no `title`" });
+    else if (title.length < 30 || title.length > 65) warns.push({ line: 1, text: `the title is ${title.length} characters; 30 to 65 shows whole in search results` });
+    const description = typeof meta.description === "string" ? meta.description.trim() : "";
+    if (!description) warns.push({ line: 1, text: "no `description`" });
+    else if (description.length < 110 || description.length > 165) warns.push({ line: 1, text: `the description is ${description.length} characters; aim for 110 to 165` });
+    if (!meta.slug) warns.push({ line: 1, text: "no `slug` (the page's address)" });
+    else if (!/^\/?[a-z0-9][a-z0-9/-]*$/.test(String(meta.slug))) fails.push({ line: 1, text: `the slug "${meta.slug}" should be lowercase letters, digits, hyphens and slashes` });
+    if (!meta.target_questions?.length && !input.piece?.targetQuestions.length) warns.push({ line: 1, text: "no `target_questions`" });
+    const images = Array.isArray(meta.images) ? meta.images : [];
+    if (!images.length) warns.push({ line: 1, text: "no image suggestions (`images` with description and alt)" });
+    images.forEach((image, index) => {
+      if (!image?.alt) fails.push({ line: 1, text: `image ${index + 1} has no alt text` });
+    });
+    checks.push(result("header", "Title, description, address and images", fails, warns));
+  }
+
+  // Language, and translations.
+  {
+    const fails: EditorCheck["details"] = [];
+    const warns: EditorCheck["details"] = [];
+    if (mode === "draft" && !meta.language) warns.push({ line: 1, text: `no \`language\`; assuming ${language}` });
+    if (input.profile.languages.length && !input.profile.languages.includes(language) && !input.profile.languages.includes(language.split("-")[0])) {
+      fails.push({ line: 1, text: `"${language}" isn't one of the site's languages (${input.profile.languages.join(", ")})` });
+    }
+    if (meta.translation_of && !meta.reviewed_by) warns.push({ line: 1, text: `a translation of ${meta.translation_of}: a person who reads ${language} must review it before publishing, then add \`reviewed_by\`` });
+    checks.push(result("language", "Language", fails, warns));
+  }
+
+  // Structure: one main heading, the format's parts.
+  if (mode === "draft") {
+    const fails: EditorCheck["details"] = [];
+    const warns: EditorCheck["details"] = [];
+    const h1 = draft.blocks.filter((block) => block.kind === "heading" && block.level === 1);
+    if (h1.length !== 1) fails.push({ line: h1[1]?.line ?? draft.bodyLine, text: h1.length ? `${h1.length} main headings (#); use one` : "no main heading (# ...)" });
+    if (!format) warns.push({ line: 1, text: `the format "${meta.format ?? input.piece?.format ?? "none"}" isn't one the editor knows; checked as an answer page` });
+    for (const requirement of format?.requires ?? []) {
+      const missing = checkRequirement(requirement, draft.blocks);
+      if (missing) fails.push({ text: `a ${format!.name} needs ${missing}` });
+    }
+    const sections = draft.blocks.filter((block) => block.kind === "heading" && block.level === 2).length;
+    if ((format?.words[0] ?? 600) >= 800 && sections < 3) warns.push({ text: `${sections} sections (##); headings that follow the buyer's sub-questions help readers and assistants` });
+    checks.push(result("structure", `Structure of a ${format?.name ?? "page"}`, fails, warns));
+  }
+
+  // The opening answers the question.
+  if (mode === "draft") {
+    const warns: EditorCheck["details"] = [];
+    const h1 = draft.blocks.findIndex((block) => block.kind === "heading" && block.level === 1);
+    const opening = draft.blocks.slice(h1 + 1).find((block) => block.kind !== "heading" && block.kind !== "code");
+    const questions = [...(meta.target_questions ?? []), ...(input.piece?.targetQuestions.map((question) => question.text) ?? [])];
+    if (!opening) warns.push({ text: "no opening paragraph under the main heading" });
+    else {
+      const openingWords = wordCount(opening.text);
+      if (openingWords > 90) warns.push({ line: opening.line, text: `the opening is ${openingWords} words; give the direct answer in the first two or three sentences` });
+      if (questions.length) {
+        const terms = keywords(questions.join(" "));
+        const covered = terms.filter((term) => keywords(opening.text).includes(term));
+        if (terms.length && covered.length / terms.length < 0.4) {
+          warns.push({ line: opening.line, text: `the opening uses few of the question's words (${covered.join(", ") || "none"} of ${terms.join(", ")}); does it answer it directly?` });
+        }
+      }
+    }
+    checks.push(result("opening", "The opening answers the question", [], warns));
+  }
+
+  const claims = checkClaims(draft, input);
+  checks.push(claims.check, claims.toConfirm);
+
+  // Repeating the business's own pages, or another draft. A change to an existing page repeats it by design.
+  if (mode === "draft") {
+    const fails: EditorCheck["details"] = [];
+    const warns: EditorCheck["details"] = [];
+    const mine = shingles(bodyText);
+    if (mine.size >= 20) {
+      for (const other of [...(input.ownPages ?? []).map((page) => ({ name: page.url, text: page.text })), ...(input.otherDrafts ?? []).map((item) => ({ name: `the draft ${item.id}`, text: item.text }))]) {
+        const theirs = shingles(other.text);
+        const shared = [...mine].filter((item) => theirs.has(item)).length / mine.size;
+        if (shared > 0.3) fails.push({ text: `${Math.round(shared * 100)}% of it repeats ${other.name}; improve that page instead, or say something new` });
+        else if (shared > 0.1) warns.push({ text: `${Math.round(shared * 100)}% of it repeats ${other.name}` });
+      }
+    }
+    checks.push(result("overlap", "Not a copy of a page or draft you have", fails, warns));
+  }
+
+  // Links: they work; the page links to the business's own pages and to its sources.
+  {
+    const fails: EditorCheck["details"] = [];
+    const warns: EditorCheck["details"] = [];
+    const links = linksOf(draft.blocks).filter((link) => !/^(mailto:|tel:|#)/i.test(link.url));
+    const internal = links.filter((link) => isOwnUrl(link.url, input.profile));
+    const known = new Set((input.knownPages ?? []).map((url) => pathOf(url)));
+    if (mode === "draft" && !internal.length) warns.push({ text: "no links to your own pages; link the pages a reader should go to next" });
+    for (const link of internal) {
+      if (known.size && !known.has(pathOf(link.url)) && !input.checkLink) warns.push({ line: link.line, text: `${link.url} isn't among the pages read from your site; check it exists` });
+    }
+    if (input.checkLink) {
+      const site = input.profile.site ? new URL(input.profile.site) : null;
+      for (const link of links) {
+        if (!/^https?:\/\//i.test(link.url) && !site) continue;
+        const absolute = /^https?:\/\//i.test(link.url) ? link.url : new URL(link.url, site!).toString();
+        if (!/^https?:\/\//i.test(link.url) && known.has(pathOf(absolute))) continue;
+        const status = await input.checkLink(absolute);
+        if (status.status === 404 || status.status === 410 || status.status >= 500 || (status.status === 0 && /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|not a web address/i.test(status.error ?? ""))) {
+          fails.push({ line: link.line, text: `${link.url} is broken (${status.status || status.error})` });
+        } else if (status.status >= 400 || status.status === 0) {
+          warns.push({ line: link.line, text: `${link.url} couldn't be checked (${status.status || status.error})` });
+        }
+      }
+    }
+    checks.push(result("links", "Links work and lead somewhere useful", fails, warns));
+  }
+
+  // Structured data.
+  if (mode === "draft" || meta.schema) {
+    const fails: EditorCheck["details"] = [];
+    const warns: EditorCheck["details"] = [];
+    if (meta.schema === undefined || meta.schema === null || meta.schema === "") {
+      warns.push({ line: 1, text: "no structured data (`schema`); an Article, and an FAQPage when there's an FAQ, help assistants read the page" });
+    } else {
+      const raw = typeof meta.schema === "string" ? meta.schema : JSON.stringify(meta.schema);
+      let value: unknown;
+      let error: string | undefined;
+      try {
+        value = typeof meta.schema === "string" ? JSON.parse(meta.schema) : meta.schema;
+      } catch (problem) {
+        error = (problem as Error).message;
+      }
+      const facts = { jsonLd: [{ raw, value, error }], visibleText: plain(draft.body).toLowerCase(), otherMarkup: false } as unknown as PageFacts;
+      for (const finding of checkStructuredData([{ url: "draft", kind: "other", facts }]).findings) {
+        for (const page of finding.pages) (finding.severity === "high" ? fails : warns).push({ line: 1, text: page.detail ?? finding.title });
+      }
+    }
+    checks.push(result("structured-data", "Structured data is valid and matches the page", fails, warns));
+  }
+
+  // Filler and clichés (English).
+  if (language.startsWith("en")) {
+    const warns: EditorCheck["details"] = [];
+    for (const sentence of sentences(draft.blocks)) {
+      for (const phrase of CLICHES) {
+        if (new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(sentence.text)) warns.push({ line: sentence.line, text: `"${phrase}": say it plainly` });
+      }
+    }
+    checks.push(result("cliches", "No filler or AI clichés", [], warns));
+  }
+
+  // Length for the format.
+  if (mode === "draft") {
+    const [least, most] = format?.words ?? [600, 1500];
+    const fails = words < least * 0.4 ? [{ text: `${words} words; a ${format?.name ?? "page"} needs about ${least} to ${most}` }] : [];
+    const warns = !fails.length && (words < least * 0.7 || words > most * 1.3) ? [{ text: `${words} words; a ${format?.name ?? "page"} is usually ${least} to ${most}` }] : [];
+    checks.push(result("length", "Length fits the question", fails, warns));
+  }
+
+  // Voice, against the measurements of the business's own pages.
+  if (input.voice && words >= 150) {
+    const mine = voiceStats([bodyText], language);
+    const theirs = input.voice;
+    const warns: EditorCheck["details"] = [];
+    if (theirs.averageSentenceWords && Math.abs(mine.averageSentenceWords - theirs.averageSentenceWords) / theirs.averageSentenceWords > 0.4) {
+      warns.push({ text: `sentences average ${mine.averageSentenceWords} words; the site's pages average ${theirs.averageSentenceWords}` });
+    }
+    if (mine.readingEase !== null && theirs.readingEase !== null && Math.abs(mine.readingEase - theirs.readingEase) > 15) {
+      warns.push({ text: `reading ease ${mine.readingEase}; the site's pages are ${theirs.readingEase}` });
+    }
+    if (theirs.youPer1000 >= 10 && mine.youPer1000 < 3) warns.push({ text: `the site talks to the reader ("you" ${theirs.youPer1000} per 1,000 words); this draft hardly does (${mine.youPer1000})` });
+    checks.push(result("voice", "Sounds like the business", [], warns));
+  }
+
+  if (input.openComments) {
+    checks.push(result("comments", "Comments answered", [], [{ text: `${input.openComments} open comment${input.openComments === 1 ? "" : "s"} in comments.md` }]));
+  }
+
+  const counts: Record<EditorStatus, number> = { pass: 0, warn: 0, fail: 0 };
+  for (const check of checks) counts[check.status]++;
+  return {
+    checkedAt: (input.now ?? new Date()).toISOString(),
+    mode,
+    words,
+    passes: counts.fail === 0,
+    counts,
+    toConfirm: claims.toConfirm.details.length,
+    humanReview: Boolean(meta.translation_of && !meta.reviewed_by),
+    checks,
+  };
+}
+
+const pathOf = (url: string) => {
+  try {
+    return new URL(url, "https://site.invalid").pathname.replace(/\/+$/, "") || "/";
+  } catch {
+    return url;
+  }
+};

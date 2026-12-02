@@ -31,6 +31,10 @@ Run it again at any time: it adds missing files and never overwrites.
 | `reports/<check>.md`, `.html` | The report for a check | `answerkit check`, `answerkit report` |
 | `plan.json`, `plan.md` | The content plan: every piece with its evidence, status and date | `answerkit plan` (the agent records progress with it) |
 | `content/<piece>/research.md` | A piece's research pack | `answerkit research`, finished by the agent |
+| `content/<piece>/draft.md` | The draft, with its header (title, description, slug, language, format, target questions, images, structured data) | The agent (`answerkit draft` starts it) |
+| `content/<piece>/scorecard.json`, `versions/`, `comments.md` | The editor's verdict, every version, the owner's comments | `answerkit edit`, `answerkit comment` |
+| `content/<piece>/page.<ext>`, `refresh.diff` | A change to a live page, and its patch | `answerkit refresh` |
+| `formats/<id>.md` | Your own page formats (optional) | Owner, with the agent |
 | `sources/research/` | Copies of the pages AI cites, for research packs (git-ignored) | `answerkit research` |
 | `audit/<date>.md`, `audit/<date>.json` | A site audit: the fix list, crawler access and every page's readiness | `answerkit audit` (the agent adds the answer check to the `.md`) |
 

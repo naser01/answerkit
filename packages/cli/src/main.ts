@@ -6,6 +6,7 @@ import { CliError, evidence, exportCommand, learn, voice } from "./commands.ts";
 import { answers, check, report, type CheckOptions } from "./tracking.ts";
 import { audit } from "./audit.ts";
 import { plan, research } from "./planning.ts";
+import { comment, diff, draft, edit, refresh } from "./writing.ts";
 import { colourSupport, makeStyle } from "./terminal.ts";
 
 const VERSION = (JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
@@ -53,6 +54,22 @@ Commands:
                   Gather research packs into content/<piece>/research.md.
       --next <n>      The next n scheduled pieces without one (default: 1)
       --all           Every open piece
+  draft <piece>   Start content/<piece>/draft.md for a planned piece, with
+                  its header filled in from the plan.
+  edit <piece>    Run the automatic editor: every claim traced to the
+                  fact base, the format's parts, opening, links, overlap,
+                  structured data, clichés, length, voice. Keeps the
+                  version and writes scorecard.json. Exit code 1 until it passes.
+      --offline       Don't check links online
+      --json          Print the scorecard as JSON
+  diff <piece>    Show what changed between versions of a piece.
+      --from <n>      The earlier version (default: the one before --to)
+      --to <n>        The later version (default: the latest)
+  comment <piece> <text>
+                  Add an owner's comment for the next revision.
+  refresh <piece> Change an existing page: with --file, start from its
+                  source; without, write the patch and check it applies.
+      --file <path>   The page's source file in the site's repository
   check           Ask your buyer questions on each assistant and store the
                   answers, the brands they name and the pages they cite.
                   Without --yes it only shows what that would cost.
@@ -220,6 +237,30 @@ export async function main(argv: string[]): Promise<number> {
       case "research": {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, next: { type: "string" }, all: { type: "boolean" } });
         return await research(positionals, values as { dir?: string; next?: string; all?: boolean }, style);
+      }
+      case "draft": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" } });
+        if (positionals.length > 1) throw new UsageError("draft takes one piece.");
+        return draft(positionals[0], values as { dir?: string }, style);
+      }
+      case "edit": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, offline: { type: "boolean" }, json: { type: "boolean" } });
+        if (positionals.length > 1) throw new UsageError("edit takes one piece.");
+        return await edit(positionals[0], values as { dir?: string; offline?: boolean; json?: boolean }, style);
+      }
+      case "diff": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, from: { type: "string" }, to: { type: "string" } });
+        if (positionals.length > 1) throw new UsageError("diff takes one piece.");
+        return diff(positionals[0], values as { dir?: string; from?: string; to?: string });
+      }
+      case "comment": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" } });
+        return comment(positionals[0], positionals.slice(1), values as { dir?: string }, style);
+      }
+      case "refresh": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, file: { type: "string" } });
+        if (positionals.length > 1) throw new UsageError("refresh takes one piece.");
+        return refresh(positionals[0], values as { dir?: string; file?: string }, style);
       }
       case "check": {
         const { values, positionals } = parse(rest, {

@@ -19,8 +19,8 @@ You bring your own API keys, and nothing is published without your OK.
 > files), audits its website for search engines and AI crawlers, and
 > tracks it: a weekly check of what ChatGPT, Perplexity, Gemini, Claude and
 > Grok say, within spending caps you set. Then it plans what to publish,
-> with a research pack per piece. Writing and publishing come in the next
-> releases.
+> with a research pack per piece, and writes it: every draft checked against
+> your fact base before you read it. Publishing comes in the next release.
 
 ## Quick start
 
@@ -126,6 +126,37 @@ and who it named, the pages it cited (read and outlined), your own pages
 on the topic, the facts that apply and the evidence that touches it. The
 answerkit-plan skill finishes it with summaries and an outline.
 
+### Write, check and revise
+
+```sh
+npx answerkit draft <piece>               # content/<piece>/draft.md, header filled in
+npx answerkit edit <piece>                # the automatic editor: a scorecard, a kept version
+npx answerkit comment <piece> "Shorter opening, please"
+npx answerkit diff <piece>                # what changed since the last version
+npx answerkit refresh <piece> --file src/content/pricing.md   # change a live page as a patch
+```
+
+Your agent writes each piece from its research pack, the fact base and
+your voice, in the piece's format (comparison, alternatives, "best for",
+pricing explainer, how-to, checklist, worked example, FAQ hub, glossary,
+landing page; add your own in `answerkit/formats/`). The automatic editor
+then checks, before you see it:
+
+- **every claim about you** (prices, numbers, years, customers, quotes,
+  "leading", "the only") traces to `facts.md`, nothing breaks a "never
+  claim" rule, and anything unverified is marked `[to confirm]`;
+- others' numbers have a source linked; links work;
+- the opening answers the question; the format's parts are there (a
+  table, steps, an FAQ); the title, description, address, image alt text
+  and structured data are right;
+- it doesn't repeat one of your pages or drafts; no filler or AI clichés;
+  length fits; it sounds like your pages; a translation is marked for a
+  person to review.
+
+A draft passes when nothing fails. Your comments are answered with
+revisions, every version is kept, and the changes are shown. A change to
+a live page becomes a patch checked with `git apply --check`.
+
 ### With your coding agent
 
 Point the agent at this repository's [`kit.md`](kit.md). The kit follows
@@ -151,7 +182,7 @@ answerkit/
 ├── reports/           a report per check, Markdown and HTML
 ├── audit/             site audits: fix list and readiness view
 ├── plan.json, plan.md the content plan: queue and calendar
-├── content/           a research pack per planned piece
+├── content/           per piece: research pack, draft, scorecard, versions, comments
 ├── .env.example       the keys Answerkit can use
 └── .gitignore         keeps .env out of git
 ```
@@ -172,6 +203,11 @@ The formats are described in
 | `npx answerkit audit [--site <url>] [--pages <n>] [--json]` | Audits the website for search engines and AI crawlers and writes a fix list to `audit/` (free) |
 | `npx answerkit plan [piece] [--status <s>] [--date <day>]` | Makes or refreshes the content plan; with a piece, records its status or fixes its date |
 | `npx answerkit research [piece...] [--next <n>] [--all]` | Gathers research packs into `content/<piece>/research.md` |
+| `npx answerkit draft <piece>` | Starts a draft for a planned piece |
+| `npx answerkit edit <piece> [--offline] [--json]` | Runs the automatic editor, keeps the version and writes `scorecard.json` (exit code 1 until it passes) |
+| `npx answerkit diff <piece> [--from <n>] [--to <n>]` | Shows what changed between versions |
+| `npx answerkit comment <piece> <text>` | Records the owner's comment for the next revision |
+| `npx answerkit refresh <piece> [--file <path>]` | Starts a change to a live page from its source, then writes the patch and checks it applies |
 | `npx answerkit check [--yes] [--new] [--questions <n>] [--answers <n>] [--assistants <keys>]` | Quotes a check of what AI assistants say; with `--yes`, runs it within the caps and writes the report |
 | `npx answerkit report [check] [--json]` | Writes the report for a check (default: the latest) to `reports/` |
 | `npx answerkit answers [check] [--named] [--question <n>] [--assistant <key>]` | Prints a check's answers, for reading or review |
