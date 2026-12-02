@@ -22,7 +22,8 @@ publish:
   owner's checkout, branch and uncommitted work are never touched.
 - `--push` pushes the branch with the repository's own git credentials.
   To open the pull request, set `GITHUB_TOKEN` in `.env` (a fine-grained
-  token for that repository with pull requests: read and write), or
+  token with that repository under Repository access, and the
+  permissions Contents: read-only and Pull requests: read and write), or
   install GitHub's `gh` and sign in; otherwise the command prints the
   link to open it by hand. Private repositories on GitHub's free plan
   can't have draft pull requests: the command then opens an ordinary one
@@ -51,8 +52,10 @@ publish:
     collection_id: ""   # optional: found when the site has one blog collection
 ```
 
-`.env`: `WEBFLOW_API_TOKEN`, a site token (Site settings → Apps &
-integrations → API access) that can read sites and read and write the CMS.
+`.env`: `WEBFLOW_API_TOKEN`, a site API token (in the site's settings:
+Apps & integrations → API access → Generate API token) with Sites: read
+and CMS: read and write. A workspace token won't do: it doesn't reach the
+site's CMS. Token permissions can't be changed later; make a new one.
 The piece arrives as a draft item: the name and slug, the body in the
 collection's rich text field and the description in its summary field.
 Collections with other required fields need those filled by hand.

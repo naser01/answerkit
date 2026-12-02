@@ -221,7 +221,11 @@ export async function publishToRepo(params: {
       } else if (response.ok && body.html_url) {
         pullRequest = { url: body.html_url, draft: true };
       }
-      if (!pullRequest) note = `GitHub didn't open the pull request (${response.status}: ${body.message ?? "no reason given"}). Open it from ${compareUrl}`;
+      if (!pullRequest) {
+        const reasons = (body.errors ?? []).map((error) => error.message).filter(Boolean).join("; ");
+        const hint = /refs are readable/i.test(reasons) ? " The token needs Contents: read-only as well as Pull requests: read and write." : response.status === 404 ? " The token can't see this repository: add it under the token's Repository access." : "";
+        note = `GitHub didn't open the pull request (${response.status}: ${body.message ?? "no reason given"}${reasons ? `: ${reasons}` : ""}).${hint} Open it from ${compareUrl}`;
+      }
     } else if (spawnSync("gh", ["--version"], { windowsHide: true }).status === 0) {
       const created = spawnSync("gh", ["pr", "create", "--draft", "--base", base, "--head", params.branch, "--title", params.pullRequest.title, "--body", params.pullRequest.body], { cwd: root, encoding: "utf8", windowsHide: true });
       const url = created.stdout.match(/https:\/\/github\.com\/\S+\/pull\/\d+/)?.[0];

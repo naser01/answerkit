@@ -86,7 +86,9 @@ export async function publishToWebflow(params: { token: string; collectionId?: s
       sites = ((await api("/sites")).sites ?? []) as { id: string; displayName?: string }[];
     } catch (error) {
       if (error instanceof CmsError && /sites:read/.test(error.message)) {
-        throw new CmsError("The Webflow token can't list the site's collections (it lacks \"Sites: read\"). Either give the token that permission, or set publish.webflow.collection_id in answerkit.yaml (the collection's ID is in Webflow's CMS, in the collection's settings).");
+        throw new CmsError(
+          "The Webflow token can't list the site's collections (it lacks \"Sites: read\"). Use a site API token (the site's settings: Apps & integrations → API access → Generate API token) with Sites: read and CMS: read and write; a workspace token doesn't reach the CMS. Or set publish.webflow.collection_id in answerkit.yaml.",
+        );
       }
       throw error;
     }
