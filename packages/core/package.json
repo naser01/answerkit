@@ -1,6 +1,6 @@
 {
   "name": "@answerkit/core",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "The Answerkit engine: workspace files, AI assistants and checks, with no database. Used by the answerkit command.",
   "license": "MIT",
   "type": "module",
@@ -18,10 +18,25 @@
   "engines": {
     "node": ">=22"
   },
+  "keywords": [
+    "geo",
+    "seo",
+    "aeo",
+    "ai-visibility",
+    "answerkit"
+  ],
+  "homepage": "https://github.com/naser01/answerkit#readme",
+  "bugs": {
+    "url": "https://github.com/naser01/answerkit/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/naser01/answerkit.git",
     "directory": "packages/core"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   },
   "dependencies": {
     "yaml": "2.9.1"

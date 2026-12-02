@@ -24,6 +24,8 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      # Versions, changelog and setup file in step.
+      - run: node scripts/release-check.mjs
       - run: npm test
       # The "clean machine" check: pack both packages, then run
       # `npx answerkit doctor`, `init` and `doctor` again in an empty

@@ -11,6 +11,7 @@ import {
   monthSpending,
   parseLog,
   removeLocal,
+  onNpm,
   runCommand,
   runScheduled,
   waitingForOwner,
@@ -62,7 +63,10 @@ export async function schedule(options: ScheduleOptions, version: string, style:
   const workspace = workspaceFrom(options.dir);
   const settings = loadWorkspace(workspace).settings.schedule;
   if (options.time && !TIME.test(options.time)) throw new CliError("--time should be a time such as 07:00 (24-hour).", 2);
-  const local = localSchedule(workspace, runCommand(workspace, version), options.time ?? "07:00");
+  // Installed through npx: pin this version, from npm or (before it's there) the GitHub release.
+  const published = options.install ? await onNpm(version) : true;
+  const daily = runCommand(workspace, version, undefined, undefined, published);
+  const local = localSchedule(workspace, daily, options.time ?? "07:00");
 
   if (options.remove) {
     if (!localInstalled(local)) {
@@ -75,12 +79,12 @@ export async function schedule(options: ScheduleOptions, version: string, style:
   }
 
   if (options.install === "local") {
-    const command = local.install.map((parts) => parts.join(" ")).join("\n  ");
+    const installs = local.install.map((parts) => parts.join(" ")).join("\n  ");
     if (!options.yes) {
       console.log(`This adds a daily run at ${local.time} to this computer's scheduler (${local.platform === "windows" ? "Task Scheduler" : local.platform === "macos" ? "launchd" : "cron"}):`);
       for (const file of local.files) console.log(`  writes ${file.path}`);
-      console.log(`  runs   ${command}`);
-      console.log(`Each day it starts: ${runCommand(workspace, version).program} ${runCommand(workspace, version).args.join(" ")}`);
+      console.log(`  runs   ${installs}`);
+      console.log(`Each day it starts: ${daily.program} ${daily.args.join(" ")}`);
       console.log(`Output goes to ${shown(local.logFile)}. It spends within the caps in answerkit.yaml.`);
       if (local.platform === "windows") console.log("If the computer is off at that time, it runs when it's next on.");
       console.log(style.bold("Nothing installed yet. To install it: npx answerkit schedule --install local --yes"));
@@ -96,7 +100,7 @@ export async function schedule(options: ScheduleOptions, version: string, style:
     if (!root) throw new CliError("GitHub Actions runs the workspace from the site's repository, and this workspace isn't in a git repository. Move it into the repository, or use --install local.", 1);
     const inRepo = path.relative(root, fs.realpathSync.native(workspace));
     const file = path.join(root, ".github", "workflows", "answerkit.yml");
-    const text = githubWorkflow(inRepo, version, options.time ?? "06:00");
+    const text = githubWorkflow(inRepo, version, options.time ?? "06:00", published);
     if (!options.yes) {
       console.log(`This writes ${shown(file)}:\n`);
       console.log(text);

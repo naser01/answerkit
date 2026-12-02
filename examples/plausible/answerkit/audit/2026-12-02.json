@@ -1,0 +1,679 @@
+{
+  "format": 1,
+  "site": "https://plausible.io/",
+  "startedAt": "2026-12-02T11:34:07.716Z",
+  "local": false,
+  "score": 98,
+  "counts": {
+    "critical": 0,
+    "high": 0,
+    "medium": 0,
+    "low": 3
+  },
+  "pagesAudited": 40,
+  "robots": {
+    "state": "present",
+    "status": 200,
+    "sitemaps": [
+      "https://plausible.io/sitemap.xml"
+    ]
+  },
+  "sitemaps": [
+    {
+      "url": "https://plausible.io/sitemap.xml",
+      "status": 200,
+      "urls": 171,
+      "kind": "urlset"
+    }
+  ],
+  "search": null,
+  "searchError": null,
+  "findings": [
+    {
+      "id": "links-to-redirects",
+      "severity": "low",
+      "title": "Internal links point at addresses that redirect.",
+      "why": "It works, but each link costs an extra hop; linking to the final address is cleaner.",
+      "fix": "Update these links to the final address.",
+      "pages": [
+        {
+          "url": "https://plausible.io/status",
+          "detail": "→ /; linked from /, /simple-web-analytics, /eu-hosted-web-analytics"
+        },
+        {
+          "url": "https://plausible.io/sites",
+          "detail": "→ /login?return_to=%2Fsites; linked from /, /simple-web-analytics, /eu-hosted-web-analytics"
+        }
+      ],
+      "scope": "pages"
+    },
+    {
+      "id": "title-long",
+      "severity": "low",
+      "title": "Some titles are longer than about 70 characters.",
+      "why": "Search results cut long titles short.",
+      "fix": "Shorten them to 50 to 60 characters, most important words first.",
+      "pages": [
+        {
+          "url": "https://plausible.io/",
+          "detail": "75 characters"
+        },
+        {
+          "url": "https://plausible.io/simple-web-analytics",
+          "detail": "79 characters"
+        },
+        {
+          "url": "https://plausible.io/eu-hosted-web-analytics",
+          "detail": "83 characters"
+        },
+        {
+          "url": "https://plausible.io/for-ecommerce",
+          "detail": "88 characters"
+        },
+        {
+          "url": "https://plausible.io/lightweight-web-analytics",
+          "detail": "79 characters"
+        },
+        {
+          "url": "https://plausible.io/privacy-focused-web-analytics",
+          "detail": "100 characters"
+        },
+        {
+          "url": "https://plausible.io/for-saas",
+          "detail": "82 characters"
+        },
+        {
+          "url": "https://plausible.io/for-freelancers-agencies",
+          "detail": "81 characters"
+        },
+        {
+          "url": "https://plausible.io/for-public-sector",
+          "detail": "71 characters"
+        },
+        {
+          "url": "https://plausible.io/white-label-web-analytics",
+          "detail": "87 characters"
+        },
+        {
+          "url": "https://plausible.io/enterprise-web-analytics",
+          "detail": "79 characters"
+        },
+        {
+          "url": "https://plausible.io/vs-google-analytics",
+          "detail": "80 characters"
+        },
+        {
+          "url": "https://plausible.io/migrate-from-google-analytics",
+          "detail": "71 characters"
+        },
+        {
+          "url": "https://plausible.io/vs-matomo",
+          "detail": "78 characters"
+        },
+        {
+          "url": "https://plausible.io/vs-cloudflare-web-analytics",
+          "detail": "95 characters"
+        },
+        {
+          "url": "https://plausible.io/for-bloggers-creators",
+          "detail": "75 characters"
+        },
+        {
+          "url": "https://plausible.io/mcp-server",
+          "detail": "90 characters"
+        },
+        {
+          "url": "https://plausible.io/cookieless-web-analytics",
+          "detail": "88 characters"
+        },
+        {
+          "url": "https://plausible.io/paid-analytics-vs-free-ga",
+          "detail": "82 characters"
+        },
+        {
+          "url": "https://plausible.io/most-accurate-web-analytics",
+          "detail": "82 characters"
+        },
+        {
+          "url": "https://plausible.io/privacy-friendly-web-analytics",
+          "detail": "73 characters"
+        },
+        {
+          "url": "https://plausible.io/gtm-template",
+          "detail": "104 characters"
+        },
+        {
+          "url": "https://plausible.io/google-search-console",
+          "detail": "102 characters"
+        },
+        {
+          "url": "https://plausible.io/looker-studio-connector",
+          "detail": "100 characters"
+        },
+        {
+          "url": "https://plausible.io/wordpress-analytics-plugin",
+          "detail": "94 characters"
+        }
+      ],
+      "scope": "pages"
+    },
+    {
+      "id": "not-in-sitemap",
+      "severity": "low",
+      "title": "Indexable pages missing from the sitemap.",
+      "why": "They can still be found through links, but the sitemap is how crawlers learn about every page and its changes.",
+      "fix": "Add them to the sitemap.",
+      "pages": [
+        {
+          "url": "https://plausible.io/docs/data-access"
+        }
+      ],
+      "scope": "pages"
+    }
+  ],
+  "crawlers": [
+    {
+      "token": "Googlebot",
+      "name": "Google Search",
+      "kind": "search",
+      "owner": "Google",
+      "robots": "allowed",
+      "rule": null,
+      "blockedPages": [],
+      "live": "ok",
+      "liveStatus": 200
+    },
+    {
+      "token": "Bingbot",
+      "name": "Bing (and Copilot)",
+      "kind": "search",
+      "owner": "Microsoft",
+      "robots": "allowed",
+      "rule": null,
+      "blockedPages": [],
+      "live": "ok",
+      "liveStatus": 200
+    },
+    {
+      "token": "OAI-SearchBot",
+      "name": "ChatGPT search",
+      "kind": "search",
+      "owner": "OpenAI",
+      "robots": "allowed",
+      "rule": null,
+      "blockedPages": [],
+      "live": "ok",
+      "liveStatus": 200
+    },
+    {
+      "token": "PerplexityBot",
+      "name": "Perplexity",
+      "kind": "search",
+      "owner": "Perplexity",
+      "robots": "allowed",
+      "rule": null,
+      "blockedPages": [],
+      "live": "ok",
+      "liveStatus": 200
+    },
+    {
+      "token": "Claude-SearchBot",
+      "name": "Claude search",
+      "kind": "search",
+      "owner": "Anthropic",
+      "robots": "allowed",
+      "rule": null,
+      "blockedPages": [],
+      "live": "ok",
+      "liveStatus": 200
+    },
+    {
+      "token": "ChatGPT-User",
+      "name": "ChatGPT reading a page for a person",
+      "kind": "user",
+      "owner": "OpenAI",
+      "robots": "allowed",
+      "rule": null,
+      "blockedPages": [],
+      "live": "ok",
+      "liveStatus": 200
+    },
+    {
+      "token": "Claude-User",
+      "name": "Claude reading a page for a person",
+      "kind": "user",
+      "owner": "Anthropic",
+      "robots": "allowed",
+      "rule": null,
+      "blockedPages": [],
+      "live": "ok",
+      "liveStatus": 200
+    },
+    {
+      "token": "Perplexity-User",
+      "name": "Perplexity reading a page for a person",
+      "kind": "user",
+      "owner": "Perplexity",
+      "robots": "allowed",
+      "rule": null,
+      "blockedPages": [],
+      "live": "ok",
+      "liveStatus": 200
+    },
+    {
+      "token": "GPTBot",
+      "name": "OpenAI model training",
+      "kind": "training",
+      "owner": "OpenAI",
+      "robots": "allowed",
+      "rule": null,
+      "blockedPages": [],
+      "live": "ok",
+      "liveStatus": 200
+    },
+    {
+      "token": "ClaudeBot",
+      "name": "Anthropic model training",
+      "kind": "training",
+      "owner": "Anthropic",
+      "robots": "allowed",
+      "rule": null,
+      "blockedPages": [],
+      "live": "ok",
+      "liveStatus": 200
+    },
+    {
+      "token": "Google-Extended",
+      "name": "Gemini training and grounding (a robots.txt name only; Google Search is unaffected)",
+      "kind": "training",
+      "owner": "Google",
+      "robots": "allowed",
+      "rule": null,
+      "blockedPages": [],
+      "live": "not checked",
+      "liveStatus": null
+    }
+  ],
+  "pages": [
+    {
+      "url": "https://plausible.io/",
+      "kind": "home",
+      "status": 200,
+      "words": 993,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/simple-web-analytics",
+      "kind": "other",
+      "status": 200,
+      "words": 755,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/eu-hosted-web-analytics",
+      "kind": "other",
+      "status": 200,
+      "words": 1043,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/for-ecommerce",
+      "kind": "audience",
+      "status": 200,
+      "words": 1779,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/open-source-website-analytics",
+      "kind": "other",
+      "status": 200,
+      "words": 900,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/lightweight-web-analytics",
+      "kind": "other",
+      "status": 200,
+      "words": 1146,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/privacy-focused-web-analytics",
+      "kind": "other",
+      "status": 200,
+      "words": 1151,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/for-saas",
+      "kind": "audience",
+      "status": 200,
+      "words": 2044,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/for-freelancers-agencies",
+      "kind": "audience",
+      "status": 200,
+      "words": 1288,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/for-public-sector",
+      "kind": "audience",
+      "status": 200,
+      "words": 985,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/white-label-web-analytics",
+      "kind": "other",
+      "status": 200,
+      "words": 1355,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/enterprise-web-analytics",
+      "kind": "other",
+      "status": 200,
+      "words": 1956,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/vs-google-analytics",
+      "kind": "compare",
+      "status": 200,
+      "words": 1570,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/migrate-from-google-analytics",
+      "kind": "other",
+      "status": 200,
+      "words": 1066,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/vs-matomo",
+      "kind": "compare",
+      "status": 200,
+      "words": 1131,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/vs-cloudflare-web-analytics",
+      "kind": "compare",
+      "status": 200,
+      "words": 1209,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/docs",
+      "kind": "other",
+      "status": 200,
+      "words": 797,
+      "inSitemap": false,
+      "labels": [
+        "Canonical points to https://plausible.io/docs/"
+      ],
+      "ready": false
+    },
+    {
+      "url": "https://plausible.io/tools",
+      "kind": "other",
+      "status": 200,
+      "words": 263,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/blog",
+      "kind": "blog",
+      "status": 200,
+      "words": 5908,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/for-bloggers-creators",
+      "kind": "audience",
+      "status": 200,
+      "words": 2029,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/changelog",
+      "kind": "other",
+      "status": 200,
+      "words": 7267,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/login",
+      "kind": "other",
+      "status": 200,
+      "words": 19,
+      "inSitemap": false,
+      "labels": [
+        "Not indexable (noindex)",
+        "Needs JavaScript to show its content"
+      ],
+      "ready": false
+    },
+    {
+      "url": "https://plausible.io/register",
+      "kind": "other",
+      "status": 200,
+      "words": 29,
+      "inSitemap": false,
+      "labels": [
+        "Not indexable (noindex)",
+        "Needs JavaScript to show its content"
+      ],
+      "ready": false
+    },
+    {
+      "url": "https://plausible.io/docs/data-access",
+      "kind": "other",
+      "status": 200,
+      "words": 933,
+      "inSitemap": false,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/status",
+      "kind": "home",
+      "status": 200,
+      "words": null,
+      "inSitemap": false,
+      "labels": [
+        "Redirects to /"
+      ],
+      "ready": false
+    },
+    {
+      "url": "https://plausible.io/mcp-server",
+      "kind": "other",
+      "status": 200,
+      "words": 954,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/about",
+      "kind": "about",
+      "status": 200,
+      "words": 516,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/cookieless-web-analytics",
+      "kind": "other",
+      "status": 200,
+      "words": 1300,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/contact",
+      "kind": "contact",
+      "status": 200,
+      "words": 4084,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/features",
+      "kind": "offer",
+      "status": 200,
+      "words": 387,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/sites",
+      "kind": "other",
+      "status": 200,
+      "words": 19,
+      "inSitemap": false,
+      "labels": [
+        "Redirects to /login?return_to=%2Fsites",
+        "Not indexable (noindex)",
+        "Needs JavaScript to show its content"
+      ],
+      "ready": false
+    },
+    {
+      "url": "https://plausible.io/paid-analytics-vs-free-ga",
+      "kind": "compare",
+      "status": 200,
+      "words": 1286,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/most-accurate-web-analytics",
+      "kind": "other",
+      "status": 200,
+      "words": 2080,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/when-not-to-use-plausible",
+      "kind": "other",
+      "status": 200,
+      "words": 1539,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/privacy-friendly-web-analytics",
+      "kind": "other",
+      "status": 200,
+      "words": 2659,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/gtm-template",
+      "kind": "other",
+      "status": 200,
+      "words": 466,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/plausible.io",
+      "kind": "other",
+      "status": 200,
+      "words": 19,
+      "inSitemap": false,
+      "labels": [
+        "Not indexable (noindex)"
+      ],
+      "ready": false
+    },
+    {
+      "url": "https://plausible.io/google-search-console",
+      "kind": "other",
+      "status": 200,
+      "words": 1322,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/looker-studio-connector",
+      "kind": "other",
+      "status": 200,
+      "words": 676,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    },
+    {
+      "url": "https://plausible.io/wordpress-analytics-plugin",
+      "kind": "other",
+      "status": 200,
+      "words": 710,
+      "inSitemap": true,
+      "labels": [],
+      "ready": true
+    }
+  ],
+  "notes": [
+    "238 more address(es) on the site were found but not fetched (the page limit). Run with a higher --pages to audit them.",
+    "1 address(es) weren't web pages (text/html) and were only checked for status."
+  ]
+}

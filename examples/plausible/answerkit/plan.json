@@ -1,0 +1,318 @@
+{
+  "format": 1,
+  "updatedAt": "2026-12-02T11:37:50.902Z",
+  "basedOn": {
+    "check": "2026-12-02"
+  },
+  "pace": {
+    "perWeek": 2,
+    "days": [
+      "monday",
+      "thursday"
+    ]
+  },
+  "facts": [
+    {
+      "section": "What we sell",
+      "text": "Plausible Analytics is simple, lightweight, open-source web analytics, offered as a Google Analytics alternative."
+    },
+    {
+      "section": "What we sell",
+      "text": "It uses no cookies and doesn't collect personal data or track individual users, so it needs no cookie banner or GDPR consent."
+    },
+    {
+      "section": "What we sell",
+      "text": "Visitor data is processed on servers owned by European companies and never leaves the EU."
+    },
+    {
+      "section": "What we sell",
+      "text": "The script is 54 times smaller than Google Analytics: each visitor downloads 135KB less JavaScript."
+    },
+    {
+      "section": "What we sell",
+      "text": "It shows which AI tools, such as ChatGPT, Perplexity or Claude, send a site traffic."
+    },
+    {
+      "section": "What we sell",
+      "text": "It connects to Search Console to show search queries in the dashboard."
+    },
+    {
+      "section": "What we sell",
+      "text": "It tracks scroll depth, goals, funnels, revenue and UTM campaigns, and filters bots out."
+    },
+    {
+      "section": "What we sell",
+      "text": "An AI assistant can be connected through MCP to explore the stats."
+    },
+    {
+      "section": "What we sell",
+      "text": "The code is open source under the AGPLv3 licence."
+    },
+    {
+      "section": "Prices",
+      "text": "Plans are priced by monthly pageviews; the Starter plan starts at $9 a month for up to 10k monthly pageviews."
+    },
+    {
+      "section": "Prices",
+      "text": "Every plan starts with a 30-day free trial, with no credit card required."
+    },
+    {
+      "section": "Prices",
+      "text": "Paying yearly gives two months free."
+    },
+    {
+      "section": "Proof",
+      "text": "More than 22,000 paying subscribers use Plausible."
+    },
+    {
+      "section": "Proof",
+      "text": "Stripe, Mozilla, Basecamp, Ghost, Hugging Face, MongoDB and Harvard University are among the organisations using it."
+    },
+    {
+      "section": "Proof",
+      "text": "It has run since 2018, is self-funded and profitable, with no outside investors, and is a team of 11."
+    },
+    {
+      "section": "Proof",
+      "text": "More than 2,400 teams have paid for Plausible for five years or longer."
+    },
+    {
+      "section": "Proof",
+      "text": "It has never spent money on advertising, affiliates or paid endorsements."
+    }
+  ],
+  "pieces": [
+    {
+      "id": "how-can-i-see-how-much-traffic-chatgpt-and-other-a",
+      "fingerprint": "question:q-0bbc72b4",
+      "kind": "new_page",
+      "source": "ai-gap",
+      "title": "How can I see how much traffic ChatGPT and other AI tools send to my website?",
+      "targetQuestions": [
+        {
+          "id": "q-0bbc72b4",
+          "text": "How can I see how much traffic ChatGPT and other AI tools send to my website?"
+        }
+      ],
+      "format": "How-to guide",
+      "reason": "AI named Plausible Analytics in 0 of 2 answers to this question. It recommended Google Analytics 4, Matomo, GA4 instead, drawing on support.google.com, help.openai.com, developers.openai.com.",
+      "score": 84.5,
+      "intent": "problem",
+      "page": null,
+      "evidence": {
+        "runId": "2026-12-02",
+        "runAt": "2026-12-02T11:36:11.878Z",
+        "brand": "Plausible Analytics",
+        "named": 0,
+        "total": 2,
+        "intent": "problem",
+        "assistants": [
+          {
+            "name": "ChatGPT",
+            "named": 0,
+            "total": 1
+          },
+          {
+            "name": "Perplexity",
+            "named": 0,
+            "total": 1
+          }
+        ],
+        "competitors": [
+          {
+            "name": "Google Analytics 4",
+            "answers": 1
+          },
+          {
+            "name": "Matomo",
+            "answers": 1
+          },
+          {
+            "name": "GA4",
+            "answers": 1
+          }
+        ],
+        "pages": [
+          {
+            "url": "https://support.google.com/analytics/answer/12923437?co=GENIE.Platform%3DDesktop&department=product+and+engineering",
+            "title": "[GA4] Traffic acquisition report - Computer - Analytics Help",
+            "domain": "support.google.com",
+            "answers": 1
+          },
+          {
+            "url": "https://help.openai.com/en/articles/12627856-publishers-and-developers-faq%23%3A~%3Atext%3DChatGPT%2520automatically%2520includes%2520the%2520UTM%2520parameter%2520utm_source%253Dchatgpt.com%2520in%2520referral%2520URLs%252C%2520enabling%2520clear%2520tracking%2520and%2520analysis%2520of%2520inbound%2520traffic%2520from%2520ChatGPT%2520search%2520results",
+            "title": "Publishers and Developers - FAQ | OpenAI Help Center",
+            "domain": "help.openai.com",
+            "answers": 1
+          },
+          {
+            "url": "https://support.google.com/analytics/answer/12931766?co=GENIE.Platform%3DDesktop&hl=en",
+            "title": "[GA4] Landing page report - Computer - Analytics Help",
+            "domain": "support.google.com",
+            "answers": 1
+          },
+          {
+            "url": "https://support.google.com/analytics/answer/13051316?hl=en-CH",
+            "title": "Custom channel groups - Analytics Help",
+            "domain": "support.google.com",
+            "answers": 1
+          },
+          {
+            "url": "https://developers.openai.com/api/docs/bots?k=EAIaIQobChMIv-DY8f-b9QIVSOvjBx0PJAOcEAAYAiAAEgK71_D_BwE",
+            "title": "Overview of OpenAI Crawlers",
+            "domain": "developers.openai.com",
+            "answers": 1
+          },
+          {
+            "url": "https://matomo.org/faq/reports/how-to-track-and-analyse-traffic-from-ai-assistants-like-chatgpt-in-matomo-reports/",
+            "title": "How to track and analyse traffic from AI Assistants (like ChatGPT) in Matomo reports FAQ - Analytics Platform - Matomo",
+            "domain": "matomo.org",
+            "answers": 1
+          }
+        ],
+        "excerpts": [
+          {
+            "assistant": "ChatGPT",
+            "text": "You need to measure two different kinds of AI traffic: 1. Human visitors who click a link in ChatGPT, Claude, Gemini, Perplexity, etc. 2. Automated AI crawlers or agents that request your pages directly. Your normal analytics tool is best for the first; your server/CDN logs are needed for the second. 1. See AI referrals in Google Analytics 4 In GA4: 1. Go to Reports → Acquisition → Traffic acquisition. 2. Set the primary dimension to Session source / medium. 3. Search for sources such as: - chatgpt.com - perplexity.ai - claude.ai - gemini.google.com - copilot.microsoft.com 4. Add dimensions or…"
+          },
+          {
+            "assistant": "Perplexity",
+            "text": "You can measure this in three different ways, and the right one depends on whether you mean clicks from ChatGPT answers, crawler/bot visits, or visibility inside AI answers. The most practical starting point is your analytics tool, where you can track referral traffic from ChatGPT and other AI assistants like Perplexity, Gemini, and Claude.[3][5][9] - In GA4 or another web analytics tool, filter referral traffic for AI domains such as chatgpt.com, perplexity.ai, gemini.google.com, claude.ai, and copilot.microsoft.com; guides on AI referral tracking recommend using referral reports or custom se…"
+          }
+        ]
+      },
+      "status": "review",
+      "date": "2026-12-03",
+      "pinned": false,
+      "addedAt": "2026-12-02T11:36:44.619Z",
+      "updatedAt": "2026-12-02T11:37:50.902Z",
+      "research": "content/how-can-i-see-how-much-traffic-chatgpt-and-other-a/research.md"
+    },
+    {
+      "id": "get-featured-on-webflow-com",
+      "fingerprint": "site:webflow.com",
+      "kind": "placement",
+      "source": "ai-source",
+      "title": "Get featured on webflow.com",
+      "targetQuestions": [
+        {
+          "id": "q-dbb98629",
+          "text": "What is the best privacy-friendly alternative to Google Analytics?"
+        },
+        {
+          "id": "q-d37d12d6",
+          "text": "What's a simple analytics tool for a small SaaS website?"
+        },
+        {
+          "id": "q-8b6240c8",
+          "text": "How much does privacy-focused website analytics cost?"
+        }
+      ],
+      "format": "Placement brief",
+      "reason": "AI used webflow.com as a source in 3 answers across 3 of your questions. Being featured on the pages it reads gives assistants a reason to name Plausible Analytics.",
+      "score": 30,
+      "intent": null,
+      "page": null,
+      "evidence": {
+        "runId": "2026-12-02",
+        "runAt": "2026-12-02T11:36:11.878Z",
+        "brand": "Plausible Analytics",
+        "competitors": [],
+        "pages": [
+          {
+            "url": "https://webflow.com/blog/website-analytics-tools",
+            "title": "The 7 best website analytics tools for marketing teams",
+            "domain": "webflow.com",
+            "answers": 3
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-dbb98629",
+            "text": "What is the best privacy-friendly alternative to Google Analytics?"
+          },
+          {
+            "id": "q-d37d12d6",
+            "text": "What's a simple analytics tool for a small SaaS website?"
+          },
+          {
+            "id": "q-8b6240c8",
+            "text": "How much does privacy-focused website analytics cost?"
+          }
+        ]
+      },
+      "status": "planned",
+      "date": "2026-12-07",
+      "pinned": false,
+      "addedAt": "2026-12-02T11:36:44.619Z",
+      "updatedAt": "2026-12-02T11:36:44.619Z",
+      "research": null
+    },
+    {
+      "id": "get-featured-on-bootstrap-build",
+      "fingerprint": "site:bootstrap.build",
+      "kind": "placement",
+      "source": "ai-source",
+      "title": "Get featured on bootstrap.build",
+      "targetQuestions": [
+        {
+          "id": "q-dbb98629",
+          "text": "What is the best privacy-friendly alternative to Google Analytics?"
+        },
+        {
+          "id": "q-d37d12d6",
+          "text": "What's a simple analytics tool for a small SaaS website?"
+        },
+        {
+          "id": "q-8b6240c8",
+          "text": "How much does privacy-focused website analytics cost?"
+        }
+      ],
+      "format": "Placement brief",
+      "reason": "AI used bootstrap.build as a source in 3 answers across 3 of your questions. Being featured on the pages it reads gives assistants a reason to name Plausible Analytics.",
+      "score": 30,
+      "intent": null,
+      "page": null,
+      "evidence": {
+        "runId": "2026-12-02",
+        "runAt": "2026-12-02T11:36:11.878Z",
+        "brand": "Plausible Analytics",
+        "competitors": [],
+        "pages": [
+          {
+            "url": "https://bootstrap.build/articles/best-web-analytics-tools/",
+            "title": "10 Best Web Analytics Tools and Software (2026 Comparison)",
+            "domain": "bootstrap.build",
+            "answers": 2
+          },
+          {
+            "url": "https://bootstrap.build/articles/google-analytics-alternatives/",
+            "title": "Google Analytics Alternatives: 10 Best Tools for 2026",
+            "domain": "bootstrap.build",
+            "answers": 1
+          }
+        ],
+        "questions": [
+          {
+            "id": "q-dbb98629",
+            "text": "What is the best privacy-friendly alternative to Google Analytics?"
+          },
+          {
+            "id": "q-d37d12d6",
+            "text": "What's a simple analytics tool for a small SaaS website?"
+          },
+          {
+            "id": "q-8b6240c8",
+            "text": "How much does privacy-focused website analytics cost?"
+          }
+        ]
+      },
+      "status": "planned",
+      "date": "2026-12-03",
+      "pinned": false,
+      "addedAt": "2026-12-02T11:36:44.619Z",
+      "updatedAt": "2026-12-02T11:36:44.619Z",
+      "research": null
+    }
+  ]
+}

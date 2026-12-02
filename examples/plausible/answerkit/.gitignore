@@ -1,0 +1,10 @@
+# Keys and local caches never go into git.
+.env
+.env.*
+!.env.example
+*.key.json
+cache/
+
+# Pages read from the web and evidence (call notes, emails) can hold private
+# details about customers, so they stay on this computer.
+sources/

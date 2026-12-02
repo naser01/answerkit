@@ -11,6 +11,7 @@ import { publish, published, rechecks, type PublishCliOptions } from "./publishi
 import { run, schedule, status, type ScheduleOptions } from "./unattended.ts";
 import { crawlers, keywords } from "./addons.ts";
 import { mcp } from "./mcp.ts";
+import { kit } from "./kit.ts";
 import { colourSupport, makeStyle } from "./terminal.ts";
 
 const VERSION = (JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
@@ -25,6 +26,9 @@ Commands:
   init [folder]   Create a workspace (default folder: ./${WORKSPACE_DIR}).
                   Adds missing files to an existing one; never overwrites.
       --site <url>    Your website, filled into profile.yaml
+  kit             Copy the kit (kit.md and its skills, this version) into
+                  the workspace's kit/ folder for your coding agent to read.
+      --claude        Also put the skills in .claude/skills/ for Claude Code
   doctor          Check the setup and say what to fix.
       --offline       Don't check keys online
       --json          Print the result as JSON
@@ -403,6 +407,11 @@ export async function main(argv: string[]): Promise<number> {
         const { values, positionals } = parse(rest, { dir: { type: "string" } });
         if (positionals.length) throw new UsageError("mcp takes no arguments.");
         return await mcp(values as { dir?: string }, VERSION);
+      }
+      case "kit": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, claude: { type: "boolean" } });
+        if (positionals.length) throw new UsageError("kit takes no arguments.");
+        return kit(values as { dir?: string; claude?: boolean }, style);
       }
       default:
         throw new UsageError(`Unknown command "${command}".`);

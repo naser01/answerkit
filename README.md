@@ -26,6 +26,23 @@ You bring your own API keys, and nothing is published without your OK.
 > add-ons bring in keyword data, AI visits, Bing, an AI crawler report and
 > a connector for chat assistants.
 
+## Start with one prompt
+
+Open your coding agent in your website's repository (or an empty folder)
+and paste, with your own address:
+
+```text
+Set up Answerkit for my business, https://example.com: read
+https://raw.githubusercontent.com/naser01/answerkit/main/setup.md and follow it.
+```
+
+The agent checks Node.js and creates the workspace. It drafts your brand
+files from your site, asks you only what it couldn't find, and gives you
+a free site audit. Once you've added your keys, it quotes and runs your
+first AI visibility report. See [docs/getting-started.md](docs/getting-started.md)
+for Windows and macOS, and [examples/plausible](examples/plausible/README.md)
+for a finished workspace.
+
 ## Quick start
 
 You need [Node.js](https://nodejs.org) 22 or newer.
@@ -296,14 +313,28 @@ The formats are described in
 | `npx answerkit answers [check] [--named] [--question <n>] [--assistant <key>]` | Prints a check's answers, for reading or review |
 | `npx answerkit help` | Lists commands and options. Every command takes `--dir <folder>` to pick the workspace |
 
+## Docs
+
+- [Getting started](docs/getting-started.md), on Windows and macOS
+- [What things cost](docs/costs.md)
+- [Every command](docs/commands.md)
+- [When something goes wrong](docs/troubleshooting.md)
+- [The setup file agents follow](setup.md)
+- [An example workspace](examples/plausible/README.md): Plausible Analytics
+- [Changes in each release](CHANGELOG.md)
+
 ## This repository
 
 ```text
 kit.md                 the kit's header and guide (Kit Standard v1)
 skills/                Agent Skills
+setup.md               what the one-prompt setup sends an agent to
+docs/                  getting started, costs, commands, troubleshooting
+examples/plausible/    a real workspace, made by following setup.md
 packages/core/         @answerkit/core: the engine, with no database, and the Growth Avenue look
 packages/cli/          answerkit: the command
 scripts/smoke.mjs      the clean-machine check
+scripts/release-check.mjs  versions, changelog and setup file in step before a release
 test/                  checks on the kit itself
 ```
 

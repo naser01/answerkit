@@ -142,6 +142,26 @@ function runFinding(workspace: string): Finding | null {
   return { id: "run", status: "ok", title };
 }
 
+/** This engine's version; the kit in a workspace should be the same release. */
+export const CORE_VERSION = (() => {
+  try {
+    return (JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
+  } catch {
+    return null;
+  }
+})();
+
+/** The kit copied into the workspace (`answerkit kit`): there, and the same release as the command. */
+function kitFinding(workspace: string): Finding | null {
+  const file = path.join(workspace, "kit", "kit.md");
+  if (!fs.existsSync(file)) return null;
+  const release = /^release:\s*["']?([^\s"']+)/m.exec(fs.readFileSync(file, "utf8"))?.[1] ?? null;
+  if (release && CORE_VERSION && release !== CORE_VERSION) {
+    return { id: "kit", status: "warn", title: `The kit in kit/ is release ${release}, but this Answerkit is ${CORE_VERSION}.`, fix: "Copy the matching skills: npx answerkit kit" };
+  }
+  return { id: "kit", status: "ok", title: `Kit ${release ?? "(no release)"} in kit/ for your agent.` };
+}
+
 /** The content plan, if any: how many pieces are open and what's next. */
 function planFinding(workspace: string): Finding {
   let plan;
@@ -359,6 +379,8 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
     for (const finding of await checkFindings(workspace, show)) add(finding);
     add(auditFinding(workspace));
     add(planFinding(workspace));
+    const kitCopy = kitFinding(workspace);
+    if (kitCopy) add(kitCopy);
     const recheck = recheckFinding(workspace);
     if (recheck) add(recheck);
     const lastRun = runFinding(workspace);

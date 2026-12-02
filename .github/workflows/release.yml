@@ -1,0 +1,48 @@
+name: Release
+
+# Pushing a tag such as v0.10.0 tests the release, packs both packages,
+# runs the clean-machine check on the packed files, attaches them to a
+# GitHub release, and publishes them to npm when the NPM_TOKEN secret is set.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      - run: npm ci
+      - run: node scripts/release-check.mjs --tag "$GITHUB_REF_NAME" --notes release/notes.md
+      - run: npm test
+      - name: Pack both packages
+        run: npm pack --workspace packages/core --workspace packages/cli --pack-destination release
+      - name: Clean-machine check on the packed files
+        run: node scripts/smoke.mjs --tarballs release
+      - name: Publish to npm
+        if: env.NPM_TOKEN != ''
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          npm publish "release/answerkit-core-$version.tgz" --access public --provenance
+          npm publish "release/answerkit-$version.tgz" --access public --provenance
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" "release/answerkit-core-$version.tgz" "release/answerkit-$version.tgz" \
+            --title "Answerkit $version" --notes-file release/notes.md

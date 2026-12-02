@@ -1,0 +1,35 @@
+# The businesses buyers compare you with. Answerkit counts how often AI
+# names each of them, so list the other ways their names are written too.
+#
+# Each competitor has:
+#   name     as buyers write it
+#   aliases  optional; other spellings
+#   domains  optional; their domains, such as [example.com]
+#   source   optional; why they are on the list
+#
+# For example:
+#
+# competitors:
+#   - name: Acme
+#     aliases: ["Acme Inc", "Acme.io"]
+#     domains: [acme.io]
+#     source: "named on our comparison page"
+
+competitors:
+  - name: Google Analytics
+    aliases: ["GA4", "Google Analytics 4"]
+    domains: [analytics.google.com]
+    source: "Plausible's comparison page, https://plausible.io/vs-google-analytics"
+  - name: Matomo
+    domains: [matomo.org]
+    source: "Plausible's comparison page, https://plausible.io/vs-matomo"
+  - name: Fathom Analytics
+    aliases: ["Fathom"]
+    domains: [usefathom.com]
+    source: "a privacy-first analytics tool often listed beside Plausible [to confirm with the owner]"
+  - name: Simple Analytics
+    domains: [simpleanalytics.com]
+    source: "a privacy-first analytics tool often listed beside Plausible [to confirm with the owner]"
+  - name: Umami
+    domains: [umami.is]
+    source: "an open-source analytics tool often listed beside Plausible [to confirm with the owner]"

@@ -37,7 +37,10 @@ couldn't find.** The owner's time is the scarce thing.
    its own. Ask only if you can't tell.
 2. **Find the site's address**: the repository's README, `package.json`
    (`homepage`), a `CNAME` file, or the site's config. Ask if it isn't there.
-3. **Create the workspace:** `npx answerkit@latest init --site <address>`.
+3. **Create the workspace:** `npx answerkit@latest init --site <address>`
+   (before Answerkit is on npm, the command `setup.md` gives), then
+   `npx answerkit kit` to copy these skills into `answerkit/kit/`
+   (`--claude` also installs them for Claude Code).
 4. **Keys.** Tell the owner, in plain words, to copy
    `answerkit/.env.example` to `answerkit/.env` and add an OpenAI key (for
    ChatGPT), an OpenRouter key (for Perplexity, Gemini, Claude and Grok), or

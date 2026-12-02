@@ -1,6 +1,6 @@
 {
   "name": "answerkit",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "GEO and SEO for your coding agent: find out what AI assistants and Google say about your business, fix what blocks you, and track what moved.",
   "license": "MIT",
   "type": "module",
@@ -8,8 +8,12 @@
     "answerkit": "dist/index.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "kit"
   ],
+  "scripts": {
+    "prepack": "node ../../scripts/bundle-kit.mjs"
+  },
   "engines": {
     "node": ">=22"
   },
@@ -23,12 +27,20 @@
     "agent-skills",
     "claude-code"
   ],
+  "homepage": "https://github.com/naser01/answerkit#readme",
+  "bugs": {
+    "url": "https://github.com/naser01/answerkit/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/naser01/answerkit.git",
     "directory": "packages/cli"
   },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "dependencies": {
-    "@answerkit/core": "0.9.0"
+    "@answerkit/core": "0.10.0"
   }
 }

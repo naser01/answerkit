@@ -16,7 +16,7 @@ const fresh = (name: string) => fs.mkdtempSync(path.join(temp, `${name}-`));
 
 /** The developer's own keys must not leak into the tests. */
 const cleanEnv = () => {
-  const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1" };
+  const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1", ANSWERKIT_NO_REGISTRY: "1" };
   for (const name of Object.keys(env)) {
     if (/^(OPENAI_API_KEY|OPENROUTER_API_KEY|GOOGLE_SERVICE_ACCOUNT_(FILE|JSON)|DATAFORSEO_(LOGIN|PASSWORD)|BING_WEBMASTER_API_KEY)$/i.test(name)) delete env[name];
   }
@@ -273,7 +273,9 @@ describe("run, schedule, status", () => {
     const workflow = path.join(project, ".github", "workflows", "answerkit.yml");
     const preview = run(project, "schedule", "--install", "github");
     assert.equal(preview.code, 0, preview.err);
-    assert.match(preview.out, new RegExp(`npx --yes answerkit@${VERSION.replace(/\./g, "\.")} run --dir answerkit`));
+    // Not on npm (the registry check is off in tests): the release's two files.
+    const v = VERSION.replace(/\./g, "\\.");
+    assert.match(preview.out, new RegExp(`npx --yes --package https://github\\.com/naser01/answerkit/releases/download/v${v}/answerkit-core-${v}\\.tgz --package \\S+/answerkit-${v}\\.tgz answerkit run --dir answerkit`));
     assert.equal(fs.existsSync(workflow), false);
     const written = run(project, "schedule", "--install", "github", "--yes");
     assert.equal(written.code, 0, written.err);

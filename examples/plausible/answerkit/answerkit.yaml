@@ -1,0 +1,75 @@
+# Answerkit workspace settings.
+# This file marks the folder as an Answerkit workspace. Check it with: npx answerkit doctor
+
+# The file format. Leave this as it is.
+format: 1
+
+# Assistants to ask your buyer questions, by key. `npx answerkit doctor`
+# shows which of your API keys each one needs.
+#   openai-luna-web      ChatGPT, with web search (OPENAI_API_KEY)
+#   openai-terra-web     ChatGPT on a larger model, with web search (OPENAI_API_KEY)
+#   openai-luna-memory   ChatGPT without search, from the model's memory (OPENAI_API_KEY)
+#   or-perplexity-sonar  Perplexity (OPENROUTER_API_KEY)
+#   or-gemini-web        Gemini, with web search (OPENROUTER_API_KEY)
+#   or-claude-web        Claude, with web search (OPENROUTER_API_KEY)
+#   or-grok-web          Grok, with web search (OPENROUTER_API_KEY)
+assistants:
+  - openai-luna-web
+  - or-perplexity-sonar
+
+# How many times each question is asked on each assistant in a check.
+# Answers vary from one ask to the next, so more than once is better.
+answers_per_question: 1
+
+# Spending limits for paid API calls, in US dollars. A run stops before it
+# would go over either one, and you see a quote before anything is spent.
+caps:
+  per_run_usd: 1
+  per_month_usd: 2
+
+# Optional: your Google Search Console property, so each check also records
+# Google Search clicks, impressions and position. Write it as Search Console
+# names it: sc-domain:example.com, or https://www.example.com/ for a URL
+# prefix. Needs GOOGLE_SERVICE_ACCOUNT_FILE in .env.
+# search_console: sc-domain:example.com
+
+# Optional add-ons; the kit works the same without them.
+# AI visits per page from Google Analytics 4: the property's number (Admin >
+# Property details). Needs GOOGLE_SERVICE_ACCOUNT_FILE, added as a Viewer.
+# analytics: "123456789"
+# Bing clicks and impressions, from Bing Webmaster Tools: the site as Bing
+# lists it. Needs BING_WEBMASTER_API_KEY in .env.
+# bing: https://www.example.com/
+# Keyword data (npx answerkit keywords): where searches are counted.
+# Needs DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in .env.
+# keywords:
+#   location: United States
+#   language: en
+
+# The content plan's pace: how many pieces of writing a week, and the days
+# they're planned for. Placement briefs (outreach) come on top, one a week.
+content:
+  per_week: 2
+  days: [monday, thursday]
+
+# Optional: where approved pieces go as drafts (`npx answerkit publish`).
+# Credentials go in .env: WORDPRESS_USER and WORDPRESS_APP_PASSWORD,
+# WEBFLOW_API_TOKEN, GITHUB_TOKEN (to open pull requests), INDEXNOW_KEY.
+# publish:
+#   repo:
+#     path: ..                  # the site's repository, relative to this folder
+#     content_dir: content/blog # default: where its posts already are
+#   wordpress:
+#     url: https://example.com
+#   webflow:
+#     collection_id: ""         # default: the site's blog collection
+#   indexnow: false             # tell Bing and others when a page goes live
+
+# Running unattended: `npx answerkit run` once a day (from this computer's
+# scheduler or GitHub Actions; see `npx answerkit schedule`) does what's due.
+# The only step it leaves to you is approving drafts.
+schedule:
+  track: [monday]             # the weekly AI visibility check
+  write: [monday, thursday]   # plan, research, write due pieces, send approved ones
+  writer_model: gpt-5.6-terra # writes when no agent is present; none leaves writing to your agent
+  publish: [document]         # where approved pieces go as drafts: repo, wordpress, webflow, document

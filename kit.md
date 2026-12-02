@@ -3,7 +3,7 @@ kit: 1
 name: answerkit
 title: Answerkit
 summary: GEO and SEO for your coding agent. Find out what AI assistants and Google say about your business, fix what blocks you, write the pages most worth publishing, and track what moved.
-release: 0.9.0
+release: 0.10.0
 license: MIT
 entry: answerkit-setup
 workflows:
@@ -103,9 +103,13 @@ a connector for chat assistants.
 The owner types the keys into the workspace's `.env` file. The agent never
 asks for a key in chat and never reads, prints or commits that file.
 
+Starting from nothing, an agent follows `setup.md` in the kit's repository
+(the one-prompt setup). Until Answerkit is published on npm, `npx answerkit`
+in these skills stands for the longer command that file gives.
+
 ## Commands
 
-- `npx answerkit init` creates the workspace folder `answerkit/`.
+- `npx answerkit init` creates the workspace folder `answerkit/`; `npx answerkit kit` copies this kit into it (`kit/`) for the agent.
 - `npx answerkit learn` reads the website's key pages.
 - `npx answerkit voice` measures how chosen pages are written.
 - `npx answerkit evidence` keeps call notes, emails and threads.

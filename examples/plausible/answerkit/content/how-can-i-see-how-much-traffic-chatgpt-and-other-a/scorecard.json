@@ -1,0 +1,95 @@
+{
+  "piece": "how-can-i-see-how-much-traffic-chatgpt-and-other-a",
+  "version": 2,
+  "file": "draft.md",
+  "checkedAt": "2026-12-02T11:37:50.719Z",
+  "mode": "draft",
+  "words": 1509,
+  "passes": true,
+  "counts": {
+    "pass": 11,
+    "warn": 1,
+    "fail": 0
+  },
+  "toConfirm": 0,
+  "humanReview": false,
+  "checks": [
+    {
+      "id": "header",
+      "title": "Title, description, address and images",
+      "status": "pass",
+      "details": []
+    },
+    {
+      "id": "language",
+      "title": "Language",
+      "status": "pass",
+      "details": []
+    },
+    {
+      "id": "structure",
+      "title": "Structure of a How-to guide",
+      "status": "pass",
+      "details": []
+    },
+    {
+      "id": "opening",
+      "title": "The opening answers the question",
+      "status": "pass",
+      "details": []
+    },
+    {
+      "id": "claims",
+      "title": "Every claim traced to the fact base",
+      "status": "warn",
+      "details": [
+        {
+          "line": 132,
+          "text": "\"30 days\" has no source: link the page it comes from in the same paragraph."
+        }
+      ]
+    },
+    {
+      "id": "to-confirm",
+      "title": "Nothing unverified left unmarked",
+      "status": "pass",
+      "details": []
+    },
+    {
+      "id": "overlap",
+      "title": "Not a copy of a page or draft you have",
+      "status": "pass",
+      "details": []
+    },
+    {
+      "id": "links",
+      "title": "Links work and lead somewhere useful",
+      "status": "pass",
+      "details": []
+    },
+    {
+      "id": "structured-data",
+      "title": "Structured data is valid and matches the page",
+      "status": "pass",
+      "details": []
+    },
+    {
+      "id": "cliches",
+      "title": "No filler or AI clichés",
+      "status": "pass",
+      "details": []
+    },
+    {
+      "id": "length",
+      "title": "Length fits the question",
+      "status": "pass",
+      "details": []
+    },
+    {
+      "id": "voice",
+      "title": "Sounds like the business",
+      "status": "pass",
+      "details": []
+    }
+  ]
+}

@@ -1,0 +1,131 @@
+{
+  "format": 1,
+  "id": "2026-12-02",
+  "label": "2026-12-02",
+  "createdAt": "2026-12-02T11:34:23.119Z",
+  "finishedAt": "2026-12-02T11:36:11.878Z",
+  "status": "done",
+  "notes": null,
+  "extractModel": "gpt-5.6-luna",
+  "brands": [
+    {
+      "name": "Plausible Analytics",
+      "aliases": [
+        "Plausible"
+      ],
+      "domains": [
+        "plausible.io"
+      ],
+      "role": "self"
+    },
+    {
+      "name": "Google Analytics",
+      "aliases": [
+        "GA4",
+        "Google Analytics 4"
+      ],
+      "domains": [
+        "analytics.google.com"
+      ],
+      "role": "competitor"
+    },
+    {
+      "name": "Matomo",
+      "aliases": [],
+      "domains": [
+        "matomo.org"
+      ],
+      "role": "competitor"
+    },
+    {
+      "name": "Fathom Analytics",
+      "aliases": [
+        "Fathom"
+      ],
+      "domains": [
+        "usefathom.com"
+      ],
+      "role": "competitor"
+    },
+    {
+      "name": "Simple Analytics",
+      "aliases": [],
+      "domains": [
+        "simpleanalytics.com"
+      ],
+      "role": "competitor"
+    },
+    {
+      "name": "Umami",
+      "aliases": [],
+      "domains": [
+        "umami.is"
+      ],
+      "role": "competitor"
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-dbb98629",
+      "text": "What is the best privacy-friendly alternative to Google Analytics?",
+      "intent": "alternatives",
+      "language": null
+    },
+    {
+      "id": "q-a48dbbae",
+      "text": "Which web analytics tools don't need a cookie banner under GDPR?",
+      "intent": "recommendation",
+      "language": null
+    },
+    {
+      "id": "q-d37d12d6",
+      "text": "What's a simple analytics tool for a small SaaS website?",
+      "intent": "recommendation",
+      "language": null
+    },
+    {
+      "id": "q-7122d8cb",
+      "text": "Matomo or something simpler: which analytics should a small business website use?",
+      "intent": "comparison",
+      "language": null
+    },
+    {
+      "id": "q-8b6240c8",
+      "text": "How much does privacy-focused website analytics cost?",
+      "intent": "pricing",
+      "language": null
+    },
+    {
+      "id": "q-0bbc72b4",
+      "text": "How can I see how much traffic ChatGPT and other AI tools send to my website?",
+      "intent": "problem",
+      "language": null
+    }
+  ],
+  "plan": [
+    {
+      "surface": "openai-luna-web",
+      "attempts": 1,
+      "questions": [
+        "q-dbb98629",
+        "q-a48dbbae",
+        "q-d37d12d6",
+        "q-7122d8cb",
+        "q-8b6240c8",
+        "q-0bbc72b4"
+      ]
+    },
+    {
+      "surface": "or-perplexity-sonar",
+      "attempts": 1,
+      "questions": [
+        "q-dbb98629",
+        "q-a48dbbae",
+        "q-d37d12d6",
+        "q-7122d8cb",
+        "q-8b6240c8",
+        "q-0bbc72b4"
+      ]
+    }
+  ]
+}

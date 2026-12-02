@@ -1,0 +1,29 @@
+# Who you are. Pages, drafts and reports are built from this file and
+# facts.md. Leave a field empty rather than guess.
+
+# Your brand, written the way buyers write it.
+name: "Plausible Analytics"
+
+# Other ways people write your name, such as ["Acme Inc", "Acme.io"].
+aliases: ["Plausible"]
+
+# Your home page, such as https://example.com
+site: "https://plausible.io/"
+
+# Domains that are yours, such as [example.com, blog.example.com].
+domains: [plausible.io]
+
+# What you sell, in a sentence or two.
+summary: "Simple, open-source, privacy-friendly web analytics: a lightweight Google Analytics alternative with no cookies, made and hosted in the EU."
+
+# Who buys it.
+audience: "Site owners, marketers and SaaS and ecommerce teams who want clear traffic stats without cookie banners or the complexity of Google Analytics."
+
+# Countries or cities you serve, such as [UAE, Saudi Arabia]. Empty if anywhere.
+markets: [worldwide]
+
+# Languages your site is written in, as codes, such as [en] or [en, ar].
+languages: [en]
+
+# What you want a buyer to do next, such as "book a demo".
+action: "start a 30-day free trial"

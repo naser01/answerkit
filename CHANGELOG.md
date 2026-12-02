@@ -1,0 +1,82 @@
+# Changelog
+
+Answerkit's releases. Each one is a git tag (`v<version>`) with a GitHub
+release; both packages, `answerkit` and `@answerkit/core`, share the
+version, and so does the kit (`kit.md`).
+
+## 0.10.0
+
+Packaging: from one pasted prompt to a first report.
+
+- `setup.md`: the file the one-prompt setup sends a coding agent to. It
+  checks Node.js, runs Answerkit from npm or, until it's published
+  there, from the GitHub release, creates the workspace, copies the kit,
+  and ends with the site audit and the first AI visibility report.
+- `answerkit kit` copies the kit (kit.md and its skills) that matches the
+  installed version into the workspace's `kit/` folder; `--claude` also
+  puts the skills where Claude Code finds them. Doctor warns when the copy
+  is from another release.
+- A schedule installed from npx runs the same version from npm or, before
+  it's there, from the GitHub release.
+- Releases: a tag runs the tests, packs both packages, checks them on a
+  clean machine, attaches them to a GitHub release, and publishes to npm
+  when a token is set. `scripts/release-check.mjs` keeps versions, the
+  changelog and the setup file in step.
+- Docs in `docs/`: getting started on Windows and macOS, what things
+  cost, troubleshooting, and every command.
+- An example workspace from a real brand: `examples/plausible/`.
+
+## 0.9.0
+
+Optional add-ons, each off until set up: keyword data from DataForSEO
+(`answerkit keywords`), AI visits from Google Analytics and Bing Webmaster
+Tools in each check's report, an AI crawler report from access logs that
+verifies crawlers against their published addresses (`answerkit
+crawlers`), and an assistant connector over the Model Context Protocol
+(`answerkit mcp`). Scheduled checks now include Search Console too.
+
+## 0.8.0
+
+Running unattended: `answerkit run` does what's due each day (the weekly
+check, then planning, research, writing through the API when no agent is
+present, revisions from comments, and sending approved pieces as drafts),
+within the caps and logged. `answerkit schedule` installs it in Task
+Scheduler, launchd, cron or GitHub Actions; `answerkit status` shows what
+it did and what's waiting for the owner.
+
+## 0.7.0
+
+Publishing: approved pieces go out as drafts to a repository (a branch and
+a draft pull request), WordPress, Webflow or a Word document, never live.
+Re-checks at two, four and eight weeks show the numbers before and after.
+
+## 0.6.0
+
+Writing: drafts from research packs and the fact base, an automatic
+editor that traces every claim to `facts.md`, revisions from the owner's
+comments with every version kept, and patches for pages already live.
+
+## 0.5.0
+
+The content plan: a ranked, dated queue from the latest check, Search
+Console and changed facts, with a research pack per piece.
+
+## 0.4.0
+
+The site audit: what search engines and AI crawlers can read, every page's
+basics and structured data, an ordered fix list and a readiness score.
+
+## 0.3.0
+
+Tracking: the weekly check of what AI assistants say, within spending
+caps, resumable without asking anything twice; Markdown and HTML reports.
+
+## 0.2.0
+
+Setup: learn from the website, draft the brand files, interview the owner,
+keep evidence, export the fact base.
+
+## 0.1.0
+
+The skeleton: the kit layout, `answerkit init` and `doctor`, the workspace
+file formats, and the Growth Avenue look.

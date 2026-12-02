@@ -1,0 +1,18 @@
+[
+  {
+    "n": 1,
+    "at": "2026-12-02T11:37:36.850Z",
+    "hash": "636164f3b73843a0",
+    "words": 1507,
+    "passes": false,
+    "file": "versions/v1.md"
+  },
+  {
+    "n": 2,
+    "at": "2026-12-02T11:37:50.719Z",
+    "hash": "92d956093f6843f0",
+    "words": 1509,
+    "passes": true,
+    "file": "versions/v2.md"
+  }
+]

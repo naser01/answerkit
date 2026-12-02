@@ -23,14 +23,33 @@ export function scheduleName(workspace: string) {
   return `answerkit-${path.basename(path.dirname(resolved)).replace(/[^A-Za-z0-9-]+/g, "-").slice(0, 30)}-${createHash("sha256").update(resolved.toLowerCase()).digest("hex").slice(0, 6)}`;
 }
 
+/** The two package files a GitHub release carries, for running a version that isn't on npm yet. */
+export const RELEASES = "https://github.com/naser01/answerkit/releases/download";
+export const releaseTarballs = (version: string) => [`${RELEASES}/v${version}/answerkit-core-${version}.tgz`, `${RELEASES}/v${version}/answerkit-${version}.tgz`];
+
+/** npx arguments that start this version: from npm when it's published there, otherwise from the GitHub release. */
+export function npxArgs(version: string, onNpm = true) {
+  return onNpm ? ["--yes", `answerkit@${version}`] : ["--yes", ...releaseTarballs(version).flatMap((url) => ["--package", url]), "answerkit"];
+}
+
+/** Whether this version is on npm. ANSWERKIT_NO_REGISTRY=1 skips the check (offline tests) and assumes it isn't. */
+export async function onNpm(version: string, fetcher: typeof fetch = fetch) {
+  if (process.env.ANSWERKIT_NO_REGISTRY === "1") return false;
+  try {
+    return (await fetcher(`https://registry.npmjs.org/answerkit/${encodeURIComponent(version)}`, { signal: AbortSignal.timeout(10_000) })).ok;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The command the scheduler runs. From a package downloaded by npx (a
- * cache that can be cleared) it's `npx answerkit@<version>`; from an
+ * cache that can be cleared) it's npx with this version pinned; from an
  * install or a checkout, the same Node and script that are running now.
  */
-export function runCommand(workspace: string, version: string, script = process.argv[1] ?? "", node = process.execPath) {
+export function runCommand(workspace: string, version: string, script = process.argv[1] ?? "", node = process.execPath, published = true) {
   const dir = path.resolve(workspace);
-  return /[\\/]_npx[\\/]/.test(script) ? { program: "npx", args: ["--yes", `answerkit@${version}`, "run", "--dir", dir] } : { program: node, args: [path.resolve(script), "run", "--dir", dir] };
+  return /[\/]_npx[\/]/.test(script) ? { program: "npx", args: [...npxArgs(version, published), "run", "--dir", dir] } : { program: node, args: [path.resolve(script), "run", "--dir", dir] };
 }
 
 const quoteWindows = (value: string) => `"${value.replace(/"/g, '""')}"`;
@@ -139,7 +158,7 @@ export function localInstalled(schedule: LocalSchedule) {
  * `answerkit run` on the workspace and commits what changed. Keys come
  * from the repository's secrets.
  */
-export function githubWorkflow(workspaceInRepo: string, version: string, time = "06:00") {
+export function githubWorkflow(workspaceInRepo: string, version: string, time = "06:00", published = true) {
   const [hour, minute] = time.split(":").map(Number);
   const dir = workspaceInRepo.split(path.sep).join("/") || ".";
   return `# Answerkit: the daily run. It checks what AI assistants say on tracking days,
@@ -167,7 +186,7 @@ jobs:
         with:
           node-version: 22
       - name: Run what's due
-        run: npx --yes answerkit@${version} run --dir ${dir}
+        run: npx ${npxArgs(version, published).join(" ")} run --dir ${dir}
         env:
           OPENAI_API_KEY: \${{ secrets.OPENAI_API_KEY }}
           OPENROUTER_API_KEY: \${{ secrets.OPENROUTER_API_KEY }}
