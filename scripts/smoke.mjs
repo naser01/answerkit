@@ -113,6 +113,14 @@ step("npx answerkit check, before the brand files are filled in", ["check"], (r)
   r.status === 1 && /no brand name/.test(r.stderr) ? null : `expected exit 1 saying there's no brand name, got exit ${r.status}`,
 );
 
+step("npx answerkit schedule --install local, without --yes: shows, installs nothing", ["schedule", "--install", "local"], (r) =>
+  r.status === 0 && /Nothing installed yet/.test(r.stdout) ? null : `expected a preview and exit 0, got exit ${r.status}: ${r.stderr.trim().split("\n")[0]}`,
+);
+
+step("npx answerkit status, before any run", ["status"], (r) =>
+  r.status === 0 && /No unattended run yet/.test(r.stdout) ? null : `expected exit 0 saying there's no run yet, got exit ${r.status}: ${r.stderr.trim().split("\n")[0]}`,
+);
+
 if (values.keep) console.log(`Kept ${work}`);
 else fs.rmSync(work, { recursive: true, force: true });
 console.log(failures ? `${failures} step(s) failed.` : "Clean-machine check passed.");

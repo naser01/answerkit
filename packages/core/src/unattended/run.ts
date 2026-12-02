@@ -1,0 +1,365 @@
+import fs from "node:fs";
+import path from "node:path";
+import { loadEnv, useEnvFile } from "../env.ts";
+import { makePlan, planMarkdown } from "../planning/make.ts";
+import { loadPlan, rank, savePlan, WEEKDAYS, type Piece } from "../planning/plan.ts";
+import { buildResearch, learnedPages } from "../planning/research.ts";
+import { loadPublish, publishPiece, PublishBlocked, recheckStatus, type Target } from "../publishing/publish.ts";
+import type { Fetcher } from "../site.ts";
+import { runnableSurfaces, SURFACES, worstCaseFor } from "../surfaces.ts";
+import { extractionUsd } from "../pricing.ts";
+import { CheckBusy, spendOf, type CheckRecords } from "../tracking/store.ts";
+import { FileCheckStore } from "../tracking/file-store.ts";
+import { extractRoute } from "../tracking/mentions.ts";
+import { buildReport } from "../tracking/report.ts";
+import { reportHtml, reportMarkdown } from "../tracking/render.ts";
+import { ageInDays, allowance, createRun, jobStates, localDay, mergeRun, monthStart, newCheckId, planFromWorkspace, processCheck, type Asker, type Extractor } from "../tracking/run.ts";
+import { loadView } from "../tracking/view.ts";
+import { appendLog, FILES } from "../workspace/files.ts";
+import { parseLog } from "../workspace/formats.ts";
+import { loadWorkspace, type Workspace } from "../workspace/load.ts";
+import { apiWriter, draftWithApi, reviseWithApi, writingWorstCase, type Writer, type WritingMaterial } from "../writing/api-writer.ts";
+import { editPiece } from "../writing/edit.ts";
+import { formatId, loadFormats } from "../writing/formats.ts";
+import { DRAFT_FILE, pieceDir, readComments, COMMENTS_FILE } from "../writing/pieces.ts";
+import type { LinkStatus } from "../writing/editor.ts";
+
+/* ---------------------------------------------------------------
+   Running unattended. `answerkit run` is meant to be started once a
+   day by a scheduler; it does whatever is due and nothing twice:
+
+     every day      finish a check that was cut off
+     tracking days  the weekly AI visibility check (default Monday)
+     writing days   refresh the plan, gather research, write the pieces
+                    due (through the API when no agent is present),
+                    revise drafts from the owner's comments, and send
+                    approved pieces to their targets as drafts
+                    (default Monday and Thursday)
+
+   The one step left to the owner is approving drafts. Everything it
+   spends counts against the caps in answerkit.yaml, and every run is
+   logged with what it did and what it spent.
+   --------------------------------------------------------------- */
+
+export type RunStep = { job: "check" | "plan" | "research" | "draft" | "revise" | "publish"; piece?: string; outcome: "done" | "skipped" | "stopped" | "failed"; detail: string; spentUsd: number };
+export type RunReport = { day: string; weekday: string; steps: RunStep[]; spentUsd: number; waiting: string[] };
+
+export type RunOptions = {
+  now?: Date;
+  /** For tests: how to ask assistants, find brands, write, fetch pages and check links. */
+  ask?: Asker;
+  extract?: Extractor;
+  writer?: Writer | null;
+  fetcher?: Fetcher;
+  publishFetcher?: typeof fetch;
+  checkLink?: (url: string) => Promise<LinkStatus>;
+  log?: (line: string) => void;
+};
+
+/** What runs and writing spent this calendar month (UTC), from the run log: it counts against the monthly cap with the checks. */
+export function writingSpend(workspace: string, since: Date) {
+  let text = "";
+  try {
+    text = fs.readFileSync(path.join(workspace, FILES.log), "utf8");
+  } catch {
+    return 0;
+  }
+  return parseLog(text)
+    .value.filter((entry) => entry.command === "write" && Date.parse(entry.at) >= since.getTime() && typeof entry.spentUsd === "number")
+    .reduce((sum, entry) => sum + (entry.spentUsd as number), 0);
+}
+
+/** Jobs a run already did today, so a second run the same day does nothing twice. */
+function doneToday(workspace: string, day: string) {
+  let text = "";
+  try {
+    text = fs.readFileSync(path.join(workspace, FILES.log), "utf8");
+  } catch {
+    return new Set<string>();
+  }
+  return new Set(
+    parseLog(text)
+      .value.filter((entry) => entry.command === "run" && entry.day === day && Array.isArray(entry.jobs))
+      .flatMap((entry) => entry.jobs as string[]),
+  );
+}
+
+async function allRecords(store: FileCheckStore) {
+  const out: CheckRecords[] = [];
+  for (const id of await store.listChecks()) out.push(await store.records(id));
+  return out;
+}
+
+/** The weekly check: a new one on tracking days, or the one cut off this week finished. */
+async function runCheck(workspace: string, loaded: Workspace, startNew: boolean, options: RunOptions, now: Date): Promise<RunStep | null> {
+  const store = new FileCheckStore(workspace);
+  const ids = await store.listChecks();
+  const latest = ids.length ? await store.loadCheck(ids.at(-1)!) : null;
+  const recent = latest && ageInDays(latest, now) < 7;
+  if (!startNew && !(recent && latest!.status !== "done")) return null;
+  if (startNew && recent && latest!.status === "done") return { job: "check", outcome: "skipped", detail: `this week's check (${latest!.id}) is done`, spentUsd: 0 };
+  if (!loaded.profile.name || !loaded.questions.length || !loaded.settings.assistants.length) {
+    return { job: "check", outcome: "skipped", detail: "the brand files aren't ready (a name, questions and assistants are needed)", spentUsd: 0 };
+  }
+
+  const planned = planFromWorkspace(loaded);
+  const run = recent ? mergeRun(latest!, planned) : createRun({ id: newCheckId(ids, now), ...planned, now });
+  const records = recent ? await store.records(run.id) : { calls: [], answers: [], extractions: [], failures: [], damaged: 0 };
+  const inPlan = [...new Set(run.plan.map((item) => item.surface))];
+  const { surfaces } = options.ask ? { surfaces: inPlan.map((key) => SURFACES[key]) } : await runnableSurfaces(inPlan);
+  if (!options.extract && !extractRoute(run.extractModel)) return { job: "check", outcome: "skipped", detail: "no OpenAI or OpenRouter key in .env", spentUsd: 0 };
+  if (!surfaces.length) return { job: "check", outcome: "skipped", detail: "no assistant can be asked (keys or credit)", spentUsd: 0 };
+  const budget = allowance({ caps: loaded.settings.caps, check: records, all: await allRecords(store), now, otherMonthUsd: writingSpend(workspace, monthStart(now)) });
+  const open = jobStates(run, records).filter((job) => job.state !== "done");
+  const cheapest = Math.min(...open.map((job) => (job.state === "todo" ? worstCaseFor(SURFACES[job.surface]) : 0) + extractionUsd(run.extractModel, "worst")));
+  if (open.length && budget.usd < cheapest) return { job: "check", outcome: "stopped", detail: `the ${budget.limit === "check" ? "per-check" : "monthly"} cap is reached`, spentUsd: 0 };
+
+  await store.saveCheck(run);
+  let release: () => Promise<void>;
+  try {
+    release = await store.lock(run.id);
+  } catch (error) {
+    if (error instanceof CheckBusy) return { job: "check", outcome: "skipped", detail: error.message, spentUsd: 0 };
+    throw error;
+  }
+  let result;
+  try {
+    result = await processCheck(store, run.id, { budgetUsd: budget.usd, only: surfaces.map((surface) => surface.key), ask: options.ask, extract: options.extract, log: options.log, now: () => options.now ?? new Date() });
+  } finally {
+    await release();
+  }
+  // The report, with published pieces' before and after.
+  const view = await loadView(store, run.id, now);
+  if (view?.report.totals.answers) {
+    const published = await recheckStatus(workspace, now);
+    const full = published.length ? { ...view, published } : view;
+    const dir = path.join(workspace, "reports");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${run.id}.md`), reportMarkdown(full));
+    fs.writeFileSync(path.join(dir, `${run.id}.html`), reportHtml(full));
+  }
+  return {
+    job: "check",
+    outcome: result.status === "done" ? "done" : result.status === "failed" ? "failed" : "stopped",
+    detail: `check ${run.id}: ${result.asked} asked, ${result.remaining} left${result.reason ? `; ${result.reason}` : ""}`,
+    spentUsd: result.spentUsd,
+  };
+}
+
+function setStatus(workspace: string, id: string, status: Piece["status"], now: Date, brand: string) {
+  const plan = loadPlan(workspace);
+  if (!plan) return;
+  const updated = { ...plan, updatedAt: now.toISOString(), pieces: plan.pieces.map((item) => (item.id === id ? { ...item, status, updatedAt: now.toISOString() } : item)) };
+  savePlan(workspace, updated, planMarkdown(updated, brand, now));
+}
+
+/** Plan, research, write what's due, revise from comments, send what's approved. */
+async function runWriting(workspace: string, loaded: Workspace, options: RunOptions, now: Date): Promise<RunStep[]> {
+  const steps: RunStep[] = [];
+  const brand = loaded.profile.name || "your business";
+  const today = localDay(now);
+
+  // Pieces due to be written: dated today or earlier and not drafted yet, at most a day's share of
+  // the weekly pace. They're claimed ("writing") before the plan is refreshed, because a refresh
+  // moves pieces that aren't being written to the days ahead, and they'd never come due.
+  const draftOf = (id: string) => path.join(pieceDir(workspace, id), DRAFT_FILE);
+  const isDue = (piece: Piece) =>
+    piece.kind === "new_page" && (piece.status === "planned" || piece.status === "researched" || piece.status === "writing") && Boolean(piece.date) && piece.date! <= today && !fs.existsSync(draftOf(piece.id));
+  const perDay = Math.max(1, Math.ceil(loaded.settings.content.perWeek / Math.max(1, loaded.settings.content.days.length)));
+  const dueIds = rank((loadPlan(workspace)?.pieces ?? []).filter(isDue))
+    .sort((a, b) => a.date!.localeCompare(b.date!))
+    .slice(0, perDay)
+    .map((piece) => piece.id);
+  for (const id of dueIds) setStatus(workspace, id, "writing", now, brand);
+
+  const made = await makePlan(workspace, { now });
+  steps.push({ job: "plan", outcome: "done", detail: `${made.plan.pieces.length} pieces; ${made.added.length} new, ${made.withdrawn.length} withdrawn`, spentUsd: 0 });
+
+  const model = loaded.settings.schedule.writerModel;
+  // writer_model: none leaves the writing to the agent; the run still plans, researches and sends what's approved.
+  const writer = options.writer === undefined ? (model === "none" ? null : apiWriter(model)) : options.writer;
+  const store = new FileCheckStore(workspace);
+  // Writing shares the caps with the checks: this run may spend up to the per-run cap, within what's left of the month.
+  const since = monthStart(now);
+  let checksThisMonth = 0;
+  for (const records of await allRecords(store)) checksThisMonth += spendOf(records, since).total;
+  const writingBefore = writingSpend(workspace, since);
+  const cap = () => {
+    const thisRun = writingSpend(workspace, since) - writingBefore;
+    return Math.max(0, Math.min(loaded.settings.caps.perRunUsd - thisRun, loaded.settings.caps.perMonthUsd - checksThisMonth - writingSpend(workspace, since)));
+  };
+  const worst = writer ? writingWorstCase(model) : 0;
+  const { formats } = loadFormats(workspace);
+  const pages = learnedPages(workspace);
+  const read = (file: string) => {
+    try {
+      return fs.readFileSync(path.join(workspace, file), "utf8");
+    } catch {
+      return "";
+    }
+  };
+  const materialFor = (piece: Piece): WritingMaterial => ({
+    piece,
+    profile: loaded.profile,
+    format: formats.get(formatId(piece.format) ?? "") ?? formats.get("answer-page") ?? null,
+    language: loaded.profile.languages[0] ?? "en",
+    research: read(path.join("content", piece.id, "research.md")),
+    facts: read(FILES.facts),
+    voice: read(FILES.voice),
+    ownPages: pages.map((page) => ({ url: page.url, title: page.title })),
+  });
+  const spend = (piece: string, model: string, spentUsd: number, kind: string) => appendLog(workspace, { command: "write", piece, kind, model, spentUsd: Number(spentUsd.toFixed(6)) }, now);
+
+  /** Runs the editor; if it fails, asks the writer to fix what it found, up to twice. */
+  const polish = async (piece: Piece, comments: string[]) => {
+    let edited = await editPiece(workspace, piece.id, { offline: !options.checkLink, checkLink: options.checkLink, now });
+    let spent = 0;
+    for (let round = 0; round < 2 && writer && (!edited.scorecard.passes || comments.length); round++) {
+      if (worst > cap()) break;
+      const draftFile = path.join(pieceDir(workspace, piece.id), DRAFT_FILE);
+      const revised = await reviseWithApi(writer, { ...materialFor(piece), draft: fs.readFileSync(draftFile, "utf8"), findings: edited.scorecard.checks, comments });
+      spent += revised.costUsd;
+      spend(piece.id, revised.model, revised.costUsd, "revise");
+      fs.writeFileSync(draftFile, revised.draft);
+      if (comments.length) {
+        // Tick the comments it answered, with what changed and in which version.
+        const file = path.join(pieceDir(workspace, piece.id), COMMENTS_FILE);
+        let text = fs.readFileSync(file, "utf8");
+        const open = readComments(workspace, piece.id).filter((comment) => comment.open);
+        const nextVersion = edited.version.n + 1;
+        open.forEach((comment, index) => {
+          const change = revised.changes[index] ?? "revised";
+          const lines = text.split("\n");
+          lines[comment.line - 1] = lines[comment.line - 1].replace("- [ ]", "- [x]").replace(/\s*$/, ` → v${nextVersion}: ${change}`);
+          text = lines.join("\n");
+        });
+        fs.writeFileSync(file, text);
+        comments = [];
+      }
+      edited = await editPiece(workspace, piece.id, { offline: !options.checkLink, checkLink: options.checkLink, now });
+    }
+    return { edited, spent };
+  };
+
+  const plan = loadPlan(workspace)!;
+  const due = dueIds.map((id) => plan.pieces.find((piece) => piece.id === id)).filter((piece): piece is Piece => piece?.status === "writing" && !fs.existsSync(draftOf(piece.id)));
+  const report = plan.basedOn.check ? await (async () => {
+    const run = await store.loadCheck(plan.basedOn.check!).catch(() => null);
+    return run ? buildReport(run, await store.records(run.id)) : null;
+  })() : null;
+
+  for (const piece of due) {
+    const research = path.join(pieceDir(workspace, piece.id), "research.md");
+    if (!fs.existsSync(research)) {
+      const researched = await buildResearch({ workspace, piece, brand: { name: loaded.profile.name, aliases: loaded.profile.aliases }, report, facts: loaded.facts, pages, fetcher: options.fetcher, now });
+      steps.push({ job: "research", piece: piece.id, outcome: "done", detail: `${researched.cited} cited page(s) read`, spentUsd: 0 });
+    }
+    if (!writer) {
+      steps.push({ job: "draft", piece: piece.id, outcome: "skipped", detail: model === "none" ? "writer_model is none: it waits for the agent" : "no agent and no OpenAI or OpenRouter key to write with: it waits for the agent", spentUsd: 0 });
+      continue;
+    }
+    if (worst > cap()) {
+      steps.push({ job: "draft", piece: piece.id, outcome: "stopped", detail: "writing it could go over the spending cap", spentUsd: 0 });
+      break;
+    }
+    const current = loadPlan(workspace)!.pieces.find((item) => item.id === piece.id)!;
+    let written;
+    try {
+      written = await draftWithApi(writer, materialFor(current));
+    } catch (error) {
+      steps.push({ job: "draft", piece: piece.id, outcome: "failed", detail: (error as Error).message, spentUsd: 0 });
+      continue;
+    }
+    spend(piece.id, written.model, written.costUsd, "draft");
+    const file = draftOf(piece.id);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, written.draft, { flag: "wx" });
+    const { edited, spent } = await polish(current, []);
+    const passes = edited.scorecard.passes;
+    setStatus(workspace, piece.id, passes ? "review" : "writing", now, brand);
+    steps.push({
+      job: "draft",
+      piece: piece.id,
+      outcome: passes ? "done" : "stopped",
+      detail: passes ? `v${edited.version.n} passes the editor; waiting for the owner` : `v${edited.version.n} doesn't pass the editor yet (${edited.scorecard.counts.fail} failed): it waits for the agent`,
+      spentUsd: written.costUsd + spent,
+    });
+  }
+
+  // Drafts with the owner's open comments: revised to answer them.
+  for (const piece of loadPlan(workspace)!.pieces.filter((item) => (item.status === "review" || item.status === "writing") && fs.existsSync(path.join(pieceDir(workspace, item.id), DRAFT_FILE)))) {
+    const comments = readComments(workspace, piece.id).filter((comment) => comment.open).map((comment) => comment.text.replace(/^[^:]*:\s*/, ""));
+    if (!comments.length || !writer) continue;
+    if (worst > cap()) {
+      steps.push({ job: "revise", piece: piece.id, outcome: "stopped", detail: "revising it could go over the spending cap", spentUsd: 0 });
+      break;
+    }
+    const { edited, spent } = await polish(piece, comments);
+    setStatus(workspace, piece.id, edited.scorecard.passes ? "review" : "writing", now, brand);
+    steps.push({ job: "revise", piece: piece.id, outcome: edited.scorecard.passes ? "done" : "stopped", detail: `v${edited.version.n} answers ${comments.length} comment(s)${edited.scorecard.passes ? "" : ", but doesn't pass the editor yet"}`, spentUsd: spent });
+  }
+
+  // Approved pieces: to each target in the schedule, as drafts.
+  for (const piece of loadPlan(workspace)!.pieces.filter((item) => item.status === "approved")) {
+    const sent = loadPublish(workspace, piece.id)?.targets ?? {};
+    for (const target of loaded.settings.schedule.publish as Target[]) {
+      if (sent[target]) continue;
+      try {
+        await publishPiece(workspace, piece.id, target, { push: true, fetcher: options.publishFetcher, now });
+        steps.push({ job: "publish", piece: piece.id, outcome: "done", detail: `sent to ${target} as a draft`, spentUsd: 0 });
+      } catch (error) {
+        const detail = error instanceof PublishBlocked ? error.reasons.join("; ") : (error as Error).message;
+        steps.push({ job: "publish", piece: piece.id, outcome: error instanceof PublishBlocked ? "skipped" : "failed", detail: `${target}: ${detail}`, spentUsd: 0 });
+      }
+    }
+  }
+  return steps;
+}
+
+/** What waits for the owner: drafts to approve or comment on, and anything stuck. */
+export function waitingForOwner(workspace: string): string[] {
+  const plan = loadPlan(workspace);
+  if (!plan) return [];
+  return plan.pieces
+    .filter((piece) => piece.status === "review")
+    .map((piece) => `approve or comment on ${piece.id} (content/${piece.id}/draft.md): npx answerkit plan ${piece.id} --status approved, or npx answerkit comment ${piece.id} "..."`);
+}
+
+export async function runScheduled(workspace: string, options: RunOptions = {}): Promise<RunReport> {
+  const now = options.now ?? new Date();
+  useEnvFile(path.join(workspace, FILES.env));
+  loadEnv();
+  const loaded = loadWorkspace(workspace);
+  const schedule = loaded.settings.schedule;
+  const weekday = WEEKDAYS[now.getDay()];
+  const day = localDay(now);
+  const done = doneToday(workspace, day);
+  const steps: RunStep[] = [];
+  const jobs: string[] = [];
+
+  // A job that fails isn't marked done, so a second run the same day tries it again.
+  const failed = (job: RunStep["job"], error: unknown): RunStep => ({ job, outcome: "failed", detail: error instanceof Error ? error.message : String(error), spentUsd: 0 });
+  const trackDay = schedule.track.includes(weekday) && !done.has("track");
+  try {
+    const check = await runCheck(workspace, loaded, trackDay, options, now);
+    if (check) steps.push(check);
+    if (trackDay && check?.outcome !== "failed") jobs.push("track");
+  } catch (error) {
+    steps.push(failed("check", error));
+  }
+
+  if (schedule.write.includes(weekday) && !done.has("write")) {
+    try {
+      const written = await runWriting(workspace, loadWorkspace(workspace), options, now);
+      steps.push(...written);
+      if (!written.some((step) => step.outcome === "failed")) jobs.push("write");
+    } catch (error) {
+      steps.push(failed("draft", error));
+    }
+  }
+
+  const spentUsd = steps.reduce((sum, step) => sum + step.spentUsd, 0);
+  const waiting = waitingForOwner(workspace);
+  appendLog(workspace, { command: "run", day, weekday, jobs, steps: steps.map(({ job, piece, outcome, detail }) => ({ job, ...(piece ? { piece } : {}), outcome, detail })), spentUsd: Number(spentUsd.toFixed(6)), waiting: waiting.length }, now);
+  return { day, weekday, steps, spentUsd, waiting };
+}

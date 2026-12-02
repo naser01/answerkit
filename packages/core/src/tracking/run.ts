@@ -287,10 +287,12 @@ export function allowance(params: {
   check: CheckRecords;
   all: CheckRecords[];
   now?: Date;
+  /** Spent this month outside checks (writing through the API), which counts against the monthly cap too. */
+  otherMonthUsd?: number;
 }): Allowance {
   const checkSpent = spendOf(params.check).total;
   const since = monthStart(params.now);
-  const monthSpent = params.all.reduce((sum, records) => sum + spendOf(records, since).total, 0);
+  const monthSpent = params.all.reduce((sum, records) => sum + spendOf(records, since).total, 0) + (params.otherMonthUsd ?? 0);
   const leftCheck = Math.max(0, params.caps.perRunUsd - checkSpent);
   const leftMonth = Math.max(0, params.caps.perMonthUsd - monthSpent);
   return {

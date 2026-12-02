@@ -23,6 +23,8 @@ import {
   processCheck,
   quoteJobs,
   recheckStatus,
+  writingSpend,
+  monthStart,
   recordsByJob,
   reportHtml,
   reportMarkdown,
@@ -176,7 +178,7 @@ export async function check(options: CheckOptions, style: Style) {
   const states = jobStates(run, records);
   const open = states.filter((job) => job.state === "parse" || (job.state === "todo" && runnable.some((surface) => surface.key === job.surface)));
   const quote = quoteJobs(open, run.extractModel, costHistory([...all.values()]));
-  const budget = allowance({ caps: loaded.settings.caps, check: records, all: [...all.values()] });
+  const budget = allowance({ caps: loaded.settings.caps, check: records, all: [...all.values()], otherMonthUsd: writingSpend(workspace, monthStart(new Date())) });
   const cheapest = Math.min(
     ...open.map((job) => (job.state === "todo" ? worstCaseFor(SURFACES[job.surface]) : 0) + extractionUsd(run.extractModel, "worst")),
   );

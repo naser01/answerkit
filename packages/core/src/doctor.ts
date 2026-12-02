@@ -5,7 +5,7 @@ import { checkGoogle, checkOpenAIKey, checkOpenRouterKey, type AccessResult } fr
 import { loadEnv, readEnvFile, resolveFromEnv, useEnvFile } from "./env.ts";
 import { FREE_CHECK_SURFACES, keyNameFor, OPENROUTER_MIN_BALANCE, SURFACES } from "./surfaces.ts";
 import { FILES, findWorkspace, isWorkspace } from "./workspace/files.ts";
-import type { Issue } from "./workspace/formats.ts";
+import { parseLog, type Issue } from "./workspace/formats.ts";
 import { loadWorkspace, type FileReport } from "./workspace/load.ts";
 import { SITE_DIR, SOURCES_DIR } from "./workspace/sources.ts";
 import { CHECK_FILES, FileCheckStore } from "./tracking/file-store.ts";
@@ -120,6 +120,26 @@ function recheckFinding(workspace: string): Finding | null {
     title: `${records.length} piece${records.length === 1 ? "" : "s"} sent out; ${due.length ? `${due.length} re-check${due.length === 1 ? "" : "s"} due` : "no re-check due"}${next ? `, next on ${next.due}` : ""}.`,
     ...(due.length ? { fix: "Run the check (npx answerkit check), then npx answerkit rechecks shows before and after." } : {}),
   };
+}
+
+/** The last unattended run (`answerkit run`), if any: when, what it did, and whether something failed. */
+function runFinding(workspace: string): Finding | null {
+  let text = "";
+  try {
+    text = fs.readFileSync(path.join(workspace, FILES.log), "utf8");
+  } catch {
+    return null;
+  }
+  const last = parseLog(text).value.filter((entry) => entry.command === "run").at(-1);
+  if (!last) return null;
+  const steps = Array.isArray(last.steps) ? (last.steps as { job: string; outcome: string; detail: string }[]) : [];
+  const failed = steps.filter((step) => step.outcome === "failed");
+  const age = Math.floor((Date.now() - Date.parse(last.at)) / 86_400_000);
+  const spent = typeof last.spentUsd === "number" ? `, $${last.spentUsd.toFixed(2)} spent` : "";
+  const title = `Last unattended run ${String(last.day ?? last.at.slice(0, 10))}: ${steps.length} step${steps.length === 1 ? "" : "s"}${spent}${typeof last.waiting === "number" && last.waiting ? `; ${last.waiting} draft${last.waiting === 1 ? "" : "s"} waiting for you` : ""}.`;
+  if (failed.length) return { id: "run", status: "warn", title, details: failed.map((step) => `${step.job}: ${step.detail}`), fix: "See what happened: npx answerkit status" };
+  if (age > 2) return { id: "run", status: "warn", title, details: [`That was ${age} days ago; the schedule runs it daily.`], fix: "Check the schedule: npx answerkit schedule" };
+  return { id: "run", status: "ok", title };
 }
 
 /** The content plan, if any: how many pieces are open and what's next. */
@@ -339,6 +359,8 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
     add(planFinding(workspace));
     const recheck = recheckFinding(workspace);
     if (recheck) add(recheck);
+    const lastRun = runFinding(workspace);
+    if (lastRun) add(lastRun);
   }
 
   // API keys for the assistants.

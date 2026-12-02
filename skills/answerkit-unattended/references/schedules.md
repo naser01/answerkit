@@ -1,0 +1,61 @@
+# Schedules
+
+## answerkit.yaml
+
+```yaml
+schedule:
+  track: [monday]             # days for the weekly AI visibility check
+  write: [monday, thursday]   # days to plan, research, write and send
+  writer_model: gpt-5.6-terra # writes when no agent is present; none: leave it to the agent
+  publish: [document]         # where approved pieces go as drafts
+```
+
+- `track` and `write` take weekday names; an empty list (`[]`) turns that
+  job off. Days are the computer's local days (UTC on GitHub Actions).
+- `writer_model` is an OpenAI model. With `OPENAI_API_KEY` it's called
+  directly; with only `OPENROUTER_API_KEY`, through OpenRouter.
+- `publish` takes `repo`, `wordpress`, `webflow` and `document`, each set
+  up as the answerkit-publish skill describes. `repo` pushes the branch
+  and opens a draft pull request.
+- How many pieces are written comes from `content.per_week` and
+  `content.days`: on each writing day, the pieces dated that day or
+  earlier, at most `per_week` divided by the number of days (rounded up).
+
+## The schedulers
+
+| Where | Installed by | Runs | If the computer is off |
+|---|---|---|---|
+| Windows | Task Scheduler task `Answerkit\answerkit-<folder>-<id>` | `cache/answerkit-run.cmd`, output to `cache/run.log` | Runs when it's next on |
+| macOS | `~/Library/LaunchAgents/com.answerkit.<name>.plist` | `answerkit run`, output to `cache/run.log` | Skips the day |
+| Linux | A crontab line marked `# answerkit:<name>` | `answerkit run`, output to `cache/run.log` | Skips the day |
+| GitHub Actions | `.github/workflows/answerkit.yml` in the site's repository | `npx answerkit@<version> run`, then commits the workspace | Always on |
+
+The local schedule runs the same Answerkit that installed it: the
+installed command, or `npx answerkit@<version>` when it came from npx,
+which keeps that version until you install the schedule again.
+
+On GitHub, add the keys as repository secrets (Settings > Secrets and
+variables > Actions): `OPENAI_API_KEY` and/or `OPENROUTER_API_KEY`, and
+`WORDPRESS_USER`, `WORDPRESS_APP_PASSWORD` or `WEBFLOW_API_TOKEN` if
+pieces go there. The workflow's own `GITHUB_TOKEN` opens pull requests in
+that repository; set `path` under `publish: repo:` to the repository's
+root relative to the workspace (usually `..`).
+
+## The run log
+
+Each run adds a line to `log.jsonl`:
+
+```json
+{"at":"2026-12-07T07:00:03.000Z","command":"run","day":"2026-12-07","weekday":"monday","jobs":["track","write"],"steps":[{"job":"check","outcome":"done","detail":"check 2026-12-07: 24 asked, 0 left"},{"job":"draft","piece":"what-it-costs","outcome":"done","detail":"v1 passes the editor; waiting for the owner"}],"spentUsd":0.41,"waiting":1}
+```
+
+and each call to the writing model a line with what it cost:
+
+```json
+{"at":"2026-12-07T07:01:12.000Z","command":"write","piece":"what-it-costs","kind":"draft","model":"gpt-5.6-terra","spentUsd":0.081}
+```
+
+`jobs` lists what's done for the day, so a second run that day doesn't
+repeat it; a job with a failed step isn't listed, so the next run tries it
+again. Step outcomes: `done`, `skipped` (nothing to do, or not set up),
+`stopped` (the cap, or waiting for the agent) and `failed`.

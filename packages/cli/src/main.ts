@@ -8,6 +8,7 @@ import { audit } from "./audit.ts";
 import { plan, research } from "./planning.ts";
 import { comment, diff, draft, edit, refresh } from "./writing.ts";
 import { publish, published, rechecks, type PublishCliOptions } from "./publishing.ts";
+import { run, schedule, status, type ScheduleOptions } from "./unattended.ts";
 import { colourSupport, makeStyle } from "./terminal.ts";
 
 const VERSION = (JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
@@ -104,6 +105,23 @@ Commands:
       --question <n>  Only question n (as numbered in questions.yaml)
       --assistant <key>  Only one assistant
       --json          Print them as JSON
+  run             Do what's due today, for a scheduler to start once a day:
+                  finish a cut-off check; on tracking days the weekly
+                  check; on writing days plan, research, write due pieces
+                  (through the API when no agent is present), revise from
+                  comments, and send approved pieces as drafts. Within the
+                  caps; every run logged in log.jsonl.
+      --json          Print what it did as JSON
+  schedule        Show the daily run's schedule (answerkit.yaml) and where
+                  it's installed.
+      --install local   Add it to this computer's scheduler
+      --install github  Write a GitHub Actions workflow in the site's repository
+      --time <HH:MM>    When it starts (default 07:00 local; 06:00 UTC on GitHub)
+      --yes             Do it; without --yes it only shows what it would do
+      --remove          Take it off this computer's scheduler
+  status          The last run, what's waiting for you, and this month's
+                  spending against the cap.
+      --json          Print it as JSON
   help            Show this help.
 
 Options:
@@ -332,6 +350,28 @@ export async function main(argv: string[]): Promise<number> {
         });
         if (positionals.length > 1) throw new UsageError("answers takes one check at most.");
         return await answers(positionals[0], values as { dir?: string; named?: boolean; question?: string; assistant?: string; json?: boolean });
+      }
+      case "run": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, json: { type: "boolean" } });
+        if (positionals.length) throw new UsageError("run takes no arguments.");
+        return await run(values as { dir?: string; json?: boolean }, style);
+      }
+      case "schedule": {
+        const { values, positionals } = parse(rest, {
+          dir: { type: "string" },
+          install: { type: "string" },
+          remove: { type: "boolean" },
+          time: { type: "string" },
+          yes: { type: "boolean" },
+          json: { type: "boolean" },
+        });
+        if (positionals.length) throw new UsageError("schedule takes no other arguments.");
+        return await schedule(values as ScheduleOptions, VERSION, style);
+      }
+      case "status": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, json: { type: "boolean" } });
+        if (positionals.length) throw new UsageError("status takes no arguments.");
+        return await status(values as { dir?: string; json?: boolean }, style);
       }
       default:
         throw new UsageError(`Unknown command "${command}".`);

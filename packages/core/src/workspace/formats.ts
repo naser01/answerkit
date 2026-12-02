@@ -35,6 +35,8 @@ export type Settings = {
     webflow: { collectionId: string | null } | null;
     indexnow: boolean;
   };
+  /** Running unattended (`answerkit run`, daily): which days do what. */
+  schedule: { track: string[]; write: string[]; writerModel: string; publish: string[] };
 };
 
 const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -77,6 +79,7 @@ export const DEFAULT_SETTINGS: Settings = {
   searchConsole: null,
   content: { perWeek: 2, days: ["monday", "thursday"] },
   publish: { repo: null, wordpress: null, webflow: null, indexnow: false },
+  schedule: { track: ["monday"], write: ["monday", "thursday"], writerModel: "gpt-5.6-terra", publish: ["document"] },
 };
 
 const LANGUAGE = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i;
@@ -319,8 +322,38 @@ export function parseSettings(text: string): Parsed<Settings> {
     }
   }
 
+  reader.known.add("schedule");
+  const schedule: Settings["schedule"] = { ...DEFAULT_SETTINGS.schedule };
+  const rawSchedule = obj.schedule;
+  if (rawSchedule !== undefined && rawSchedule !== null) {
+    if (typeof rawSchedule !== "object" || Array.isArray(rawSchedule)) {
+      reader.problem("`schedule` should hold `track`, `write`, `writer_model` or `publish`.");
+    } else {
+      const scheduleReader = new Reader(rawSchedule as Bag, "schedule: ", issues);
+      const days = (key: string) => {
+        if (!(key in (rawSchedule as Bag))) return null;
+        const list = scheduleReader.list(key).map((day) => day.toLowerCase());
+        for (const day of list.filter((item) => !WEEKDAY_NAMES.includes(item))) {
+          scheduleReader.problem(`\`${key}\` has "${day}", which isn't a day of the week.`, "Write days in full, such as monday, or [] for never.");
+        }
+        return list.filter((day) => WEEKDAY_NAMES.includes(day));
+      };
+      schedule.track = days("track") ?? schedule.track;
+      schedule.write = days("write") ?? schedule.write;
+      schedule.writerModel = scheduleReader.text("writer_model") || schedule.writerModel;
+      if ("publish" in (rawSchedule as Bag)) {
+        const targets = scheduleReader.list("publish");
+        for (const target of targets.filter((item) => !["repo", "wordpress", "webflow", "document"].includes(item))) {
+          scheduleReader.problem(`\`publish\` has "${target}", which isn't a target.`, "Use repo, wordpress, webflow or document.");
+        }
+        schedule.publish = targets.filter((target) => ["repo", "wordpress", "webflow", "document"].includes(target));
+      }
+      scheduleReader.unknownFields();
+    }
+  }
+
   reader.unknownFields();
-  return { value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish }, issues };
+  return { value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule }, issues };
 }
 
 export function parseProfile(text: string): Parsed<Profile> {

@@ -53,3 +53,12 @@ content:
 #   webflow:
 #     collection_id: ""         # default: the site's blog collection
 #   indexnow: false             # tell Bing and others when a page goes live
+
+# Running unattended: `npx answerkit run` once a day (from this computer's
+# scheduler or GitHub Actions; see `npx answerkit schedule`) does what's due.
+# The only step it leaves to you is approving drafts.
+schedule:
+  track: [monday]             # the weekly AI visibility check
+  write: [monday, thursday]   # plan, research, write due pieces, send approved ones
+  writer_model: gpt-5.6-terra # writes when no agent is present; none leaves writing to your agent
+  publish: [document]         # where approved pieces go as drafts: repo, wordpress, webflow, document

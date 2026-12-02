@@ -19,6 +19,7 @@ const MODEL_PRICES: Record<string, ModelPrice> = {
   "gpt-5.4-nano": { input: 0.2, cachedInput: 0.02, output: 1.25, perSearch: 0.01 },
   // Through OpenRouter
   "openai/gpt-5.6-luna": { input: 0.2, cachedInput: 0.02, output: 1.2, perSearch: 0.01 },
+  "openai/gpt-5.6-terra": { input: 2, cachedInput: 0.2, output: 12, perSearch: 0.01 },
   "perplexity/sonar": { input: 1, cachedInput: 1, output: 1, perSearch: 0.005 },
   "perplexity/sonar-pro": { input: 3, cachedInput: 3, output: 15, perSearch: 0.005 },
   "google/gemini-3.8-flash": { input: 0.83, cachedInput: 0.83, output: 4.13, perSearch: 0.014 },

@@ -12,7 +12,7 @@ Run it again at any time: it adds missing files and never overwrites.
 
 | File | What it holds | Who writes it |
 |---|---|---|
-| `answerkit.yaml` | Settings: assistants, answers per question, spending caps, Search Console | Owner |
+| `answerkit.yaml` | Settings: assistants, answers per question, spending caps, Search Console, content pace, publishing targets, the unattended schedule | Owner |
 | `profile.yaml` | Who the business is | Owner, with the agent |
 | `facts.md` | Verified facts, each with its source | Owner, with the agent |
 | `voice.md` | How the business's pages sound | Owner, with the agent |
@@ -38,6 +38,7 @@ Run it again at any time: it adds missing files and never overwrites.
 | `content/<piece>/publish.json` | Where a piece was sent, when it went live, its re-checks with the before and after numbers | `answerkit publish`, `published` |
 | `content/<piece>/<slug>.docx` | The piece as a Word document | `answerkit publish --to document` |
 | `sources/research/` | Copies of the pages AI cites, for research packs (git-ignored) | `answerkit research` |
+| `cache/` | Locks; on this computer, the scheduled run's script and its output, `run.log` (git-ignored) | The command |
 | `audit/<date>.md`, `audit/<date>.json` | A site audit: the fix list, crawler access and every page's readiness | `answerkit audit` (the agent adds the answer check to the `.md`) |
 
 `sources/` is git-ignored: evidence can hold private details about
@@ -59,6 +60,11 @@ search_console: sc-domain:example.com   # optional; Google Search data in each c
 content:
   per_week: 2                 # pieces of writing a week in the content plan (0 to 20)
   days: [monday, thursday]    # the days they're planned for
+schedule:                     # what `answerkit run` does on which days
+  track: [monday]             # the weekly AI visibility check
+  write: [monday, thursday]   # plan, research, write due pieces, send approved ones
+  writer_model: gpt-5.6-terra # writes when no agent is present; none leaves it to the agent
+  publish: [document]         # where approved pieces go as drafts
 ```
 
 A check stops before any call that could take spending past either cap.
@@ -161,7 +167,11 @@ The folder can be committed: it holds what assistants said, not customer data.
 ## log.jsonl
 
 One JSON object per line, appended by the command; each has `at` (an ISO
-time) and `command`, plus what the run did.
+time) and `command`, plus what the run did. `answerkit run` adds a `run`
+line a day (its steps, what it spent, how many drafts wait for the owner)
+and a `write` line for each call to the writing model with its cost,
+which counts against the monthly cap with the checks. The answerkit-unattended
+skill's `references/schedules.md` shows both.
 
 ## .env
 

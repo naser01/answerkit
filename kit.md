@@ -3,7 +3,7 @@ kit: 1
 name: answerkit
 title: Answerkit
 summary: GEO and SEO for your coding agent. Find out what AI assistants and Google say about your business, fix what blocks you, write the pages most worth publishing, and track what moved.
-release: 0.7.0
+release: 0.8.0
 license: MIT
 entry: answerkit-setup
 workflows:
@@ -35,6 +35,10 @@ workflows:
     title: Track AI visibility
     skill: answerkit-tracking
     summary: Quote and run the weekly check of what AI assistants say, within the spending caps; flag wrong statements; explain the report and what moved.
+  - id: unattended
+    title: Run unattended
+    skill: answerkit-unattended
+    summary: Schedule a daily run on this computer or in GitHub Actions that tracks, plans, writes and sends approved pieces as drafts with nobody present, within the caps, logging what each run did and spent.
 uses:
   hosts:
     - registry.npmjs.org
@@ -70,7 +74,9 @@ the business each week, who they recommend instead, which sites they rely
 on, and what moved; then plans what to publish, with a research pack per
 piece, and writes it: drafts checked by an automatic editor against the
 fact base, revised from the owner's comments; and publishes it as a draft for the
-owner to make live, then re-checks it at two, four and eight weeks.
+owner to make live, then re-checks it at two, four and eight weeks. It
+can also run all of that by itself on a schedule, leaving the owner only
+the approvals.
 
 ## Before the first run
 
@@ -94,6 +100,7 @@ asks for a key in chat and never reads, prints or commits that file.
 - `npx answerkit plan` makes the content plan; `npx answerkit research` gathers research packs.
 - `npx answerkit draft`, `edit`, `diff`, `comment` and `refresh` write, check and revise pieces.
 - `npx answerkit publish`, `published` and `rechecks` send approved pieces as drafts and follow them up.
+- `npx answerkit run` does what's due today; `schedule` sets it to run daily; `status` shows the last run and what's waiting.
 - `npx answerkit check` quotes a check; `--yes` runs it within the caps.
 - `npx answerkit report` writes the report as Markdown and HTML.
 - `npx answerkit answers` prints a check's answers for review.

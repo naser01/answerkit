@@ -232,3 +232,60 @@ describe("evidence, voice, export, learn", () => {
     assert.match(sources.title, /private call notes/);
   });
 });
+
+describe("run, schedule, status", () => {
+  test("a run with nothing set up spends nothing, is logged, and shows in status and doctor", () => {
+    const project = fresh("run");
+    run(project, "init");
+    const result = run(project, "run", "--json");
+    assert.equal(result.code, 0, result.out + result.err);
+    const report = JSON.parse(result.out) as { day: string; spentUsd: number; steps: { job: string; outcome: string }[] };
+    assert.equal(report.spentUsd, 0);
+    assert.ok(report.steps.every((step) => step.outcome !== "failed"), result.out);
+    const status = run(project, "status");
+    assert.equal(status.code, 0);
+    assert.match(status.out, new RegExp(`Last run ${report.day}`));
+    assert.match(status.out, /This month: \$0\.00 on checks \+ \$0\.00 on writing = \$0\.00 of the \$10\.00 cap/);
+    const doctor = doctorJson(project).report.findings.find((finding) => finding.id === "run")!;
+    assert.equal(doctor.status, "ok");
+    assert.match(doctor.title, new RegExp(`Last unattended run ${report.day}`));
+  });
+
+  test("schedule shows first and changes nothing without --yes", () => {
+    const project = fresh("schedule");
+    run(project, "init");
+    const shown = run(project, "schedule");
+    assert.equal(shown.code, 0);
+    assert.match(shown.out, /Tracking: monday · writing: monday, thursday \(gpt-5\.6-terra when no agent is present\) · approved pieces go to: document/);
+    const preview = run(project, "schedule", "--install", "local", "--time", "06:45");
+    assert.equal(preview.code, 0);
+    assert.match(preview.out, /This adds a daily run at 06:45/);
+    assert.match(preview.out, /Nothing installed yet/);
+    assert.equal(fs.existsSync(path.join(project, "answerkit", "cache", "answerkit-run.cmd")), false);
+    assert.equal(run(project, "schedule", "--time", "25:00").code, 2);
+    assert.equal(run(project, "schedule", "--install", "cloud").code, 2);
+  });
+
+  test("schedule --install github writes the workflow into the site's repository", { skip: !hasGit && "git isn't installed" }, () => {
+    const project = fresh("github");
+    spawnSync("git", ["init", "-q"], { cwd: project });
+    run(project, "init");
+    const workflow = path.join(project, ".github", "workflows", "answerkit.yml");
+    const preview = run(project, "schedule", "--install", "github");
+    assert.equal(preview.code, 0, preview.err);
+    assert.match(preview.out, new RegExp(`npx --yes answerkit@${VERSION.replace(/\./g, "\.")} run --dir answerkit`));
+    assert.equal(fs.existsSync(workflow), false);
+    const written = run(project, "schedule", "--install", "github", "--yes");
+    assert.equal(written.code, 0, written.err);
+    assert.match(fs.readFileSync(workflow, "utf8"), /cron: "0 6 \* \* \*"/);
+    assert.match(run(project, "schedule").out, /GitHub Actions: workflow in \.github\/workflows\/answerkit\.yml/);
+
+    const outside = fresh("outside");
+    run(outside, "init");
+    if (spawnSync("git", ["rev-parse"], { cwd: outside }).status !== 0) {
+      const refused = run(outside, "schedule", "--install", "github");
+      assert.equal(refused.code, 1);
+      assert.match(refused.err, /isn't in a git repository/);
+    }
+  });
+});

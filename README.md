@@ -21,7 +21,8 @@ You bring your own API keys, and nothing is published without your OK.
 > Grok say, within spending caps you set. Then it plans what to publish,
 > with a research pack per piece, and writes it: every draft checked against
 > your fact base before you read it; then sends approved pieces to your site
-> as drafts and re-checks them after they go live.
+> as drafts and re-checks them after they go live. It can run all of that
+> on a schedule by itself, leaving you only the approvals.
 
 ## Quick start
 
@@ -180,6 +181,25 @@ turn it on), and the weekly check re-asks them at two, four and eight
 weeks, so the report shows before and after. Setup for each target:
 [skills/answerkit-publish/references/targets.md](skills/answerkit-publish/references/targets.md).
 
+### Run unattended
+
+```sh
+npx answerkit run                             # do what's due today
+npx answerkit schedule --install local        # shows the daily run it would add; --yes adds it
+npx answerkit schedule --install github       # or a GitHub Actions workflow in the site's repository
+npx answerkit status                          # the last run, this month's spending, what's waiting for you
+```
+
+Once a day the run does what's due: on tracking days (Monday by default)
+the weekly check; on writing days (Monday and Thursday) it refreshes the
+plan, gathers research, writes the pieces due (through the API when no
+agent is present, then through the editor), revises drafts from your
+comments, and sends pieces you've approved to your site as drafts. It
+stays within your caps and logs what it did and spent. Approving drafts is
+the one step left to you. The days, the writing model and the targets are
+under `schedule:` in `answerkit.yaml`; see
+[skills/answerkit-unattended/references/schedules.md](skills/answerkit-unattended/references/schedules.md).
+
 ### With your coding agent
 
 Point the agent at this repository's [`kit.md`](kit.md). The kit follows
@@ -206,6 +226,7 @@ answerkit/
 ├── audit/             site audits: fix list and readiness view
 ├── plan.json, plan.md the content plan: queue and calendar
 ├── content/           per piece: research pack, draft, scorecard, versions, comments
+├── cache/             locks, and the scheduled run's output (git-ignored)
 ├── .env.example       the keys Answerkit can use
 └── .gitignore         keeps .env out of git
 ```
@@ -234,6 +255,9 @@ The formats are described in
 | `npx answerkit publish <piece> --to <target> [--push] [--date <day>]` | Sends an approved piece as a draft to the repository, WordPress, Webflow or a Word document, and schedules its re-checks |
 | `npx answerkit published <piece> --url <address>` | Records that a piece went live (and tells IndexNow) |
 | `npx answerkit rechecks` | Shows published pieces' re-checks: before and after |
+| `npx answerkit run [--json]` | Does what's due today: finishes a cut-off check; the weekly check on tracking days; on writing days plans, researches, writes due pieces, revises from comments and sends approved pieces as drafts. Logged, within the caps |
+| `npx answerkit schedule [--install local\|github] [--time <HH:MM>] [--yes] [--remove]` | Shows the daily run's schedule; adds it to this computer's scheduler or writes a GitHub Actions workflow (only with `--yes`) |
+| `npx answerkit status [--json]` | The last run, this month's spending against the cap, the next tracking and writing days, and what's waiting for you |
 | `npx answerkit check [--yes] [--new] [--questions <n>] [--answers <n>] [--assistants <keys>]` | Quotes a check of what AI assistants say; with `--yes`, runs it within the caps and writes the report |
 | `npx answerkit report [check] [--json]` | Writes the report for a check (default: the latest) to `reports/` |
 | `npx answerkit answers [check] [--named] [--question <n>] [--assistant <key>]` | Prints a check's answers, for reading or review |
