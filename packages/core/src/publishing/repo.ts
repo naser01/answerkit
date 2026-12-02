@@ -130,6 +130,8 @@ export async function publishToRepo(params: {
   pullRequest: { title: string; body: string };
   token?: string;
   fetcher?: typeof fetch;
+  /** This piece already went to this branch: use it as it is (to push it, or open its pull request). */
+  reuse?: boolean;
 }): Promise<RepoPublish> {
   const inside = git(params.repoPath, ["rev-parse", "--show-toplevel"]);
   if (inside.status !== 0) throw new RepoError(`${params.repoPath} isn't in a git repository.`);
@@ -137,23 +139,34 @@ export async function publishToRepo(params: {
   const base =
     params.base ??
     (out(git(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])).replace(/^origin\//, "") || out(git(root, ["branch", "--show-current"])) || "main");
-  if (git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${params.branch}`]).status === 0) {
+  const branchExists = git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${params.branch}`]).status === 0;
+  if (branchExists && !params.reuse) {
     throw new RepoError(`The branch ${params.branch} already exists in ${root}. Delete it, or publish under another name.`);
   }
   const startPoint = git(root, ["rev-parse", "--verify", "--quiet", `origin/${base}`]).status === 0 ? `origin/${base}` : base;
   const conventions = repoConventions(root, params.contentDir);
   const { file, text } = repoFile(conventions, params.page);
-  if (git(root, ["cat-file", "-e", `${startPoint}:${file}`]).status === 0) {
+  if (!branchExists && git(root, ["cat-file", "-e", `${startPoint}:${file}`]).status === 0) {
     throw new RepoError(`${file} already exists in the repository. Change an existing page with \`answerkit refresh\` instead.`);
   }
 
-  const worktree = fs.mkdtempSync(path.join(os.tmpdir(), "answerkit-publish-"));
-  fs.rmSync(worktree, { recursive: true, force: true });
-  const added = git(root, ["worktree", "add", "-q", "-b", params.branch, worktree, startPoint]);
-  if (added.status !== 0) throw new RepoError(`Couldn't make a worktree: ${added.stderr.trim().split("\n")[0]}`);
   let commit = "";
   let pushed = false;
-  try {
+  if (branchExists) {
+    // Already committed: push it if asked, then go on to the pull request.
+    commit = out(git(root, ["rev-parse", `refs/heads/${params.branch}`]));
+    if (params.push) {
+      const result = git(root, ["push", "-u", "origin", params.branch]);
+      if (result.status !== 0) throw new RepoError(`git push failed: ${(result.stderr || result.stdout).trim().split("\n").slice(-1)[0]}`);
+      pushed = true;
+    }
+  }
+  if (!branchExists) {
+    const worktree = fs.mkdtempSync(path.join(os.tmpdir(), "answerkit-publish-"));
+    fs.rmSync(worktree, { recursive: true, force: true });
+    const added = git(root, ["worktree", "add", "-q", "-b", params.branch, worktree, startPoint]);
+    if (added.status !== 0) throw new RepoError(`Couldn't make a worktree: ${added.stderr.trim().split("\n")[0]}`);
+    try {
     fs.mkdirSync(path.dirname(path.join(worktree, file)), { recursive: true });
     fs.writeFileSync(path.join(worktree, file), text);
     const steps: string[][] = [
@@ -170,9 +183,10 @@ export async function publishToRepo(params: {
       if (result.status !== 0) throw new RepoError(`git push failed: ${(result.stderr || result.stdout).trim().split("\n").slice(-1)[0]}`);
       pushed = true;
     }
-  } finally {
-    git(root, ["worktree", "remove", "--force", worktree]);
-    fs.rmSync(worktree, { recursive: true, force: true });
+    } finally {
+      git(root, ["worktree", "remove", "--force", worktree]);
+      fs.rmSync(worktree, { recursive: true, force: true });
+    }
   }
 
   let pullRequest: RepoPublish["pullRequest"] = null;
@@ -191,7 +205,14 @@ export async function publishToRepo(params: {
         });
       let response = await create(true);
       let body = (await response.json().catch(() => ({}))) as { html_url?: string; message?: string; errors?: { message?: string }[] };
-      if (response.status === 422 && /draft/i.test(JSON.stringify(body))) {
+      if (response.status === 422 && /already exists/i.test(JSON.stringify(body))) {
+        // Sent before: point at the pull request that's open.
+        const open = await fetcher(`https://api.github.com/repos/${github.owner}/${github.repo}/pulls?head=${encodeURIComponent(`${github.owner}:${params.branch}`)}&state=open`, {
+          headers: { Authorization: `Bearer ${params.token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+        });
+        const list = (await open.json().catch(() => [])) as { html_url?: string; draft?: boolean }[];
+        if (Array.isArray(list) && list[0]?.html_url) pullRequest = { url: list[0].html_url, draft: Boolean(list[0].draft) };
+      } else if (response.status === 422 && /draft/i.test(JSON.stringify(body))) {
         // Draft pull requests need a paid plan on private repositories: open an ordinary one, marked as a draft in its title.
         response = await create(false);
         body = (await response.json().catch(() => ({}))) as typeof body;

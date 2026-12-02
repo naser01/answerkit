@@ -158,6 +158,24 @@ describe("the repository target", { skip: !hasGit }, () => {
     assert.equal(fs.readFileSync(path.join(repo, "notes.txt"), "utf8"), "unsaved\n");
     assert.equal(git("worktree", "list").stdout.trim().split("\n").length, 1, "the temporary worktree is gone");
     await assert.rejects(publishToRepo({ repoPath: repo, base: "main", branch: "answerkit/bookkeeping-cost", page: PAGE, push: false, pullRequest: { title: "Draft", body: "x" } }), /already exists/);
+    // Sent before: the branch is reused as it is.
+    const again = await publishToRepo({ repoPath: repo, base: "main", branch: "answerkit/bookkeeping-cost", page: PAGE, push: false, pullRequest: { title: "Draft", body: "x" }, reuse: true });
+    assert.equal(again.commit, result.commit);
+  });
+
+  test("a pull request already open for the branch is found, not duplicated", async () => {
+    const remote = fs.mkdtempSync(path.join(temp, "remote2-"));
+    spawnSync("git", ["init", "-q", "--bare", remote]);
+    const { repo, git } = gitRepo("again", { "index.html": "x\n" });
+    git("remote", "add", "origin", remote);
+    git("config", "remote.origin.url", "https://github.com/acme/site.git");
+    git("config", "remote.origin.pushurl", remote);
+    const fetcher = (async (url: string, init: RequestInit = {}) =>
+      init.method === "POST"
+        ? new Response(JSON.stringify({ message: "Validation Failed", errors: [{ message: "A pull request already exists for acme:answerkit/z." }] }), { status: 422 })
+        : new Response(JSON.stringify([{ html_url: "https://github.com/acme/site/pull/3", draft: true }]), { status: 200 })) as typeof fetch;
+    const result = await publishToRepo({ repoPath: repo, base: "main", branch: "answerkit/z", page: PAGE, push: true, pullRequest: { title: "t", body: "b" }, token: "t", fetcher });
+    assert.deepEqual(result.pullRequest, { url: "https://github.com/acme/site/pull/3", draft: true });
   });
 
   test("pushes, and opens a draft pull request (or an ordinary one where drafts aren't allowed)", async () => {
@@ -222,6 +240,10 @@ describe("WordPress", () => {
     assert.equal(updated.updated, true);
     assert.equal(calls.at(-1)!.url, "http://localhost:8080/?rest_route=/wp/v2/posts/12");
     await assert.rejects(publishToWordPress({ siteUrl: "http://x.test", user: "a", password: "b", page, fetcher: (async () => respond(401, { message: "Invalid" })) as typeof fetch }), /refused the user or application password/);
+    // A fresh install with plain permalinks answers /wp-json/ with its home page.
+    const homePage = (async (url: string) =>
+      url.includes("/wp-json/") ? new Response("<!DOCTYPE html><html></html>", { status: 200, headers: { "content-type": "text/html" } }) : respond(201, { id: 3, status: "draft" })) as typeof fetch;
+    assert.equal((await publishToWordPress({ siteUrl: "http://x.test", user: "a", password: "b", page, fetcher: homePage })).id, 3);
   });
 });
 

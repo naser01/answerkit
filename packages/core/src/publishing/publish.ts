@@ -226,6 +226,8 @@ export async function publishPiece(workspace: string, id: string, target: Target
         },
         token: process.env.GITHUB_TOKEN,
         fetcher: options.fetcher,
+        // Sent before to this branch: reuse it (to push it, or open its pull request).
+        reuse: existing?.targets.repo?.branch === `answerkit/${id}`.slice(0, 80),
       });
       result = { branch: repo.branch, base: repo.base, file: repo.file, commit: repo.commit, pushed: repo.pushed, pullRequest: repo.pullRequest, compareUrl: repo.compareUrl, note: repo.note };
       break;

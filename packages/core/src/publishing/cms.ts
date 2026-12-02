@@ -34,9 +34,11 @@ export async function publishToWordPress(params: { siteUrl: string; user: string
   const route = `/wp/v2/posts${params.existingId ? `/${params.existingId}` : ""}`;
   const body = JSON.stringify({ title: params.page.title, content: params.page.html, excerpt: params.page.description, slug: slugPart(params.page.slug), status: "draft" });
   const send = (url: string) => fetcher(url, { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json", Accept: "application/json" }, body });
-  // Pretty permalinks serve /wp-json/; plain ones only ?rest_route=.
+  // Pretty permalinks serve /wp-json/; plain ones only ?rest_route= (and answer /wp-json/ with a 404 or the home page).
   let response = await send(`${site}/wp-json${route}`);
-  if (response.status === 404) response = await send(`${site}/?rest_route=${encodeURIComponent(route).replace(/%2F/g, "/")}`);
+  if (response.status === 404 || !/json/i.test(response.headers.get("content-type") ?? "")) {
+    response = await send(`${site}/?rest_route=${encodeURIComponent(route).replace(/%2F/g, "/")}`);
+  }
   const data = await json(response);
   if (response.status === 401 || response.status === 403) {
     throw new CmsError(`WordPress refused the user or application password (${response.status}: ${String(data.message ?? "")}). Check WORDPRESS_USER and WORDPRESS_APP_PASSWORD in .env, and that the user can write posts.`);
@@ -79,7 +81,15 @@ export async function publishToWebflow(params: { token: string; collectionId?: s
 
   let collectionId = params.collectionId ?? null;
   if (!collectionId) {
-    const sites = ((await api("/sites")).sites ?? []) as { id: string; displayName?: string }[];
+    let sites: { id: string; displayName?: string }[];
+    try {
+      sites = ((await api("/sites")).sites ?? []) as { id: string; displayName?: string }[];
+    } catch (error) {
+      if (error instanceof CmsError && /sites:read/.test(error.message)) {
+        throw new CmsError("The Webflow token can't list the site's collections (it lacks \"Sites: read\"). Either give the token that permission, or set publish.webflow.collection_id in answerkit.yaml (the collection's ID is in Webflow's CMS, in the collection's settings).");
+      }
+      throw error;
+    }
     const found: { id: string; name: string; site: string }[] = [];
     for (const site of sites) {
       for (const collection of ((await api(`/sites/${site.id}/collections`)).collections ?? []) as { id: string; displayName?: string; slug?: string }[]) {
