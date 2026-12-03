@@ -11,7 +11,10 @@ schedule:
 ```
 
 - `track` and `write` take weekday names; an empty list (`[]`) turns that
-  job off. Days are the computer's local days (UTC on GitHub Actions).
+  job off. `track` can also hold `rechecks`: a check runs on the days a
+  published page's re-check falls due (2, 4 and 8 weeks after it went
+  live), alone (`[rechecks]`, the cheapest way to follow pages up) or
+  with weekdays (`[monday, rechecks]`). Days are the computer's local days (UTC on GitHub Actions).
 - `writer_model` is an OpenAI model. With `OPENAI_API_KEY` it's called
   directly; with only `OPENROUTER_API_KEY`, through OpenRouter.
 - `publish` takes `repo`, `wordpress`, `webflow` and `document`, each set

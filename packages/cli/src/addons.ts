@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   appendLog,
+  buildProof,
   cleanTerms,
   crawlerReport,
   fetchKeywords,
@@ -15,6 +16,7 @@ import {
   quoteKeywords,
   saveCrawlerReport,
   saveKeywords,
+  saveProof,
   useEnvFile,
   type KeywordRecord,
 } from "@answerkit/core";
@@ -122,5 +124,38 @@ export async function crawlers(files: string[], options: { dir?: string; offline
   }
   if (options.offline) console.log(style.dim("Offline: no published address lists fetched, so crawlers are counted by name only (unless a copy was kept)."));
   console.log(`Report: ${shown(saved.markdown)}`);
+  return 0;
+}
+
+/** `answerkit proof`: what changed since the baseline, and what didn't work, for a case study. */
+export async function proof(options: { dir?: string; json?: boolean }, style: Style) {
+  const workspace = workspaceFrom(options.dir);
+  const result = await buildProof(workspace);
+  const saved = saveProof(workspace, result);
+  if (options.json) {
+    console.log(JSON.stringify(result, null, 2));
+    return 0;
+  }
+  const pct = (value: { named: number; answers: number }) => `${value.named} of ${value.answers}`;
+  if (!result.baseline) console.log("No counted check yet, so no baseline. Start with: npx answerkit check");
+  else if (!result.latest || !result.overall) console.log(`Baseline ${result.baseline.id}: named in ${pct(result.baseline.overall)} answers. No later check to compare yet.`);
+  else {
+    const change = `${result.overall.change >= 0 ? "+" : "−"}${Math.abs(result.overall.change).toFixed(0)} points`;
+    console.log(`Named in ${pct(result.baseline.overall)} answers at the baseline (${result.baseline.date}), ${pct(result.latest.overall)} now (${result.latest.date}): ${change}, ${result.overall.clear ? style.highlight("a clear change") : "within the usual variation"}.`);
+  }
+  for (const piece of result.published) console.log(`  ${piece.title}: ${piece.verdict}`);
+  if (result.audit) {
+    console.log(
+      result.audit.first.date === result.audit.latest.date
+        ? `Readiness ${result.audit.first.score}/100 (one audit so far, ${result.audit.first.date}).`
+        : `Readiness ${result.audit.first.score} → ${result.audit.latest.score}/100; ${result.audit.fixed.length} audit finding(s) fixed, ${result.audit.stillOpen.length} still open.`,
+    );
+  }
+  console.log(`Spent $${result.spentUsd.total.toFixed(2)} in all.`);
+  if (result.didntWork.length) {
+    console.log(style.bold("What didn't work:"));
+    for (const line of result.didntWork) console.log(`  - ${line}`);
+  }
+  console.log(`Written to ${shown(saved.markdown)}`);
   return 0;
 }

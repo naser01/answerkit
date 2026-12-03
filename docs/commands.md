@@ -126,6 +126,11 @@ Commands:
                   publishes. Visitors are left out. Writes crawlers/<date>.md.
       --offline       Don't fetch the published address lists
       --json          Print the report as JSON
+  proof           What changed since the baseline: the first check against
+                  the latest, each published page's re-checks, the audit
+                  then and now, what it cost, and what didn't work. Writes
+                  proof/<date>.md, the raw material for a case study.
+      --json          Print it as JSON
   mcp             The assistant connector: serve this workspace to Claude or
                   another assistant over the Model Context Protocol (stdio).
   help            Show this help.

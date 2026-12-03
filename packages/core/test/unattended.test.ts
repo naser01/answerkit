@@ -5,7 +5,8 @@ import path from "node:path";
 import { after, describe, test } from "node:test";
 import { updatePiece } from "../src/planning/make.ts";
 import { loadPlan } from "../src/planning/plan.ts";
-import { loadPublish } from "../src/publishing/publish.ts";
+import { loadPublish, markPublished } from "../src/publishing/publish.ts";
+import { buildProof, proofMarkdown } from "../src/proof/proof.ts";
 import { FileCheckStore } from "../src/tracking/file-store.ts";
 import type { Asker, Extractor } from "../src/tracking/run.ts";
 import { githubWorkflow, localSchedule, runCommand, scheduleName } from "../src/unattended/scheduler.ts";
@@ -228,6 +229,58 @@ describe("tracking days", () => {
     assert.deepEqual(await steps(10), ["check skipped"], "three days after Monday's");
     assert.deepEqual(await steps(12), ["check done"], "five days after Monday's: a new one");
     assert.deepEqual(await new FileCheckStore(dir).listChecks(), ["2026-12-07", "2026-12-12"]);
+  });
+});
+
+describe("re-check days, and the proof", () => {
+  test("track: [rechecks] checks only when a published page's re-check is due; proof reads it honestly", async () => {
+    const dir = workspace("rechecks");
+    const settings = path.join(dir, "answerkit.yaml");
+    const { ask, extract } = assistants();
+    const calls: { kind: string; piece: string }[] = [];
+    const options = { ask, extract, writer: writer(calls), fetcher };
+    // A baseline on Monday, then checks only on re-check days.
+    await runScheduled(dir, { ...options, now: at(7) });
+    fs.writeFileSync(settings, fs.readFileSync(settings, "utf8").replace("track: [monday]", "track: [rechecks]"));
+    await runScheduled(dir, { ...options, now: at(10) });
+    const piece = loadPlan(dir)!.pieces.find((item) => item.status === "review")!;
+    updatePiece(dir, piece.id, { status: "approved" }, at(11, 9));
+    await runScheduled(dir, { ...options, now: at(14) });
+    assert.ok(loadPublish(dir, piece.id)?.targets.document, "sent on Monday the 14th");
+    await markPublished(dir, piece.id, "https://acme.example/guides/cost", { date: "2026-12-14", fetcher: (async () => new Response("")) as unknown as typeof fetch });
+
+    // The assistants start naming Acme Books.
+    const naming: Asker = async (surface, question) => ({ ...(await ask(surface, question)), text: "Acme Books is the one to use." });
+    const named: Extractor = async () => ({ costUsd: 0.001, mentions: [{ name: "Acme Books", kind: "software", recommended: true, snippet: "" }] });
+    for (let day = 15; day <= 27; day++) {
+      const report = await runScheduled(dir, { ...options, ask: naming, extract: named, now: at(day) });
+      assert.ok(!report.steps.some((step) => step.job === "check"), `no check on the ${day}th`);
+    }
+    const due = await runScheduled(dir, { ...options, ask: naming, extract: named, now: at(28) });
+    assert.equal(due.steps.find((step) => step.job === "check")?.outcome, "done", "the 2-week re-check falls due on the 28th");
+    assert.deepEqual(await new FileCheckStore(dir).listChecks(), ["2026-12-07", "2026-12-28"]);
+
+    const proof = await buildProof(dir, at(28, 12));
+    assert.deepEqual([proof.baseline?.id, proof.latest?.id], ["2026-12-07", "2026-12-28"]);
+    assert.deepEqual([proof.baseline!.overall, proof.latest!.overall], [{ named: 0, answers: 2 }, { named: 2, answers: 2 }]);
+    const published = proof.published[0];
+    assert.equal(published.live?.url, "https://acme.example/guides/cost");
+    assert.deepEqual(published.rechecks.map((item) => item.state), ["done", "upcoming", "upcoming"]);
+    // One question, asked once: 0 of 1 to 1 of 1 is too small a sample to call.
+    assert.equal(published.verdict, "no clear change");
+    assert.ok(proof.didntWork.some((line) => /no clear change in its questions at the 2-week re-check/.test(line)), proof.didntWork.join("\n"));
+    assert.ok(proof.spentUsd.writing > 0 && proof.spentUsd.checks > 0);
+    const markdown = proofMarkdown(proof);
+    assert.match(markdown, /## What didn't work/);
+    assert.match(markdown, /Live at https:\/\/acme\.example\/guides\/cost since 2026-12-14\. Verdict: \*\*no clear change\*\*/);
+  });
+
+  test("proof with no checks says so instead of inventing a baseline", async () => {
+    const dir = workspace("no-checks");
+    const proof = await buildProof(dir, at(7));
+    assert.equal(proof.baseline, null);
+    assert.ok(proof.didntWork.includes("No check yet, so no baseline."));
+    assert.match(proofMarkdown(proof), /No counted check yet\./);
   });
 });
 

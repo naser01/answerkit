@@ -109,14 +109,15 @@ async function allRecords(store: FileCheckStore) {
 }
 
 /** The weekly check: a new one on tracking days, or the one cut off this week finished. */
-async function runCheck(workspace: string, loaded: Workspace, startNew: boolean, options: RunOptions, now: Date): Promise<RunStep | null> {
+async function runCheck(workspace: string, loaded: Workspace, startNew: boolean, options: RunOptions, now: Date, forRecheck = false): Promise<RunStep | null> {
   const store = new FileCheckStore(workspace);
   const ids = await store.listChecks();
   const latest = ids.length ? await store.loadCheck(ids.at(-1)!) : null;
   const recent = latest && ageInDays(latest, now) < 7;
   if (!startNew && !(recent && latest!.status !== "done")) return null;
   // A tracking day starts a new check unless one finished in the last few days (say, run by hand on Friday).
-  if (startNew && recent && latest!.status === "done" && ageInDays(latest!, now) < 4) return { job: "check", outcome: "skipped", detail: `a check finished ${latest!.id} is recent enough`, spentUsd: 0 };
+  // (A re-check that's due goes ahead anyway: the earlier check came before its date.)
+  if (startNew && !forRecheck && recent && latest!.status === "done" && ageInDays(latest!, now) < 4) return { job: "check", outcome: "skipped", detail: `a check finished ${latest!.id} is recent enough`, spentUsd: 0 };
   if (!loaded.profile.name || !loaded.questions.length || !loaded.settings.assistants.length) {
     return { job: "check", outcome: "skipped", detail: "the brand files aren't ready (a name, questions and assistants are needed)", spentUsd: 0 };
   }
@@ -361,9 +362,11 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
 
   // A job that fails isn't marked done, so a second run the same day tries it again.
   const failed = (job: RunStep["job"], error: unknown): RunStep => ({ job, outcome: "failed", detail: error instanceof Error ? error.message : String(error), spentUsd: 0 });
-  const trackDay = schedule.track.includes(weekday) && !done.has("track");
+  // With `rechecks` in `track`, a check also runs on days a published piece's re-check is due.
+  const recheckDue = schedule.track.includes("rechecks") && !done.has("track") && (await recheckStatus(workspace, now)).some((item) => item.state === "due");
+  const trackDay = (schedule.track.includes(weekday) || recheckDue) && !done.has("track");
   try {
-    const check = await runCheck(workspace, loaded, trackDay, options, now);
+    const check = await runCheck(workspace, loaded, trackDay, options, now, recheckDue && !schedule.track.includes(weekday));
     if (check) steps.push(check);
     if (trackDay && check?.outcome !== "failed") jobs.push("track");
   } catch (error) {

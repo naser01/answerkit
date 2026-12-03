@@ -10,6 +10,7 @@ import {
   localSchedule,
   monthSpending,
   parseLog,
+  recheckStatus,
   removeLocal,
   onNpm,
   runCommand,
@@ -156,6 +157,7 @@ export async function status(options: { dir?: string; json?: boolean }, style: S
     spentThisMonthUsd: { ...month, cap: loaded.settings.caps.perMonthUsd },
     nextTracking: next(loaded.settings.schedule.track),
     nextWriting: next(loaded.settings.schedule.write),
+    nextRecheck: (await recheckStatus(workspace, now)).find((item) => item.state !== "done") ?? null,
     waiting,
   };
   if (options.json) {
@@ -169,7 +171,8 @@ export async function status(options: { dir?: string; json?: boolean }, style: S
     for (const step of (last.steps as { job: string; piece?: string; outcome: string; detail: string }[] | undefined) ?? []) console.log(`  ${step.outcome.padEnd(8)} ${step.job}${step.piece ? ` ${step.piece}` : ""}: ${step.detail}`);
   }
   console.log(`This month: ${usd(month.checks)} on checks + ${usd(month.writing)} on writing${month.keywords ? ` + ${usd(month.keywords)} on keyword data` : ""} = ${usd(month.total)} of the ${usd(loaded.settings.caps.perMonthUsd)} cap.`);
-  console.log(`Next tracking: ${data.nextTracking} · next writing: ${data.nextWriting}`);
+  console.log(`Next tracking: ${data.nextTracking}${loaded.settings.schedule.track.includes("rechecks") ? " (and on re-check days)" : ""} · next writing: ${data.nextWriting}`);
+  if (data.nextRecheck) console.log(`Next re-check: ${data.nextRecheck.due} (${data.nextRecheck.piece}, ${data.nextRecheck.weeks} weeks)${data.nextRecheck.state === "due" ? ", due now" : ""}`);
   if (waiting.length) {
     console.log(style.highlight("Waiting for you:"));
     for (const line of waiting) console.log(`  - ${line}`);

@@ -9,7 +9,7 @@ import { plan, research } from "./planning.ts";
 import { comment, diff, draft, edit, refresh } from "./writing.ts";
 import { publish, published, rechecks, type PublishCliOptions } from "./publishing.ts";
 import { run, schedule, status, type ScheduleOptions } from "./unattended.ts";
-import { crawlers, keywords } from "./addons.ts";
+import { crawlers, keywords, proof } from "./addons.ts";
 import { mcp } from "./mcp.ts";
 import { kit } from "./kit.ts";
 import { colourSupport, makeStyle } from "./terminal.ts";
@@ -142,6 +142,11 @@ Commands:
                   publishes. Visitors are left out. Writes crawlers/<date>.md.
       --offline       Don't fetch the published address lists
       --json          Print the report as JSON
+  proof           What changed since the baseline: the first check against
+                  the latest, each published page's re-checks, the audit
+                  then and now, what it cost, and what didn't work. Writes
+                  proof/<date>.md, the raw material for a case study.
+      --json          Print it as JSON
   mcp             The assistant connector: serve this workspace to Claude or
                   another assistant over the Model Context Protocol (stdio).
   help            Show this help.
@@ -402,6 +407,11 @@ export async function main(argv: string[]): Promise<number> {
       case "crawlers": {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, offline: { type: "boolean" }, json: { type: "boolean" } });
         return await crawlers(positionals, values as { dir?: string; offline?: boolean; json?: boolean }, style);
+      }
+      case "proof": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, json: { type: "boolean" } });
+        if (positionals.length) throw new UsageError("proof takes no arguments.");
+        return await proof(values as { dir?: string; json?: boolean }, style);
       }
       case "mcp": {
         const { values, positionals } = parse(rest, { dir: { type: "string" } });

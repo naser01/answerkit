@@ -4,6 +4,20 @@ Answerkit's releases. Each one is a git tag (`v<version>`) with a GitHub
 release; both packages, `answerkit` and `@answerkit/core`, share the
 version, and so does the kit (`kit.md`).
 
+## Unreleased
+
+- `answerkit proof` writes what changed since the baseline: the first
+  counted check against the latest, by assistant and question, each
+  published page's questions before and at its re-checks with a verdict,
+  the audit then and now, what it all cost, and a list of what didn't
+  work. A change within the usual variation for its samples counts as no
+  change.
+- `track: [rechecks]` in `answerkit.yaml` runs the check only on the days
+  a published page's re-check falls due, instead of every week (it can be
+  combined with weekdays). `answerkit status` shows the next re-check.
+- New skill, answerkit-proof, with a case study template that keeps
+  clients anonymous unless they've agreed to be named.
+
 ## 0.10.0
 
 Packaging: from one pasted prompt to a first report.

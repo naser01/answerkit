@@ -339,15 +339,17 @@ export function parseSettings(text: string): Parsed<Settings> {
       reader.problem("`schedule` should hold `track`, `write`, `writer_model` or `publish`.");
     } else {
       const scheduleReader = new Reader(rawSchedule as Bag, "schedule: ", issues);
-      const days = (key: string) => {
+      const days = (key: string, extra: string[] = []) => {
         if (!(key in (rawSchedule as Bag))) return null;
         const list = scheduleReader.list(key).map((day) => day.toLowerCase());
-        for (const day of list.filter((item) => !WEEKDAY_NAMES.includes(item))) {
-          scheduleReader.problem(`\`${key}\` has "${day}", which isn't a day of the week.`, "Write days in full, such as monday, or [] for never.");
+        const allowed = [...WEEKDAY_NAMES, ...extra];
+        for (const day of list.filter((item) => !allowed.includes(item))) {
+          scheduleReader.problem(`\`${key}\` has "${day}", which isn't a day of the week${extra.length ? ` or ${extra.join(", ")}` : ""}.`, `Write days in full, such as monday${extra.length ? `, or ${extra.join(", ")}` : ""}, or [] for never.`);
         }
-        return list.filter((day) => WEEKDAY_NAMES.includes(day));
+        return list.filter((day) => allowed.includes(day));
       };
-      schedule.track = days("track") ?? schedule.track;
+      // "rechecks": a check on the days a published piece's re-check falls due, instead of (or as well as) weekdays.
+      schedule.track = days("track", ["rechecks"]) ?? schedule.track;
       schedule.write = days("write") ?? schedule.write;
       schedule.writerModel = scheduleReader.text("writer_model") || schedule.writerModel;
       if ("publish" in (rawSchedule as Bag)) {

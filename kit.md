@@ -39,6 +39,10 @@ workflows:
     title: Run unattended
     skill: answerkit-unattended
     summary: Schedule a daily run on this computer or in GitHub Actions that tracks, plans, writes and sends approved pieces as drafts with nobody present, within the caps, logging what each run did and spent.
+  - id: proof
+    title: Proof and case study
+    skill: answerkit-proof
+    summary: Show what changed since the baseline in real numbers (each published page's questions before and at its re-checks, the audit then and now, the cost) and what didn't work, and write it up as a case study.
   - id: addons
     title: Add-ons
     skill: answerkit-addons
@@ -119,6 +123,7 @@ in these skills stands for the longer command that file gives.
 - `npx answerkit draft`, `edit`, `diff`, `comment` and `refresh` write, check and revise pieces.
 - `npx answerkit publish`, `published` and `rechecks` send approved pieces as drafts and follow them up.
 - `npx answerkit run` does what's due today; `schedule` sets it to run daily; `status` shows the last run and what's waiting.
+- `npx answerkit proof` writes what changed since the baseline, and what didn't work.
 - `npx answerkit keywords` quotes and fetches keyword data; `crawlers` reports AI crawlers from access logs; `mcp` serves the workspace to an assistant.
 - `npx answerkit check` quotes a check; `--yes` runs it within the caps.
 - `npx answerkit report` writes the report as Markdown and HTML.
