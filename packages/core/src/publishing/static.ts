@@ -32,7 +32,8 @@ export function staticPage(input: { title: string; heading: string; description:
     try {
       // Re-serialised, so nothing in it can close the script element.
       const value = JSON.parse(input.schema) as Record<string, unknown>;
-      if (input.canonical.startsWith("http") && value && typeof value === "object" && !Array.isArray(value) && !value.mainEntityOfPage) value.mainEntityOfPage = input.canonical;
+      // The page's address in the structured data is the canonical one, whatever the draft guessed.
+      if (input.canonical.startsWith("http") && value && typeof value === "object" && !Array.isArray(value)) value.mainEntityOfPage = input.canonical;
       schema = `\n<script type="application/ld+json">${JSON.stringify(value).replace(/</g, "\\u003c")}</script>`;
     } catch {
       schema = "";
