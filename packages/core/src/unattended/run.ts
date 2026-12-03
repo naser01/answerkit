@@ -19,7 +19,8 @@ import { fetchExtras } from "../addons/extras.ts";
 import { appendLog, FILES } from "../workspace/files.ts";
 import { parseLog } from "../workspace/formats.ts";
 import { loadWorkspace, type Workspace } from "../workspace/load.ts";
-import { apiWriter, draftWithApi, reviseWithApi, writingWorstCase, type Writer, type WritingMaterial } from "../writing/api-writer.ts";
+import { apiWriter, draftWithApi, reviseWithApi, seedProposer, writingWorstCase, type Writer, type WritingMaterial } from "../writing/api-writer.ts";
+import { findTopics, topicsQuote } from "../planning/find-topics.ts";
 import { editPiece } from "../writing/edit.ts";
 import { formatId, loadFormats } from "../writing/formats.ts";
 import { DRAFT_FILE, pieceDir, readComments, COMMENTS_FILE } from "../writing/pieces.ts";
@@ -42,7 +43,7 @@ import type { LinkStatus } from "../writing/editor.ts";
    logged with what it did and what it spent.
    --------------------------------------------------------------- */
 
-export type RunStep = { job: "check" | "plan" | "research" | "draft" | "revise" | "publish"; piece?: string; outcome: "done" | "skipped" | "stopped" | "failed"; detail: string; spentUsd: number };
+export type RunStep = { job: "check" | "plan" | "topics" | "research" | "draft" | "revise" | "publish" | "fix" | "audit"; piece?: string; outcome: "done" | "skipped" | "stopped" | "failed"; detail: string; spentUsd: number };
 export type RunReport = { day: string; weekday: string; steps: RunStep[]; spentUsd: number; waiting: string[] };
 
 export type RunOptions = {
@@ -53,6 +54,9 @@ export type RunOptions = {
   writer?: Writer | null;
   fetcher?: Fetcher;
   publishFetcher?: typeof fetch;
+  /** For tests: keyword research's requests, and the seed proposal. */
+  keywordFetcher?: typeof fetch;
+  proposeSeeds?: ((input: string, instructions: string) => Promise<{ seeds: string[]; costUsd: number }>) | null;
   checkLink?: (url: string) => Promise<LinkStatus>;
   log?: (line: string) => void;
 };
@@ -206,12 +210,38 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
   const since = monthStart(now);
   let checksThisMonth = 0;
   for (const records of await allRecords(store)) checksThisMonth += spendOf(records, since).total;
-  const writingBefore = writingSpend(workspace, since);
+  const loggedBefore = loggedSpend(workspace, since);
   const cap = () => {
-    const thisRun = writingSpend(workspace, since) - writingBefore;
+    const thisRun = loggedSpend(workspace, since) - loggedBefore;
     return Math.max(0, Math.min(loaded.settings.caps.perRunUsd - thisRun, loaded.settings.caps.perMonthUsd - checksThisMonth - loggedSpend(workspace, since)));
   };
   const worst = writer ? writingWorstCase(model) : 0;
+
+  // Topics that don't run out: with fewer than two weeks of new pages left, keyword research adds more (when it's set up).
+  const left = made.plan.pieces.filter((piece) => piece.kind === "new_page" && (piece.status === "planned" || piece.status === "researched")).length;
+  const needed = loaded.settings.content.perWeek * 2 - left;
+  const login = process.env.DATAFORSEO_LOGIN;
+  const password = process.env.DATAFORSEO_PASSWORD;
+  if (needed > 0 && loaded.settings.keywords.research && login && password) {
+    if (topicsQuote(needed) > cap()) {
+      steps.push({ job: "topics", outcome: "stopped", detail: "keyword research could go over the spending cap", spentUsd: 0 });
+    } else {
+      try {
+        const found = await findTopics(workspace, {
+          wanted: needed,
+          login,
+          password,
+          propose: options.proposeSeeds === undefined ? (model === "none" ? null : seedProposer(model)) : options.proposeSeeds,
+          fetcher: options.keywordFetcher,
+          now,
+        });
+        const replanned = await makePlan(workspace, { now });
+        steps.push({ job: "topics", outcome: "done", detail: `${found.added.length} new topic(s) from keyword research; ${replanned.added.length} added to the plan`, spentUsd: found.spentUsd });
+      } catch (error) {
+        steps.push({ job: "topics", outcome: "failed", detail: (error as Error).message, spentUsd: 0 });
+      }
+    }
+  }
   const { formats } = loadFormats(workspace);
   const pages = learnedPages(workspace);
   const read = (file: string) => {

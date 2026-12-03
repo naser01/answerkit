@@ -287,8 +287,8 @@ describe("re-check days, and the proof", () => {
 describe("the schedule settings and the schedulers", () => {
   test("answerkit.yaml's schedule block, with defaults and mistakes", () => {
     const parsed = parseSettings("format: 1\nschedule:\n  track: [tuesday]\n  write: [monday, friday]\n  writer_model: gpt-5.6-luna\n  publish: [repo, document]\n");
-    assert.deepEqual(parsed.value.schedule, { track: ["tuesday"], write: ["monday", "friday"], writerModel: "gpt-5.6-luna", publish: ["repo", "document"] });
-    assert.deepEqual(parseSettings("format: 1\n").value.schedule, { track: ["monday"], write: ["monday", "thursday"], writerModel: "gpt-5.6-terra", publish: ["document"] });
+    assert.deepEqual(parsed.value.schedule, { track: ["tuesday"], write: ["monday", "friday"], writerModel: "gpt-5.6-luna", publish: ["repo", "document"], fix: [], audit: [] });
+    assert.deepEqual(parseSettings("format: 1\n").value.schedule, { track: ["monday"], write: ["monday", "thursday"], writerModel: "gpt-5.6-terra", publish: ["document"], fix: [], audit: [] });
     const wrong = parseSettings("format: 1\nschedule:\n  track: [someday]\n  publish: [fax]\n");
     assert.ok(wrong.issues.length >= 2, JSON.stringify(wrong.issues));
   });

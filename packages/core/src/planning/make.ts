@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { loadTopics } from "./topics.ts";
 import { BRAND } from "../brand.ts";
 import { CHECK_FILES, FileCheckStore } from "../tracking/file-store.ts";
 import { buildReport, countedRows, type Report } from "../tracking/report.ts";
@@ -57,7 +58,7 @@ export async function makePlan(workspace: string, options: { now?: Date } = {}) 
 
   const result = refreshPlan(
     previous,
-    { gaps: report ? gapsFromReport(report) : [], search: searchOpportunities(searchNow, searchBefore), facts },
+    { gaps: report ? gapsFromReport(report) : [], search: searchOpportunities(searchNow, searchBefore), facts, topics: loadTopics(workspace).topics },
     { pace: loaded.settings.content, check: report?.check.id ?? previous?.basedOn.check ?? null, facts: current, now: options.now },
   );
   savePlan(workspace, result.plan, planMarkdown(result.plan, loaded.profile.name || "your business", options.now));

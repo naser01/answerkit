@@ -59,3 +59,5 @@ export * from "./addons/keywords.ts";
 export * from "./addons/crawlers.ts";
 export * from "./proof/proof.ts";
 export * from "./publishing/static.ts";
+export * from "./planning/topics.ts";
+export * from "./planning/find-topics.ts";

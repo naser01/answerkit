@@ -3,6 +3,7 @@ import path from "node:path";
 import { localDay } from "../tracking/run.ts";
 import { slugify } from "../workspace/sources.ts";
 import type { ChangedFact, Gap, SearchOpportunity } from "./gaps.ts";
+import { sameTopicAs, topicScore, type Topic } from "./topics.ts";
 
 /* ---------------------------------------------------------------
    The content plan: one queue of pieces, ranked, each with its reason
@@ -23,7 +24,7 @@ export const PLAN_FORMAT = 1;
 export type PieceKind = "new_page" | "refresh" | "placement";
 export const PIECE_STATUSES = ["planned", "researched", "writing", "review", "approved", "published", "dismissed"] as const;
 export type PieceStatus = (typeof PIECE_STATUSES)[number];
-export type PieceSource = "ai-gap" | "ai-source" | "search" | "fact";
+export type PieceSource = "ai-gap" | "ai-source" | "search" | "fact" | "keyword";
 
 export type Piece = {
   /** A short name, also the folder under content/. */
@@ -88,6 +89,8 @@ export type PlanInputs = {
   gaps: Gap[];
   search: SearchOpportunity[];
   facts: { change: ChangedFact; pages: { url: string; marker: string }[] }[];
+  /** From keyword research (keywords/topics.json): topics people search for, checked against live results. */
+  topics?: Topic[];
 };
 
 type Candidate = Omit<Piece, "id" | "status" | "date" | "pinned" | "addedAt" | "updatedAt" | "research">;
@@ -138,6 +141,26 @@ export function candidates(inputs: PlanInputs): Candidate[] {
       intent: null,
       page: item.page ?? null,
       evidence: item.evidence,
+    });
+  }
+  for (const topic of inputs.topics ?? []) {
+    const title = topic.keyword.charAt(0).toUpperCase() + topic.keyword.slice(1);
+    const searches = `${topic.volume ?? "?"} searches a month${topic.difficulty === null ? "" : `, difficulty ${topic.difficulty} of 100`}`;
+    out.push({
+      fingerprint: `keyword:${topic.keyword}`,
+      // The site already ranks for it: improve that page rather than write a second one.
+      kind: topic.own ? "refresh" : "new_page",
+      source: "keyword",
+      title: topic.own ? `Improve ${topic.own.url} for "${topic.keyword}"` : title,
+      targetQuestions: [{ id: null, text: topic.keyword }],
+      format: topic.own ? "Page improvement" : formatFor(topic.intent, topic.keyword),
+      reason: topic.own
+        ? `People search "${topic.keyword}" (${searches}) and the site's page ranks #${topic.own.rank}: improve it instead of adding a second page on the topic.`
+        : `People search "${topic.keyword}" (${searches}) and the site has no page on it. Top results today: ${topic.serp.slice(0, 3).map((result) => result.domain).join(", ") || "not checked"}.`,
+      score: topicScore(topic),
+      intent: topic.intent,
+      page: topic.own?.url ?? null,
+      evidence: { keyword: topic.keyword, volume: topic.volume, difficulty: topic.difficulty, intent: topic.intent, cpc: topic.cpc, serp: topic.serp.slice(0, 5), checkedAt: topic.foundAt },
     });
   }
   for (const { change, pages } of inputs.facts) {
@@ -210,6 +233,8 @@ export function refreshPlan(
   const withdrawn = old.filter((piece) => !STARTED.includes(piece.status) && !piece.pinned && !fingerprints.has(piece.fingerprint));
   for (const item of found) {
     if (old.some((piece) => piece.fingerprint === item.fingerprint)) continue;
+    // Never two pages on one topic: a keyword topic that repeats a piece already in the plan is left out.
+    if (item.source === "keyword" && sameTopicAs(item.targetQuestions[0]?.text ?? item.title, pieces.filter((piece) => piece.status !== "dismissed").flatMap((piece) => [piece.title, ...piece.targetQuestions.map((question) => question.text)]))) continue;
     const piece: Piece = { id: uniqueId(item.title, taken), ...item, status: "planned", date: null, pinned: false, addedAt: stamp, updatedAt: stamp, research: null };
     added.push(piece);
     pieces.push(piece);

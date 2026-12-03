@@ -34,11 +34,11 @@ describe("add-on settings", () => {
     const none = parseSettings("format: 1\n").value;
     assert.equal(none.analytics, null);
     assert.equal(none.bing, null);
-    assert.deepEqual(none.keywords, { location: "United States", language: null });
+    assert.deepEqual(none.keywords, { location: "United States", language: null, research: true, maxDifficulty: 60, minVolume: 10 });
     const set = parseSettings('format: 1\nanalytics: "properties/123456789"\nbing: https://www.acme.example\nkeywords:\n  location: Germany\n  language: de\n');
     assert.equal(set.value.analytics, "123456789");
     assert.equal(set.value.bing, "https://www.acme.example/");
-    assert.deepEqual(set.value.keywords, { location: "Germany", language: "de" });
+    assert.deepEqual(set.value.keywords, { location: "Germany", language: "de", research: true, maxDifficulty: 60, minVolume: 10 });
     assert.equal(set.issues.filter((issue) => issue.level === "problem").length, 0);
     const wrong = parseSettings("format: 1\nanalytics: G-ABC123\nbing: acme\nkeywords:\n  language: german!\n");
     assert.equal(wrong.value.analytics, null);

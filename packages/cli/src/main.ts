@@ -9,7 +9,7 @@ import { plan, research } from "./planning.ts";
 import { comment, diff, draft, edit, refresh } from "./writing.ts";
 import { publish, published, rechecks, type PublishCliOptions } from "./publishing.ts";
 import { run, schedule, status, type ScheduleOptions } from "./unattended.ts";
-import { crawlers, keywords, proof } from "./addons.ts";
+import { crawlers, keywords, proof, topics } from "./addons.ts";
 import { mcp } from "./mcp.ts";
 import { kit } from "./kit.ts";
 import { colourSupport, makeStyle } from "./terminal.ts";
@@ -142,6 +142,16 @@ Commands:
                   publishes. Visitors are left out. Writes crawlers/<date>.md.
       --offline       Don't fetch the published address lists
       --json          Print the report as JSON
+  topics          Keyword research that keeps the content plan supplied:
+                  ideas from seed terms (DataForSEO, your own account), none
+                  that repeat a piece already planned or a page you have,
+                  each checked against today's results, added to the plan.
+                  Without --yes it shows what's stored and quotes.
+      --seeds <terms> Comma-separated seed terms (default: kept from before,
+                      or proposed from your profile and facts)
+      --count <n>     How many new topics (default: two weeks at your pace)
+      --yes           Do it, within the caps in answerkit.yaml
+      --json          Print it as JSON
   proof           What changed since the baseline: the first check against
                   the latest, each published page's re-checks, the audit
                   then and now, what it cost, and what didn't work. Writes
@@ -407,6 +417,11 @@ export async function main(argv: string[]): Promise<number> {
       case "crawlers": {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, offline: { type: "boolean" }, json: { type: "boolean" } });
         return await crawlers(positionals, values as { dir?: string; offline?: boolean; json?: boolean }, style);
+      }
+      case "topics": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, seeds: { type: "string" }, count: { type: "string" }, yes: { type: "boolean" }, json: { type: "boolean" } });
+        if (positionals.length) throw new UsageError('topics takes no other arguments; give seed terms with --seeds "term, term".');
+        return await topics(values as { dir?: string; seeds?: string; count?: string; yes?: boolean; json?: boolean }, style);
       }
       case "proof": {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, json: { type: "boolean" } });

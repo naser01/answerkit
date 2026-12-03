@@ -37,13 +37,15 @@ export type Settings = {
     indexnow: boolean;
   };
   /** Running unattended (`answerkit run`, daily): which days do what. */
-  schedule: { track: string[]; write: string[]; writerModel: string; publish: string[] };
+  schedule: { track: string[]; write: string[]; writerModel: string; publish: string[]; fix: string[]; audit: string[] };
   /** Optional add-ons. Google Analytics 4 property id (digits), for AI visits per page. */
   analytics: string | null;
   /** Bing Webmaster Tools site, as Bing names it (https://www.example.com/). */
   bing: string | null;
   /** Keyword data (DataForSEO): where and in which language searches are counted. */
-  keywords: { location: string; language: string | null };
+  keywords: { location: string; language: string | null; research: boolean; maxDifficulty: number; minVolume: number };
+  /** Images for pieces: a cover in the site's colours (svg: drawn here, free; ai: an image model, paid; none) and charts from tables. */
+  images: { covers: "svg" | "ai" | "none"; charts: boolean; colors: string[]; model: string };
 };
 
 const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -86,10 +88,11 @@ export const DEFAULT_SETTINGS: Settings = {
   searchConsole: null,
   content: { perWeek: 2, days: ["monday", "thursday"] },
   publish: { repo: null, wordpress: null, webflow: null, indexnow: false },
-  schedule: { track: ["monday"], write: ["monday", "thursday"], writerModel: "gpt-5.6-terra", publish: ["document"] },
+  schedule: { track: ["monday"], write: ["monday", "thursday"], writerModel: "gpt-5.6-terra", publish: ["document"], fix: [], audit: [] },
   analytics: null,
   bing: null,
-  keywords: { location: "United States", language: null },
+  keywords: { location: "United States", language: null, research: true, maxDifficulty: 60, minVolume: 10 },
+  images: { covers: "svg", charts: true, colors: [], model: "gpt-image-1-mini" },
 };
 
 const LANGUAGE = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i;
@@ -274,8 +277,10 @@ export function parseSettings(text: string): Parsed<Settings> {
       reader.problem("`content` should hold `per_week` and `days`.");
     } else {
       const contentReader = new Reader(rawContent as Bag, "content: ", issues);
-      content.perWeek = contentReader.number("per_week", content.perWeek, { min: 0, max: 20, integer: true });
-      const days = contentReader.list("days").map((day) => day.toLowerCase());
+      content.perWeek = contentReader.number("per_week", content.perWeek, { min: 0, max: 21, integer: true });
+      const rawDays = (rawContent as Bag).days;
+      const days = (typeof rawDays === "string" ? [rawDays] : contentReader.list("days")).map((day) => day.toLowerCase()).flatMap((day) => (day === "daily" ? WEEKDAY_NAMES : [day]));
+      contentReader.known.add("days");
       for (const day of days.filter((item) => !WEEKDAY_NAMES.includes(item))) {
         contentReader.problem(`\`days\` has "${day}", which isn't a day of the week.`, "Write days in full, such as monday or thursday.");
       }
@@ -344,7 +349,9 @@ export function parseSettings(text: string): Parsed<Settings> {
       const scheduleReader = new Reader(rawSchedule as Bag, "schedule: ", issues);
       const days = (key: string, extra: string[] = []) => {
         if (!(key in (rawSchedule as Bag))) return null;
-        const list = scheduleReader.list(key).map((day) => day.toLowerCase());
+        const raw = (rawSchedule as Bag)[key];
+        scheduleReader.known.add(key);
+        const list = (typeof raw === "string" ? [raw] : scheduleReader.list(key)).map((day) => day.toLowerCase()).flatMap((day) => (day === "daily" ? WEEKDAY_NAMES : [day]));
         const allowed = [...WEEKDAY_NAMES, ...extra];
         for (const day of list.filter((item) => !allowed.includes(item))) {
           scheduleReader.problem(`\`${key}\` has "${day}", which isn't a day of the week${extra.length ? ` or ${extra.join(", ")}` : ""}.`, `Write days in full, such as monday${extra.length ? `, or ${extra.join(", ")}` : ""}, or [] for never.`);
@@ -354,6 +361,9 @@ export function parseSettings(text: string): Parsed<Settings> {
       // "rechecks": a check on the days a published piece's re-check falls due, instead of (or as well as) weekdays.
       schedule.track = days("track", ["rechecks"]) ?? schedule.track;
       schedule.write = days("write") ?? schedule.write;
+      // A fix a day (or on the days given), and re-audits to see which fixes have landed.
+      schedule.fix = days("fix") ?? schedule.fix;
+      schedule.audit = days("audit") ?? schedule.audit;
       schedule.writerModel = scheduleReader.text("writer_model") || schedule.writerModel;
       if ("publish" in (rawSchedule as Bag)) {
         const targets = scheduleReader.list("publish");
@@ -389,13 +399,43 @@ export function parseSettings(text: string): Parsed<Settings> {
       const language = keywordReader.text("language");
       if (language && !LANGUAGE.test(language)) keywordReader.problem(`\`language\` is "${language}", which isn't a language code.`, "Use a code such as en or de.");
       else keywords.language = language || null;
+      const research = (rawKeywords as Bag).research;
+      keywordReader.known.add("research");
+      if (research !== undefined && typeof research !== "boolean") keywordReader.problem("`research` should be true or false.");
+      keywords.research = research !== false;
+      keywords.maxDifficulty = keywordReader.number("max_difficulty", keywords.maxDifficulty, { min: 0, max: 100, integer: true });
+      keywords.minVolume = keywordReader.number("min_volume", keywords.minVolume, { min: 0, integer: true });
       keywordReader.unknownFields();
+    }
+  }
+
+  reader.known.add("images");
+  const images: Settings["images"] = { ...DEFAULT_SETTINGS.images, colors: [] };
+  const rawImages = obj.images;
+  if (rawImages !== undefined && rawImages !== null) {
+    if (typeof rawImages !== "object" || Array.isArray(rawImages)) {
+      reader.problem("`images` should hold `covers`, `charts`, `colors` or `model`.");
+    } else {
+      const imageReader = new Reader(rawImages as Bag, "images: ", issues);
+      const covers = (imageReader.text("covers") || images.covers).toLowerCase();
+      if (covers === "svg" || covers === "ai" || covers === "none") images.covers = covers;
+      else imageReader.problem(`\`covers\` is "${covers}".`, "Use svg (drawn in the site's colours, free), ai (an image model, paid) or none.");
+      const charts = (rawImages as Bag).charts;
+      imageReader.known.add("charts");
+      if (charts !== undefined && typeof charts !== "boolean") imageReader.problem("`charts` should be true or false.");
+      images.charts = charts !== false;
+      for (const color of imageReader.list("colors")) {
+        if (/^#[0-9a-f]{6}$/i.test(color)) images.colors.push(color.toLowerCase());
+        else imageReader.problem(`\`colors\` has "${color}", which isn't a colour like #1a56db.`);
+      }
+      images.model = imageReader.text("model") || images.model;
+      imageReader.unknownFields();
     }
   }
 
   reader.unknownFields();
   return {
-    value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule, analytics, bing, keywords },
+    value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule, analytics, bing, keywords, images },
     issues,
   };
 }

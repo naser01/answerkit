@@ -147,3 +147,22 @@ export async function reviseWithApi(writer: Writer, input: WritingMaterial & { d
   ].join("\n");
   return writer({ kind: "revise", instructions: RULES, input: request });
 }
+
+/** Proposes seed terms for keyword research with the writing model (a fraction of a cent), or null without a key. */
+export function seedProposer(model = DEFAULT_WRITER_MODEL): ((input: string, instructions: string) => Promise<{ seeds: string[]; costUsd: number }>) | null {
+  loadEnv();
+  const viaOpenAI = Boolean(process.env.OPENAI_API_KEY);
+  if (!viaOpenAI && !process.env.OPENROUTER_API_KEY) return null;
+  const routed = viaOpenAI ? model.replace(/^openai\//, "") : model.includes("/") ? model : `openai/${model}`;
+  return async (input, instructions) => {
+    const call = viaOpenAI ? structuredOpenAI : structuredOpenRouter;
+    const { data, costUsd: spent } = await call<{ seeds: string[] }>({
+      model: routed,
+      instructions,
+      input,
+      name: "seeds",
+      schema: { type: "object", additionalProperties: false, required: ["seeds"], properties: { seeds: { type: "array", items: { type: "string" } } } },
+    });
+    return { seeds: (data.seeds ?? []).map((seed) => seed.trim().toLowerCase()).filter((seed) => seed && seed.split(/\s+/).length <= 5).slice(0, 10), costUsd: spent };
+  };
+}

@@ -126,6 +126,16 @@ Commands:
                   publishes. Visitors are left out. Writes crawlers/<date>.md.
       --offline       Don't fetch the published address lists
       --json          Print the report as JSON
+  topics          Keyword research that keeps the content plan supplied:
+                  ideas from seed terms (DataForSEO, your own account), none
+                  that repeat a piece already planned or a page you have,
+                  each checked against today's results, added to the plan.
+                  Without --yes it shows what's stored and quotes.
+      --seeds <terms> Comma-separated seed terms (default: kept from before,
+                      or proposed from your profile and facts)
+      --count <n>     How many new topics (default: two weeks at your pace)
+      --yes           Do it, within the caps in answerkit.yaml
+      --json          Print it as JSON
   proof           What changed since the baseline: the first check against
                   the latest, each published page's re-checks, the audit
                   then and now, what it cost, and what didn't work. Writes
