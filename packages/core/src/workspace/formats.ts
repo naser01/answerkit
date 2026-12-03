@@ -30,7 +30,8 @@ export type Settings = {
   content: { perWeek: number; days: string[] };
   /** Where approved pieces go as drafts. Credentials live in .env. */
   publish: {
-    repo: { path: string; contentDir: string | null; base: string | null } | null;
+    /** format "html": a static page at <content_dir, default public>/<slug>/index.html, for sites without a Markdown blog. */
+    repo: { path: string; contentDir: string | null; base: string | null; format: "markdown" | "html" } | null;
     wordpress: { url: string } | null;
     webflow: { collectionId: string | null } | null;
     indexnow: boolean;
@@ -307,8 +308,10 @@ export function parseSettings(text: string): Parsed<Settings> {
         const repoPath = repo.text("path");
         const contentDir = repo.text("content_dir") || null;
         const base = repo.text("base") || null;
+        const format = (repo.text("format") || "markdown").toLowerCase();
+        if (format !== "markdown" && format !== "html") repo.problem(`\`format\` is "${format}".`, "Use markdown (a post file for the site's blog) or html (a static page, for sites without a Markdown blog).");
         if (!repoPath) repo.problem("`path` is missing.", "Set it to the site's repository folder, relative to this one, such as ../website");
-        else publish.repo = { path: repoPath, contentDir, base };
+        else publish.repo = { path: repoPath, contentDir, base, format: format === "html" ? "html" : "markdown" };
         repo.unknownFields();
       }
       const wordpress = section("wordpress");

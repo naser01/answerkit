@@ -11,9 +11,18 @@ publish:
     path: ..                    # the site's repository, relative to the workspace
     content_dir: content/blog   # optional: where posts live (found from existing posts)
     base: main                  # optional: the branch to start from
+    format: markdown            # or html: a static page, for sites without a Markdown blog
 ```
 
-- The piece becomes a Markdown (or MDX) file next to the existing posts,
+- **`format: html`** is for sites with no Markdown blog, such as a
+  single-page app whose content needs JavaScript (which most AI crawlers
+  don't run) or a plain HTML site. The piece becomes
+  `<content_dir, default public>/<slug>/index.html`: a complete page with
+  its title, description, canonical address and structured data, readable
+  without scripts, served at `/<slug>/`. On Netlify and similar hosts a
+  real file comes before the app's catch-all route. Its look is plain;
+  link the site's stylesheet in by hand if wanted.
+- Otherwise the piece becomes a Markdown (or MDX) file next to the existing posts,
   with their frontmatter keys (title, description or excerpt, date or
   pubDate, slug, `draft: true` where they use it). With no posts yet it goes
   in `content/answerkit/`, and the pull request should say the site needs a

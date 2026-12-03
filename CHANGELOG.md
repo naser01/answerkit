@@ -17,6 +17,10 @@ version, and so does the kit (`kit.md`).
   combined with weekdays). `answerkit status` shows the next re-check.
 - New skill, answerkit-proof, with a case study template that keeps
   clients anonymous unless they've agreed to be named.
+- `format: html` for the repository target: a static page
+  (`public/<slug>/index.html`) with its title, description, canonical
+  address and structured data, for sites without a Markdown blog, such as
+  single-page apps whose content AI crawlers can't read.
 
 ## 0.10.0
 

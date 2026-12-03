@@ -11,6 +11,7 @@ import { crc32, draftDocx } from "../src/publishing/docx.ts";
 import { markdownToHtml, inlineHtml } from "../src/publishing/markdown.ts";
 import { firstHandFacts, loadPublish, markPublished, publishPiece, PublishBlocked, recheckDates, recheckStatus } from "../src/publishing/publish.ts";
 import { publishToRepo, repoConventions, RepoError } from "../src/publishing/repo.ts";
+import { canonicalFor, staticPage, staticPagePath } from "../src/publishing/static.ts";
 import { FileCheckStore } from "../src/tracking/file-store.ts";
 import { initWorkspace } from "../src/workspace/init.ts";
 import { parseFacts, parseSettings } from "../src/workspace/formats.ts";
@@ -210,6 +211,40 @@ describe("the repository target", { skip: !hasGit }, () => {
     assert.equal(calls[0].url, "https://api.github.com/repos/acme/site/pulls");
     assert.equal(calls[0].body.draft, true);
     assert.equal(calls[1].body.title, "Draft: Draft: Pricing");
+  });
+
+  test("a static page for a site without a Markdown blog: crawlable without JavaScript", async () => {
+    const { repo, git } = gitRepo("spa", { "index.html": "<div id=root></div>\n", "public/_redirects": "/* /index.html 200\n" });
+    const document = staticPage({
+      title: "What bookkeeping costs | Acme Books",
+      heading: "How much does bookkeeping cost?",
+      description: 'A fixed monthly fee, from $49 <a "month">.',
+      language: "en",
+      canonical: canonicalFor("https://acme.example/", "/guides/Bookkeeping Cost"),
+      schema: '{"@context":"https://schema.org","@type":"Article","headline":"</script><b>x"}',
+      html: "<p>A fixed monthly fee.</p>",
+      home: "https://acme.example/",
+      brand: "Acme Books",
+    });
+    const result = await publishToRepo({
+      repoPath: repo,
+      base: "main",
+      branch: "answerkit/static",
+      page: PAGE,
+      push: false,
+      pullRequest: { title: "Draft", body: "x" },
+      file: { path: staticPagePath("public", "/guides/Bookkeeping Cost"), text: document },
+    });
+    assert.equal(result.file, "public/guides/bookkeeping-cost/index.html");
+    const page = git("show", `answerkit/static:${result.file}`).stdout;
+    assert.match(page, /^<!doctype html>\n<html lang="en">/);
+    assert.match(page, /<title>What bookkeeping costs \| Acme Books<\/title>/);
+    assert.match(page, /<meta name="description" content="A fixed monthly fee, from \$49 &lt;a &quot;month&quot;&gt;\.">/);
+    assert.match(page, /<link rel="canonical" href="https:\/\/acme\.example\/guides\/bookkeeping-cost\/">/);
+    assert.match(page, /"mainEntityOfPage":"https:\/\/acme\.example\/guides\/bookkeeping-cost\/"/);
+    assert.doesNotMatch(page, /<\/script><b>/, "nothing in the structured data can close its script element");
+    assert.match(page, /<h1>How much does bookkeeping cost\?<\/h1>\n<p>A fixed monthly fee\.<\/p>/);
+    assert.doesNotMatch(page, /<script(?! type="application\/ld\+json")/, "no scripts to run");
   });
 
   test("not a repository", async () => {
@@ -429,7 +464,7 @@ describe("publishing a piece", async () => {
 
   test("publish settings", () => {
     const parsed = parseSettings("format: 1\nassistants: [openai-luna-web]\npublish:\n  repo:\n    path: ../site\n    content_dir: src/content/blog\n  wordpress:\n    url: http://localhost:8080/\n  webflow:\n    collection_id: abc\n  indexnow: true\n");
-    assert.deepEqual(parsed.value.publish, { repo: { path: "../site", contentDir: "src/content/blog", base: null }, wordpress: { url: "http://localhost:8080" }, webflow: { collectionId: "abc" }, indexnow: true });
+    assert.deepEqual(parsed.value.publish, { repo: { path: "../site", contentDir: "src/content/blog", base: null, format: "markdown" }, wordpress: { url: "http://localhost:8080" }, webflow: { collectionId: "abc" }, indexnow: true });
     assert.deepEqual(parsed.issues, []);
     const bad = parseSettings("format: 1\nassistants: [openai-luna-web]\npublish:\n  repo:\n    content_dir: x\n  wordpress:\n    url: example\n");
     assert.deepEqual(bad.issues.map((issue) => issue.message), ["publish: repo: `path` is missing.", "publish: wordpress: `url` should be the site's address, such as https://example.com"]);

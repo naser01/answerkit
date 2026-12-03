@@ -17,6 +17,7 @@ import { publishToWebflow, publishToWordPress } from "./cms.ts";
 import { draftDocx } from "./docx.ts";
 import { markdownToHtml } from "./markdown.ts";
 import { publishToRepo } from "./repo.ts";
+import { canonicalFor, staticPage, staticPagePath } from "./static.ts";
 
 /* ---------------------------------------------------------------
    Publishing: an approved piece goes to the site as a draft (a pull
@@ -201,6 +202,24 @@ export async function publishPiece(workspace: string, id: string, target: Target
     case "repo": {
       const repoPath = options.repo?.path ?? (settings.repo ? path.resolve(workspace, settings.repo.path) : null);
       if (!repoPath) throw new PublishError("Say where the site's repository is: publish.repo.path in answerkit.yaml, or --repo <folder>.");
+      // A site without a Markdown blog (a single-page app, say) gets a static page that needs no JavaScript to read.
+      const asHtml = settings.repo?.format === "html";
+      const staticFile = asHtml
+        ? {
+            path: staticPagePath(options.repo?.contentDir ?? settings.repo?.contentDir ?? "public", slug),
+            text: staticPage({
+              title: String(draft.meta.title ?? title),
+              heading: title,
+              description,
+              language: String(draft.meta.language ?? loaded.profile.languages[0] ?? "en"),
+              canonical: canonicalFor(loaded.profile.site, slug),
+              schema: typeof draft.meta.schema === "string" ? draft.meta.schema : null,
+              html,
+              home: loaded.profile.site || "/",
+              brand: loaded.profile.name,
+            }),
+          }
+        : undefined;
       const repo = await publishToRepo({
         repoPath,
         contentDir: options.repo?.contentDir ?? settings.repo?.contentDir ?? undefined,
@@ -217,7 +236,7 @@ export async function publishPiece(workspace: string, id: string, target: Target
             `- Why: ${piece.reason}`,
             `- Planned to go live: ${publishDate}`,
             draft.meta.description ? `- Meta description: ${draft.meta.description}` : "",
-            draft.meta.schema ? "- Structured data (JSON-LD) is in the draft's header in the Answerkit workspace; add it to the page's head." : "",
+            asHtml ? "- A static page (no JavaScript needed to read it), with its title, description, canonical address and structured data in the head." : draft.meta.schema ? "- Structured data (JSON-LD) is in the draft's header in the Answerkit workspace; add it to the page's head." : "",
             "",
             "It passed Answerkit's automatic editor: every claim about the business traces to the fact base.",
           ]
@@ -228,6 +247,7 @@ export async function publishPiece(workspace: string, id: string, target: Target
         fetcher: options.fetcher,
         // Sent before to this branch: reuse it (to push it, or open its pull request).
         reuse: existing?.targets.repo?.branch === `answerkit/${id}`.slice(0, 80),
+        file: staticFile,
       });
       result = { branch: repo.branch, base: repo.base, file: repo.file, commit: repo.commit, pushed: repo.pushed, pullRequest: repo.pullRequest, compareUrl: repo.compareUrl, note: repo.note };
       break;

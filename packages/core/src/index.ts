@@ -58,3 +58,4 @@ export * from "./addons/extras.ts";
 export * from "./addons/keywords.ts";
 export * from "./addons/crawlers.ts";
 export * from "./proof/proof.ts";
+export * from "./publishing/static.ts";

@@ -61,6 +61,7 @@ content:
 #   repo:
 #     path: ..                  # the site's repository, relative to this folder
 #     content_dir: content/blog # default: where its posts already are
+#     format: markdown          # or html: a static page, for sites without a Markdown blog
 #   wordpress:
 #     url: https://example.com
 #   webflow:

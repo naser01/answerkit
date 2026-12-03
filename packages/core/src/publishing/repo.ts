@@ -132,6 +132,8 @@ export async function publishToRepo(params: {
   fetcher?: typeof fetch;
   /** This piece already went to this branch: use it as it is (to push it, or open its pull request). */
   reuse?: boolean;
+  /** A file to write instead of a post in the site's Markdown conventions (a static HTML page). */
+  file?: { path: string; text: string };
 }): Promise<RepoPublish> {
   const inside = git(params.repoPath, ["rev-parse", "--show-toplevel"]);
   if (inside.status !== 0) throw new RepoError(`${params.repoPath} isn't in a git repository.`);
@@ -145,7 +147,7 @@ export async function publishToRepo(params: {
   }
   const startPoint = git(root, ["rev-parse", "--verify", "--quiet", `origin/${base}`]).status === 0 ? `origin/${base}` : base;
   const conventions = repoConventions(root, params.contentDir);
-  const { file, text } = repoFile(conventions, params.page);
+  const { file, text } = params.file ? { file: params.file.path, text: params.file.text } : repoFile(conventions, params.page);
   if (!branchExists && git(root, ["cat-file", "-e", `${startPoint}:${file}`]).status === 0) {
     throw new RepoError(`${file} already exists in the repository. Change an existing page with \`answerkit refresh\` instead.`);
   }
