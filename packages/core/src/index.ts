@@ -61,6 +61,7 @@ export * from "./proof/proof.ts";
 export * from "./publishing/static.ts";
 export * from "./planning/topics.ts";
 export * from "./planning/find-topics.ts";
+export * from "./planning/suggest.ts";
 export * from "./fixes/fixes.ts";
 export * from "./images/images.ts";
 export * from "./hosted/offers.ts";

@@ -55,7 +55,7 @@ export const SURFACES: Record<string, Surface> = {
   "or-gemini-web": {
     key: "or-gemini-web",
     assistant: "Gemini",
-    label: "Google gemini-3.8-flash via OpenRouter with web search",
+    label: "Google's Gemini (gemini-3.8-flash) answering from Google Search, via OpenRouter",
     provider: "openrouter",
     model: "google/gemini-3.8-flash",
     web: "plugin",
@@ -71,7 +71,7 @@ export const SURFACES: Record<string, Surface> = {
   "google-ai-overview": {
     key: "google-ai-overview",
     assistant: "Google AI Overviews",
-    label: "Google's AI Overview above the search results, via DataForSEO (counts as not named when Google shows none)",
+    label: "Google's AI Overview above the search results (optional: needs a DataForSEO account; counts as not named when Google shows none)",
     provider: "dataforseo",
     model: "google-ai-overview",
     web: "builtin",
@@ -79,7 +79,7 @@ export const SURFACES: Record<string, Surface> = {
   "google-ai-mode": {
     key: "google-ai-mode",
     assistant: "Google AI Mode",
-    label: "Google AI Mode, via DataForSEO",
+    label: "Google AI Mode (optional: needs a DataForSEO account)",
     provider: "dataforseo",
     model: "google-ai-mode",
     web: "builtin",

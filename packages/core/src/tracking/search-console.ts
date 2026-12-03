@@ -22,6 +22,8 @@ export type SearchConsoleData = {
   totals: Omit<SearchRow, "key">;
   pages: SearchRow[];
   queries: SearchRow[];
+  /** Which page was shown for which search (checks from before December 2026 don't have it). */
+  pairs?: { query: string; page: string; clicks: number; impressions: number; position: number }[];
 };
 
 type ApiResponse = { rows?: { keys?: string[]; clicks?: number; impressions?: number; ctr?: number; position?: number }[] };
@@ -64,7 +66,7 @@ export async function fetchSearchConsole(property: string, options: { now?: Date
       type: "web",
       ...(dimensions.length ? { dimensions, rowLimit: TOP_ROWS } : {}),
     });
-  const [totals, pages, queries] = await Promise.all([query([]), query(["page"]), query(["query"])]);
+  const [totals, pages, queries, both] = await Promise.all([query([]), query(["page"]), query(["query"]), query(["query", "page"])]);
   const total = totals.rows?.[0];
   return {
     property,
@@ -73,5 +75,8 @@ export async function fetchSearchConsole(property: string, options: { now?: Date
     totals: { clicks: total?.clicks ?? 0, impressions: total?.impressions ?? 0, ctr: total?.ctr ?? 0, position: total?.position ?? 0 },
     pages: (pages.rows ?? []).map(row),
     queries: (queries.rows ?? []).map(row),
+    pairs: (both.rows ?? [])
+      .filter((item) => (item.keys ?? []).length >= 2)
+      .map((item) => ({ query: item.keys![0], page: item.keys![1], clicks: item.clicks ?? 0, impressions: item.impressions ?? 0, position: item.position ?? 0 })),
   };
 }

@@ -165,11 +165,14 @@ Commands:
       --push          With --next: push its branch and open the pull request
       --done <id>     Mark one done by hand; --dismiss <id> to drop it
       --json          Print the queue as JSON
-  topics          Keyword research that keeps the content plan supplied:
-                  ideas from seed terms (DataForSEO, your own account), none
-                  that repeat a piece already planned or a page you have,
-                  each checked against today's results, added to the plan.
-                  Without --yes it shows what's stored and quotes.
+  topics          Topics that keep the content plan supplied: Google's
+                  suggestions for your seed terms, searches Search Console
+                  shows you for, and the competitors AI recommends (all
+                  free), picked by your writing model (pennies; rules
+                  without a key). None repeat a piece already planned or a
+                  page you have. A DataForSEO login, if you have one, adds
+                  search volumes. Without --yes it shows what's stored and
+                  quotes.
       --seeds <terms> Comma-separated seed terms (default: kept from before,
                       or proposed from your profile and facts)
       --count <n>     How many new topics (default: two weeks at your pace)

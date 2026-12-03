@@ -62,14 +62,24 @@ explain the plan to the owner.
 ## Topics that don't run out
 
 The plan's own sources (the questions AI doesn't answer with the
-business, Search Console, changed facts) run out at a fast pace. With
-DataForSEO set up, `npx answerkit topics` (quote first, then `--yes`)
-adds topics people search for: ideas from a few seed terms, never the
-same topic as a buyer question, a planned piece or an existing page, each
-checked against today's results. Ask the owner for seed terms if the
+business, Search Console, changed facts) run out at a fast pace.
+`npx answerkit topics` (quote first, then `--yes`) adds topics people
+search for, with no extra account: Google's search suggestions for a few
+seed terms, searches Search Console shows the site for, and "X
+alternatives" and "brand vs X" for the competitors AI recommends. The
+writing model picks what the business's buyers would search (a few
+cents; simple rules pick, free, without a key). None is the same topic
+as a buyer question, a planned piece or an existing page; one the site
+already shows for becomes a refresh of that page.
+
+Each topic says where its evidence comes from, in words: "Google
+suggests it", "shown 340 times in Google search", a competitor, or
+"proposed by the writing model, no search evidence". Don't add numbers
+the kit didn't give: search volumes appear only if the owner has a
+DataForSEO account in `.env`. Ask the owner for seed terms if the
 proposed ones miss the point (`--seeds "term, term"`); they're kept for
 next time. Scheduled writing days do this by themselves when fewer than
-two weeks of pages are left.
+two weeks of pages are left (`keywords: research: false` turns it off).
 
 ## Reference
 

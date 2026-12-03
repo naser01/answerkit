@@ -145,7 +145,9 @@ export function candidates(inputs: PlanInputs): Candidate[] {
   }
   for (const topic of inputs.topics ?? []) {
     const title = topic.keyword.charAt(0).toUpperCase() + topic.keyword.slice(1);
-    const searches = `${topic.volume ?? "?"} searches a month${topic.difficulty === null ? "" : `, difficulty ${topic.difficulty} of 100`}`;
+    // Evidence in words (Google suggests it, shown N times in Search Console, ...); numbers only where a source gave them.
+    const why = `${topic.evidence}${topic.difficulty === null || topic.difficulty === undefined ? "" : `; difficulty ${topic.difficulty} of 100`}`;
+    const ranks = topic.own ? (topic.own.rank ? `ranks #${topic.own.rank}` : "already shows for it") : "";
     out.push({
       fingerprint: `keyword:${topic.keyword}`,
       // The site already ranks for it: improve that page rather than write a second one.
@@ -155,12 +157,23 @@ export function candidates(inputs: PlanInputs): Candidate[] {
       targetQuestions: [{ id: null, text: topic.keyword }],
       format: topic.own ? "Page improvement" : formatFor(topic.intent, topic.keyword),
       reason: topic.own
-        ? `People search "${topic.keyword}" (${searches}) and the site's page ranks #${topic.own.rank}: improve it instead of adding a second page on the topic.`
-        : `People search "${topic.keyword}" (${searches}) and the site has no page on it. Top results today: ${topic.serp.slice(0, 3).map((result) => result.domain).join(", ") || "not checked"}.`,
+        ? `A search topic: "${topic.keyword}" (${why}), and the site's page ${ranks}: improve it instead of adding a second page on the topic.`
+        : `A search topic: "${topic.keyword}" (${why}), and the site has no page on it.${topic.serp.length ? ` Top results today: ${topic.serp.slice(0, 3).map((result) => result.domain).join(", ")}.` : ""}`,
       score: topicScore(topic),
       intent: topic.intent,
       page: topic.own?.url ?? null,
-      evidence: { keyword: topic.keyword, volume: topic.volume, difficulty: topic.difficulty, intent: topic.intent, cpc: topic.cpc, serp: topic.serp.slice(0, 5), checkedAt: topic.foundAt },
+      evidence: {
+        keyword: topic.keyword,
+        sources: topic.sources,
+        evidence: topic.evidence,
+        impressions: topic.impressions,
+        volume: topic.volume,
+        difficulty: topic.difficulty,
+        intent: topic.intent,
+        cpc: topic.cpc,
+        serp: topic.serp.slice(0, 5),
+        checkedAt: topic.foundAt,
+      },
     });
   }
   for (const { change, pages } of inputs.facts) {

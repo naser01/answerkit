@@ -1,7 +1,7 @@
 ---
 name: answerkit-addons
-description: Sets up and uses Answerkit's optional add-ons. Keyword data from DataForSEO gives search volume, difficulty and today's top results. Google Analytics shows the visits AI assistants send to each page. Bing Webmaster Tools gives Bing clicks and searches. An AI crawler report from server or CDN logs shows which crawlers fetched which pages, checked against their published addresses. An assistant connector (MCP) lets Claude or another assistant read the workspace and run the kit's jobs. Use when the owner asks about keyword volume, AI traffic in Analytics, Bing, which AI bots visit the site, or using Answerkit from their chat assistant.
-compatibility: Needs Node.js 22 or newer and an Answerkit workspace. Keyword data needs a DataForSEO account; Analytics needs a Google service account; Bing needs a Bing Webmaster Tools API key; the crawler report needs access logs. All are optional.
+description: Sets up and uses Answerkit's optional add-ons. Keyword data, for owners with a DataForSEO account, gives search volume, difficulty and today's top results. Google Analytics shows the visits AI assistants send to each page. Bing Webmaster Tools gives Bing clicks and searches. An AI crawler report from server or CDN logs shows which crawlers fetched which pages, checked against their published addresses. An assistant connector (MCP) lets Claude or another assistant read the workspace and run the kit's jobs. Use when the owner asks about keyword volume, AI traffic in Analytics, Bing, which AI bots visit the site, or using Answerkit from their chat assistant.
+compatibility: Needs Node.js 22 or newer and an Answerkit workspace. Keyword data needs a DataForSEO account (paid; nothing else in the kit needs one); Analytics needs a Google service account; Bing needs a Bing Webmaster Tools API key; the crawler report needs access logs. All are optional.
 ---
 
 # Add-ons

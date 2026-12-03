@@ -3,6 +3,7 @@ import { costUsd } from "../pricing.ts";
 import { structured as structuredOpenAI } from "../providers/openai.ts";
 import { structured as structuredOpenRouter } from "../providers/openrouter.ts";
 import type { Piece } from "../planning/plan.ts";
+import { PICK_INSTRUCTIONS, type TopicPicker } from "../planning/topics.ts";
 import type { Profile } from "../workspace/formats.ts";
 import type { EditorCheck } from "./editor.ts";
 import type { Format } from "./formats.ts";
@@ -164,6 +165,38 @@ export function seedProposer(model = DEFAULT_WRITER_MODEL): ((input: string, ins
       schema: { type: "object", additionalProperties: false, required: ["seeds"], properties: { seeds: { type: "array", items: { type: "string" } } } },
     });
     return { seeds: (data.seeds ?? []).map((seed) => seed.trim().toLowerCase()).filter((seed) => seed && seed.split(/\s+/).length <= 5).slice(0, 10), costUsd: spent };
+  };
+}
+
+/** Picks topics from the free sources' candidates with the writing model (about a cent), or null without a key. */
+export function topicPicker(model = DEFAULT_WRITER_MODEL): TopicPicker | null {
+  loadEnv();
+  const viaOpenAI = Boolean(process.env.OPENAI_API_KEY);
+  if (!viaOpenAI && !process.env.OPENROUTER_API_KEY) return null;
+  const routed = viaOpenAI ? model.replace(/^openai\//, "") : model.includes("/") ? model : `openai/${model}`;
+  const item = {
+    type: "object",
+    additionalProperties: false,
+    required: ["keyword", "intent"],
+    properties: { keyword: { type: "string" }, intent: { type: "string", enum: ["informational", "commercial"] } },
+  };
+  return async (material, candidates, wanted) => {
+    const call = viaOpenAI ? structuredOpenAI : structuredOpenRouter;
+    const { data, costUsd: spent } = await call<{ picked: { keyword: string; intent: string }[]; proposed: { keyword: string; intent: string }[] }>({
+      model: routed,
+      instructions: PICK_INSTRUCTIONS,
+      input: [
+        material,
+        "",
+        `PICK: up to ${wanted}, best first. PROPOSE: at most ${Math.max(1, Math.ceil(wanted / 3))}, only ideas none of the candidates cover.`,
+        "",
+        "CANDIDATES (keyword: evidence):",
+        ...candidates.map((candidate) => `- ${candidate.keyword}: ${candidate.evidence}`),
+      ].join("\n"),
+      name: "topics",
+      schema: { type: "object", additionalProperties: false, required: ["picked", "proposed"], properties: { picked: { type: "array", items: item }, proposed: { type: "array", items: item } } },
+    });
+    return { picked: data.picked ?? [], proposed: (data.proposed ?? []).slice(0, Math.max(1, Math.ceil(wanted / 3))), costUsd: spent };
   };
 }
 

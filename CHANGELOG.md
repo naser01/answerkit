@@ -17,7 +17,18 @@ version, and so does the kit (`kit.md`).
   combined with weekdays). `answerkit status` shows the next re-check.
 - New skill, answerkit-proof, with a case study template that keeps
   clients anonymous unless they've agreed to be named.
-- Google's AI answers (stage A13): two more assistants through DataForSEO,
+- Nothing in the kit needs a paid data account. New topics come from
+  Google's search suggestions (free, no key, kept a week), the searches
+  Search Console shows the site for (with the page that ranked) and
+  "X alternatives" and "brand vs X" for the competitors AI recommends.
+  The writing model picks what buyers would search (a few cents; simple
+  rules without a key), and each topic says where its evidence comes
+  from, in words, with no invented numbers. A DataForSEO login, if you
+  have one, adds search volumes and difficulty. `or-gemini-web` is now
+  labelled as what it is: Google's Gemini answering from Google Search.
+  Two topics now differ when one says "best" or "vs" and the other doesn't.
+- Optional, for those with a DataForSEO account: Google's AI answers
+  (stage A13) as two more assistants,
   `google-ai-overview` (the AI Overview above Google's results; when
   Google shows none, it counts as not naming anyone, and the report says
   for how many searches it showed one) and `google-ai-mode`. About $0.004
@@ -34,9 +45,9 @@ version, and so does the kit (`kit.md`).
 - A daily pace (stage A11): `daily` for every day in `content: days` and
   the schedule; `per_week` up to 21.
 - Topics that don't run out: `answerkit topics` adds topics people search
-  for (DataForSEO), none repeating a buyer question, a planned piece, a
-  page the site has or a topic found before, each checked against
-  today's results; a topic the site already ranks for becomes a refresh.
+  for, none repeating a buyer question, a planned piece, a page the site
+  has or a topic found before; a topic the site already ranks for becomes
+  a refresh.
   Scheduled writing days do it by themselves when the plan runs low.
 - A fix a day: `answerkit fixes` turns the audit into a queue and makes
   the next fix (plain steps with the exact change, or a draft pull

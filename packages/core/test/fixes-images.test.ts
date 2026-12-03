@@ -22,6 +22,8 @@ function workspace(settings = "") {
   const edit = (file: string, change: (text: string) => string) => fs.writeFileSync(path.join(dir, file), change(fs.readFileSync(path.join(dir, file), "utf8")));
   edit("profile.yaml", (text) => text.replace(/^name: ""$/m, 'name: "Acme Books"').replace(/^summary: ""$/m, 'summary: "Bookkeeping for online shops."'));
   if (settings) edit("answerkit.yaml", (text) => `${text.replace(/^schedule:\n(?:  .*\n)+/m, "")}\n${settings}`);
+  // Topic finding asks Google; these tests stay offline.
+  if (!settings.includes("keywords:")) fs.appendFileSync(path.join(dir, "answerkit.yaml"), "\nkeywords:\n  research: false\n");
   return dir;
 }
 

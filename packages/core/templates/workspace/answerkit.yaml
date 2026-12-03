@@ -10,11 +10,12 @@ format: 1
 #   openai-terra-web     ChatGPT on a larger model, with web search (OPENAI_API_KEY)
 #   openai-luna-memory   ChatGPT without search, from the model's memory (OPENAI_API_KEY)
 #   or-perplexity-sonar  Perplexity (OPENROUTER_API_KEY)
-#   or-gemini-web        Gemini, with web search (OPENROUTER_API_KEY)
+#   or-gemini-web        Google's Gemini, answering from Google Search (OPENROUTER_API_KEY)
 #   or-claude-web        Claude, with web search (OPENROUTER_API_KEY)
 #   or-grok-web          Grok, with web search (OPENROUTER_API_KEY)
-#   google-ai-overview   Google's AI Overviews above the results (DATAFORSEO_LOGIN)
-#   google-ai-mode       Google AI Mode (DATAFORSEO_LOGIN)
+#   Optional, for those with a DataForSEO account (DATAFORSEO_LOGIN):
+#   google-ai-overview   Google's AI Overviews above the results
+#   google-ai-mode       Google AI Mode
 assistants:
   - openai-luna-web
   - or-perplexity-sonar
@@ -44,12 +45,14 @@ caps:
 # Bing clicks and impressions, from Bing Webmaster Tools: the site as Bing
 # lists it. Needs BING_WEBMASTER_API_KEY in .env.
 # bing: https://www.example.com/
-# Keyword data (npx answerkit keywords): where searches are counted.
-# Needs DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in .env.
+# Topics (npx answerkit topics) keep the content plan supplied, from Google's
+# suggestions, Search Console and the competitors AI recommends: no account
+# needed. Where and in which language to look:
 # keywords:
 #   location: United States
 #   language: en
-#   research: true             # keep the content plan supplied with topics (npx answerkit topics)
+#   research: true             # false: no new topics on writing days
+#   # Only with a DataForSEO login in .env (optional, paid): search volumes, and
 #   max_difficulty: 60         # leave out terms harder to rank for than this (0 to 100)
 #   min_volume: 10             # and those searched less often than this a month
 

@@ -59,6 +59,12 @@ Gemini, Claude and Grok), or both. Type them in yourself; don't paste keys
 into a chat with your agent. The workspace's `.gitignore` keeps `.env` out
 of git.
 
+That's all the kit needs. Google is covered by Gemini answering from
+Google Search (through OpenRouter), and new topics for the plan come from
+Google's search suggestions and Search Console, free. Paid data accounts
+such as DataForSEO are optional extras; [docs/costs.md](docs/costs.md)
+lists them and what each adds.
+
 Check the setup:
 
 ```sh
@@ -224,14 +230,15 @@ under `schedule:` in `answerkit.yaml`; see
 All optional; with none set up, everything above works the same.
 
 ```sh
-npx answerkit keywords "client intake software" --serp   # quote; --yes fetches (DataForSEO, your account)
+npx answerkit keywords "client intake software" --serp   # quote; --yes fetches (needs a DataForSEO account)
 npx answerkit crawlers /var/log/nginx/access.log*         # which AI crawlers fetched what, verified
 npx answerkit mcp                                         # the workspace for Claude Desktop or another MCP client
 ```
 
-- **Keyword data:** monthly searches, cost per click, difficulty and
-  today's top results, shown in the research packs. Paid, quoted first,
-  within your caps.
+- **Keyword data:** for those with a DataForSEO account, monthly
+  searches, cost per click, difficulty and today's top results, shown in
+  the research packs and added to new topics. Paid, quoted first, within
+  your caps.
 - **AI visits:** with `analytics:` in answerkit.yaml, each check's report
   shows the visits ChatGPT, Perplexity, Gemini, Copilot and Claude sent to
   each page (Google Analytics 4).
@@ -309,7 +316,7 @@ The formats are described in
 | `npx answerkit status [--json]` | The last run, this month's spending against the cap, the next tracking and writing days, and what's waiting for you |
 | `npx answerkit keywords [term...] [--serp] [--yes]` | Quotes, then (with `--yes`) fetches monthly searches, cost per click, difficulty and top results from DataForSEO; without terms, shows what's stored |
 | `npx answerkit crawlers <log...> [--offline]` | Reports which search and AI crawlers fetched which pages, from access logs, verified against their published addresses |
-| `npx answerkit topics [--seeds <terms>] [--count <n>] [--yes]` | Keyword research that keeps the content plan supplied, every topic new and checked against today's results |
+| `npx answerkit topics [--seeds <terms>] [--count <n>] [--yes]` | New topics that keep the content plan supplied, from Google's suggestions, Search Console and the competitors AI recommends, each with its evidence; none repeat what's planned or published |
 | `npx answerkit fixes [--next] [--done <id>]` | The fix-a-day queue from the audit; `--next` makes today's fix |
 | `npx answerkit images <piece>` | Draws a piece's cover in the site's colours and charts from its tables |
 | `npx answerkit proof [--json]` | Writes what changed since the baseline to `proof/`: the first check against the latest, each published page's re-checks, the audit then and now, the cost, and what didn't work |

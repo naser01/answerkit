@@ -10,7 +10,7 @@ format: 1
 #   openai-terra-web     ChatGPT on a larger model, with web search (OPENAI_API_KEY)
 #   openai-luna-memory   ChatGPT without search, from the model's memory (OPENAI_API_KEY)
 #   or-perplexity-sonar  Perplexity (OPENROUTER_API_KEY)
-#   or-gemini-web        Gemini, with web search (OPENROUTER_API_KEY)
+#   or-gemini-web        Google's Gemini, answering from Google Search (OPENROUTER_API_KEY)
 #   or-claude-web        Claude, with web search (OPENROUTER_API_KEY)
 #   or-grok-web          Grok, with web search (OPENROUTER_API_KEY)
 assistants:
@@ -40,8 +40,9 @@ caps:
 # Bing clicks and impressions, from Bing Webmaster Tools: the site as Bing
 # lists it. Needs BING_WEBMASTER_API_KEY in .env.
 # bing: https://www.example.com/
-# Keyword data (npx answerkit keywords): where searches are counted.
-# Needs DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in .env.
+# Topics (npx answerkit topics) keep the content plan supplied, from Google's
+# suggestions, Search Console and the competitors AI recommends: no account
+# needed. Where and in which language to look:
 # keywords:
 #   location: United States
 #   language: en

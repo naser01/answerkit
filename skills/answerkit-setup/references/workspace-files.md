@@ -41,7 +41,7 @@ Run it again at any time: it adds missing files and never overwrites.
 | `cache/` | Locks; on this computer, the scheduled run's script and its output, `run.log` (git-ignored) | The command |
 | `keywords/keywords.json`, `keywords.md` | Keyword data: monthly searches, cost per click, difficulty, top results | `answerkit keywords` |
 | `crawlers/<date>.md`, `.json` | An AI crawler report from access logs | `answerkit crawlers` |
-| `keywords/topics.json` | Topics found by keyword research for the plan, with the seeds, and the ideas left out and why | `answerkit topics` |
+| `keywords/topics.json` | Topics found for the plan, each with where its evidence comes from, the seeds, and the ideas left out and why | `answerkit topics` |
 | `fixes/fixes.json`, `fixes/<date>-<name>.md` | The fix-a-day queue, and each day's fix with its exact change | `answerkit fixes` |
 | `content/<piece>/images/` | The piece's cover and charts (SVG), with `images.json` (alt text) | `answerkit images` |
 | `proof/<date>.md`, `.json` | What changed since the baseline, and what didn't work | `answerkit proof` |
@@ -87,10 +87,11 @@ account (below) added to the property as a user.
 
 Assistant keys: `openai-luna-web`, `openai-terra-web`, `openai-luna-memory`
 (need `OPENAI_API_KEY`); `or-perplexity-sonar`, `or-gemini-web`,
-`or-claude-web`, `or-grok-web` (need `OPENROUTER_API_KEY`); `google-ai-overview`
-(Google's AI Overviews, counted as not naming anyone when Google shows
-none) and `google-ai-mode` (need `DATAFORSEO_LOGIN` and
-`DATAFORSEO_PASSWORD`). Where Google is searched from comes from
+`or-claude-web`, `or-grok-web` (need `OPENROUTER_API_KEY`; `or-gemini-web`
+is Google's Gemini answering from Google Search). Optional, for owners
+with a DataForSEO account: `google-ai-overview` (Google's AI Overviews,
+counted as not naming anyone when Google shows none) and `google-ai-mode`
+(need `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD`). Where Google is searched from comes from
 `keywords: location` and `language`.
 
 ## profile.yaml

@@ -11,6 +11,25 @@ caps:
   per_month_usd: 10   # everything in a calendar month (UTC)
 ```
 
+## What you need
+
+Everything in the kit works with an OpenAI key, an OpenRouter key, or
+both. That includes Google: the `or-gemini-web` assistant is Google's
+Gemini answering from Google Search, through OpenRouter. And it includes
+new topics for the plan, which come from Google's search suggestions,
+Search Console and the competitors your checks find.
+
+Some extras need an account of their own. None is needed for anything
+above; add one only if you already have it or want what it adds.
+
+| Optional extra | Account it needs | What it adds |
+|---|---|---|
+| Search Console in reports, and its searches as topics | A Google service account (free) | Google clicks, impressions and positions |
+| AI visits per page | A Google service account (free) | Visits from ChatGPT, Perplexity, Gemini and others, from Google Analytics 4 |
+| Bing data | A Bing Webmaster Tools key (free) | Bing clicks, impressions and searches |
+| Search volumes and difficulty (`keywords`, and on topics) | DataForSEO (paid, prepaid) | Monthly searches, cost per click, difficulty, today's top results |
+| Google's AI Overviews and AI Mode as assistants | DataForSEO (paid, prepaid) | The AI Overview above Google's results, and AI Mode |
+
 ## Free
 
 - `init`, `kit`, `learn`, `voice`, `evidence`, `export`, `doctor`
@@ -22,17 +41,21 @@ caps:
 - `crawlers`, `mcp`, `images` (covers and charts are drawn on your computer)
 - Search Console, Google Analytics and Bing data in reports. Each needs
   its own setup, but none charges.
+- Finding topic candidates (`topics`): Google's search suggestions,
+  Search Console and the competitors from your checks. With no writing
+  key, simple rules pick from them and a round costs nothing.
 
 ## Paid
 
 | What | Who charges | Typically |
 |---|---|---|
 | The AI visibility check (`check --yes`) | OpenAI and OpenRouter | About $0.02 an answer. Ten questions on two assistants, twice each, is 40 answers, about $0.80. |
-| Google's AI Overviews or AI Mode in a check (`google-ai-overview`, `google-ai-mode`) | DataForSEO | About $0.004 a question, about a sixth of a ChatGPT answer |
+| Optional: Google's AI Overviews or AI Mode in a check (`google-ai-overview`, `google-ai-mode`) | DataForSEO | About $0.004 a question, about a sixth of a ChatGPT answer |
 | Finding brands in each answer | OpenAI or OpenRouter | About $0.001 an answer, included in the quote |
 | Writing a page through the API (`run`, when no agent is present) | OpenAI or OpenRouter | About $0.04 a draft; at most about $0.55 with two revisions |
-| Keyword data (`keywords --yes`) | DataForSEO | About $0.09 for a few terms; $0.002 a term more for top results |
-| New topics for the plan (`topics --yes`, or by itself on a schedule) | DataForSEO, and the writing model for seed terms | About $0.05 a round of 200 ideas, 14 topics checked |
+| New topics for the plan (`topics --yes`, or by itself on a schedule) | OpenAI or OpenRouter: the writing model picks from the candidates | A few cents a round with the default writing model; nothing with rules |
+| Optional: search volumes for those topics | DataForSEO | About $0.09 a round, plus $0.002 a topic for today's top results |
+| Optional: keyword data (`keywords --yes`) | DataForSEO | About $0.09 for a few terms; $0.002 a term more for top results |
 | A fix's suggested title or description (`fixes --next`) | OpenAI or OpenRouter | A fraction of a cent |
 
 These are examples from real runs in late 2026. The quote uses list

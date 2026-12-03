@@ -28,7 +28,7 @@ function workspace(name: string, settings = "") {
   const edit = (file: string, change: (text: string) => string) => fs.writeFileSync(path.join(dir, file), change(fs.readFileSync(path.join(dir, file), "utf8")));
   edit("profile.yaml", (text) => text.replace(/^name: ""$/m, 'name: "Acme Books"').replace(/^languages: \[\]$/m, "languages: [en]"));
   edit("questions.yaml", (text) => text.replace(/^questions: \[\]$/m, `questions:\n${QUESTIONS.map((question) => `  - text: "${question}"\n    intent: pricing`).join("\n")}`));
-  edit("answerkit.yaml", (text) => `${text.replace(/^answers_per_question: 2$/m, "answers_per_question: 1").replace(/^assistants:\n(?:  - .*\n)+/m, "assistants:\n  - openai-luna-web\n").replace(/^  per_week: 2$/m, "  per_week: 1")}\n${settings}`);
+  edit("answerkit.yaml", (text) => `${text.replace(/^answers_per_question: 2$/m, "answers_per_question: 1").replace(/^assistants:\n(?:  - .*\n)+/m, "assistants:\n  - openai-luna-web\n").replace(/^  per_week: 2$/m, "  per_week: 1")}\n${settings}${settings.includes("keywords:") ? "" : "\nkeywords:\n  research: false\n"}`);
   fs.writeFileSync(path.join(dir, "facts.md"), "# Facts\n\n## Prices\n\n- Acme Books keeps the books of online shops from $49 a month [source: pricing page]\n- The Growth plan is $99 a month [source: pricing page]\n");
   return dir;
 }

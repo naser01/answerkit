@@ -2,6 +2,10 @@
 
 ## Keyword data (DataForSEO)
 
+Only for owners who have a DataForSEO account or want one: nothing else in
+the kit needs it. New topics for the plan and Google's AI answers (Gemini
+answering from Google Search) work without it.
+
 1. Make an account at dataforseo.com and add funds (new accounts get a
    small free credit).
 2. In app.dataforseo.com > API Access, copy the API login and API password.

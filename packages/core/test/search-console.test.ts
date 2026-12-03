@@ -34,10 +34,13 @@ describe("Google Search Console", () => {
         if (dimensions[0] === "page") {
           return { rows: [{ keys: ["https://example.com/pricing"], clicks: 80, impressions: 1500, ctr: 0.0533, position: 6.1 }] };
         }
+        if (dimensions.length === 2) return { rows: [{ keys: ["example pricing", "https://example.com/pricing"], clicks: 40, impressions: 300, ctr: 0.1333, position: 2.4 }] };
         return { rows: [{ keys: ["example pricing"], clicks: 40, impressions: 300, ctr: 0.1333, position: 2.4 }, { keys: ["analytics for shops"], impressions: 900 }] };
       },
     });
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, 4);
+    assert.deepEqual(requests[3].body, { startDate: "2026-11-01", endDate: "2026-11-28", type: "web", dimensions: ["query", "page"], rowLimit: 50 });
+    assert.deepEqual(data.pairs, [{ query: "example pricing", page: "https://example.com/pricing", clicks: 40, impressions: 300, position: 2.4 }]);
     assert.equal(requests[0].url, "https://searchconsole.googleapis.com/webmasters/v3/sites/sc-domain%3Aexample.com/searchAnalytics/query");
     assert.deepEqual(requests[1].body, { startDate: "2026-11-01", endDate: "2026-11-28", type: "web", dimensions: ["page"], rowLimit: 50 });
     assert.deepEqual(data.totals, { clicks: 120, impressions: 4000, ctr: 0.03, position: 14.2 });

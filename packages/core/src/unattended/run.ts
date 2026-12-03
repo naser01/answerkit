@@ -19,7 +19,8 @@ import { fetchExtras } from "../addons/extras.ts";
 import { appendLog, FILES } from "../workspace/files.ts";
 import { parseLog } from "../workspace/formats.ts";
 import { loadWorkspace, type Workspace } from "../workspace/load.ts";
-import { apiWriter, draftWithApi, pageSuggester, reviseWithApi, seedProposer, writingWorstCase, type Writer, type WritingMaterial } from "../writing/api-writer.ts";
+import { apiWriter, draftWithApi, pageSuggester, reviseWithApi, seedProposer, topicPicker, writingWorstCase, type Writer, type WritingMaterial } from "../writing/api-writer.ts";
+import { loadTopics, type TopicPicker } from "../planning/topics.ts";
 import { findTopics, topicsQuote } from "../planning/find-topics.ts";
 import { runAudit, saveAudit } from "../audit/audit.ts";
 import type { AuditFetcher } from "../audit/http.ts";
@@ -60,13 +61,14 @@ export type RunOptions = {
   writer?: Writer | null;
   fetcher?: Fetcher;
   publishFetcher?: typeof fetch;
-  /** For tests: keyword research's requests, and the seed proposal. */
+  /** For tests: topic finding's requests (Google's suggestions, DataForSEO), the seed proposal and the model's pick. */
   keywordFetcher?: typeof fetch;
   /** For tests: the audit's requests, pages read for a fix, and the fix's title suggestions. */
   auditFetch?: AuditFetcher;
   pageFetcher?: Fetcher;
   suggest?: Suggest | null;
   proposeSeeds?: ((input: string, instructions: string) => Promise<{ seeds: string[]; costUsd: number }>) | null;
+  pickTopics?: TopicPicker | null;
   checkLink?: (url: string) => Promise<LinkStatus>;
   log?: (line: string) => void;
 };
@@ -227,26 +229,43 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
   };
   const worst = writer ? writingWorstCase(model) : 0;
 
-  // Topics that don't run out: with fewer than two weeks of new pages left, keyword research adds more (when it's set up).
+  // Topics that don't run out: with fewer than two weeks of new pages left, a round of topic finding adds more.
+  // Google's suggestions and Search Console are free; the writing model picks (rules do without a key);
+  // a DataForSEO login, if there is one, adds search volumes. Needs buyer questions or seed terms to start from.
   const left = made.plan.pieces.filter((piece) => piece.kind === "new_page" && (piece.status === "planned" || piece.status === "researched")).length;
   const needed = loaded.settings.content.perWeek * 2 - left;
   const login = process.env.DATAFORSEO_LOGIN;
   const password = process.env.DATAFORSEO_PASSWORD;
-  if (needed > 0 && loaded.settings.keywords.research && login && password) {
-    if (topicsQuote(needed) > cap()) {
-      steps.push({ job: "topics", outcome: "stopped", detail: "keyword research could go over the spending cap", spentUsd: 0 });
+  const startable = loaded.questions.length > 0 || loadTopics(workspace).seeds.length > 0;
+  if (needed > 0 && loaded.settings.keywords.research && startable) {
+    const propose = options.proposeSeeds === undefined ? (model === "none" ? null : seedProposer(model)) : options.proposeSeeds;
+    const pick = options.pickTopics === undefined ? (model === "none" ? null : topicPicker(model)) : options.pickTopics;
+    const dataforseo = login && password ? { login, password } : null;
+    if (topicsQuote(needed, { model: propose || pick ? model : null, dataforseo: Boolean(dataforseo) }) > cap()) {
+      steps.push({ job: "topics", outcome: "stopped", detail: "finding topics could go over the spending cap", spentUsd: 0 });
     } else {
       try {
         const found = await findTopics(workspace, {
           wanted: needed,
-          login,
-          password,
-          propose: options.proposeSeeds === undefined ? (model === "none" ? null : seedProposer(model)) : options.proposeSeeds,
+          propose,
+          pick,
+          dataforseo,
           fetcher: options.keywordFetcher,
+          // A test's saved answers need no pause between requests.
+          suggestDelayMs: options.keywordFetcher ? 0 : undefined,
           now,
         });
         const replanned = await makePlan(workspace, { now });
-        steps.push({ job: "topics", outcome: "done", detail: `${found.added.length} new topic(s) from keyword research; ${replanned.added.length} added to the plan`, spentUsd: found.spentUsd });
+        const notes = [
+          found.suggestionsBlocked ? "Google's suggestions didn't answer, so the round went without some of them" : "",
+          found.dataforseoProblem ? `DataForSEO: ${found.dataforseoProblem}` : "",
+        ].filter(Boolean);
+        steps.push({
+          job: "topics",
+          outcome: "done",
+          detail: `${found.added.length} new topic(s), picked by ${found.pickedBy === "model" ? "the writing model" : "simple rules"} from ${found.found.candidates} candidates; ${replanned.added.length} added to the plan${notes.length ? `. ${notes.join(". ")}` : ""}`,
+          spentUsd: found.spentUsd,
+        });
       } catch (error) {
         steps.push({ job: "topics", outcome: "failed", detail: (error as Error).message, spentUsd: 0 });
       }

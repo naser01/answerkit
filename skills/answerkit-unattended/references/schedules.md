@@ -40,11 +40,14 @@ schedule:
 ```
 
 - **Topics don't run out.** On writing days, when fewer than two weeks
-  of new pages are left in the plan, keyword research adds more (with
-  DataForSEO set up and `keywords: research` on). New topics never
-  repeat a buyer question, a planned piece, a page the site has or a
-  topic found before, and each is checked against today's results; one
-  the site already ranks for becomes a refresh of that page.
+  of new pages are left in the plan, a round of topic finding adds more:
+  Google's search suggestions, Search Console and the competitors AI
+  recommends, picked by the writing model (simple rules without a key).
+  No extra account; `keywords: research: false` turns it off. New topics
+  never repeat a buyer question, a planned piece, a page the site has or
+  a topic found before; one the site already shows for becomes a refresh
+  of that page. A DataForSEO login, if the owner has one, adds search
+  volumes.
 - **Images.** Each piece written gets a cover in the site's colours and a
   chart for each table of numbers, with alt text (`images:` in
   answerkit.yaml).
@@ -53,7 +56,7 @@ schedule:
   description, the structured data to paste), or a draft pull request
   for robots.txt and sitemap.xml on a static site (`format: html`).
 - **Cost.** Writing a page is about $0.04 to $0.10, a fix's suggestion a
-  fraction of a cent, a round of topics about $0.05, images nothing;
+  fraction of a cent, a round of topics a few cents, images nothing;
   checks are the expensive part.
 
 ## The schedulers

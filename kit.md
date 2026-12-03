@@ -46,7 +46,7 @@ workflows:
   - id: addons
     title: Add-ons
     skill: answerkit-addons
-    summary: Optional extras, each off until set up. Keyword data from DataForSEO, AI visits from Google Analytics, Bing Webmaster Tools, a crawler report from access logs that verifies crawlers against their published addresses, and an MCP connector so Claude or another assistant can use the workspace.
+    summary: Optional extras, each off until set up. Keyword data (a DataForSEO account), AI visits from Google Analytics, Bing Webmaster Tools, a crawler report from access logs that verifies crawlers against their published addresses, and an MCP connector so Claude or another assistant can use the workspace.
 uses:
   hosts:
     - registry.npmjs.org
@@ -60,6 +60,7 @@ uses:
     - api.webflow.com
     - api.indexnow.org
     - api.dataforseo.com
+    - suggestqueries.google.com
     - analyticsdata.googleapis.com
     - ssl.bing.com
     - openai.com
@@ -101,8 +102,9 @@ a connector for chat assistants.
 - Node.js 22 or newer.
 - The business's website address.
 - For tracking: an OpenAI key (ChatGPT), an OpenRouter key
-  (Perplexity, Gemini, Claude and Grok), or both. Optional: a Google
-  service account, for Search Console.
+  (Perplexity, Gemini, Claude and Grok), or both. That covers Google
+  too (Gemini answering from Google Search) and new topics for the plan.
+  Optional: a Google service account, for Search Console.
 
 The owner types the keys into the workspace's `.env` file. The agent never
 asks for a key in chat and never reads, prints or commits that file.

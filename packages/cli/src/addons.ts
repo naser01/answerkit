@@ -15,6 +15,8 @@ import {
   loadTopics,
   makePlan,
   seedProposer,
+  topicPicker,
+  topicsModelWorstCase,
   topicsQuote,
   cleanTerms,
   crawlerReport,
@@ -173,7 +175,7 @@ export async function proof(options: { dir?: string; json?: boolean }, style: St
   return 0;
 }
 
-/** `answerkit topics`: keyword research that keeps the content plan supplied. */
+/** `answerkit topics`: finds topics that keep the content plan supplied, from Google's suggestions, Search Console and the checks. */
 export async function topics(options: { dir?: string; seeds?: string; count?: string; yes?: boolean; json?: boolean }, style: Style) {
   const workspace = workspaceFrom(options.dir);
   useEnvFile(path.join(workspace, FILES.env));
@@ -182,38 +184,46 @@ export async function topics(options: { dir?: string; seeds?: string; count?: st
   const seeds = options.seeds ? options.seeds.split(",").map((seed) => seed.trim().toLowerCase()).filter(Boolean) : undefined;
   const wanted = options.count ? Number(options.count) : Math.max(1, loaded.settings.content.perWeek * 2);
   if (!Number.isInteger(wanted) || wanted < 1 || wanted > 50) throw new CliError("--count should be a number from 1 to 50.", 2);
-  const quote = topicsQuote(wanted);
+  const model = loaded.settings.schedule.writerModel;
+  const pick = model === "none" ? null : topicPicker(model);
+  const propose = model === "none" ? null : seedProposer(model);
   const login = process.env.DATAFORSEO_LOGIN;
   const password = process.env.DATAFORSEO_PASSWORD;
+  const dataforseo = login && password ? { login, password } : null;
+  const quote = topicsQuote(wanted, { model: pick ? model : null, dataforseo: Boolean(dataforseo) });
 
   if (!options.yes) {
     if (options.json) {
-      console.log(JSON.stringify({ seeds: seeds ?? stored.seeds, topics: stored.topics, quoteUsd: quote, wanted, ready: Boolean(login && password) }, null, 2));
+      console.log(JSON.stringify({ seeds: seeds ?? stored.seeds, topics: stored.topics, quoteUsd: quote, wanted, picker: pick ? "model" : "rules", dataforseo: Boolean(dataforseo) }, null, 2));
       return 0;
     }
     if (stored.topics.length) {
       console.log(`${stored.topics.length} topic${stored.topics.length === 1 ? "" : "s"} found so far (seeds: ${stored.seeds.join(", ") || "none"}):`);
-      for (const topic of stored.topics.slice(-15)) console.log(`  ${topic.keyword} · ${topic.volume ?? "?"}/month · difficulty ${topic.difficulty ?? "?"}${topic.own ? ` · the site ranks #${topic.own.rank}` : ""}`);
+      for (const topic of stored.topics.slice(-15)) console.log(`  ${topic.keyword} · ${topic.evidence}${topic.own ? ` · a refresh of ${topic.own.url}` : ""}`);
     }
-    console.log(`Finding ${wanted} more: about $${quote.toFixed(3)} at DataForSEO's list prices (ideas from ${seeds?.length ? "the seeds given" : stored.seeds.length ? "the stored seeds" : "seeds proposed from the profile"}, then today's results for each).`);
-    if (!login || !password) {
-      console.log(style.bold("Needs a DataForSEO account: put DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in .env yourself."));
-      return 1;
-    }
-    console.log(style.bold(`Nothing spent yet. To go ahead: npx answerkit topics${options.seeds ? ` --seeds "${options.seeds}"` : ""}${options.count ? ` --count ${options.count}` : ""} --yes`));
+    const sources = ["Google's suggestions", ...(loaded.settings.searchConsole ? ["Search Console"] : []), "the competitors AI recommends"];
+    console.log(`Finding ${wanted} more from ${sources.slice(0, -1).join(", ")} and ${sources[sources.length - 1]} (free), seeds ${seeds?.length ? "as given" : stored.seeds.length ? "kept from before" : pick ? "proposed from the profile" : "taken from the buyer questions"}.`);
+    console.log(
+      pick
+        ? `${model} picks what your buyers would search: at most $${topicsModelWorstCase(model).toFixed(3)}.`
+        : style.dim("No writing key in .env, so simple rules pick: free. With OPENAI_API_KEY or OPENROUTER_API_KEY, the writing model picks (pennies)."),
+    );
+    if (dataforseo) console.log(`DataForSEO adds search volumes, difficulty and today's top results: about $${(quote - (pick ? topicsModelWorstCase(model) : 0)).toFixed(3)}.`);
+    console.log(style.bold(`${quote ? `At most $${quote.toFixed(3)} in all; nothing spent yet` : "Costs nothing"}. To go ahead: npx answerkit topics${options.seeds ? ` --seeds "${options.seeds}"` : ""}${options.count ? ` --count ${options.count}` : ""} --yes`));
     return 0;
   }
 
-  if (!login || !password) throw new CliError("Keyword research needs DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in the workspace's .env. Add them yourself; never paste them into a chat.");
-  const month = await monthSpending(workspace);
-  const { perRunUsd, perMonthUsd } = loaded.settings.caps;
-  if (quote > perRunUsd) throw new CliError(`That could cost $${quote.toFixed(2)}, over the $${perRunUsd.toFixed(2)} per-run cap. Ask for fewer topics with --count.`);
-  if (month.total + quote > perMonthUsd) throw new CliError(`That could take this month's spending to $${(month.total + quote).toFixed(2)}, over the $${perMonthUsd.toFixed(2)} monthly cap.`);
+  if (quote > 0) {
+    const month = await monthSpending(workspace);
+    const { perRunUsd, perMonthUsd } = loaded.settings.caps;
+    if (quote > perRunUsd) throw new CliError(`That could cost $${quote.toFixed(2)}, over the $${perRunUsd.toFixed(2)} per-run cap. Ask for fewer topics with --count.`);
+    if (month.total + quote > perMonthUsd) throw new CliError(`That could take this month's spending to $${(month.total + quote).toFixed(2)}, over the $${perMonthUsd.toFixed(2)} monthly cap.`);
+  }
   let found;
   try {
-    found = await findTopics(workspace, { seeds, wanted, login, password, propose: seedProposer(loaded.settings.schedule.writerModel) });
+    found = await findTopics(workspace, { seeds, wanted, propose, pick, dataforseo });
   } catch (error) {
-    if (error instanceof KeywordError) throw new CliError(error.message);
+    if (error instanceof KeywordError || /^No seed terms/.test((error as Error).message)) throw new CliError((error as Error).message);
     throw error;
   }
   const made = await makePlan(workspace);
@@ -222,8 +232,15 @@ export async function topics(options: { dir?: string; seeds?: string; count?: st
     return 0;
   }
   console.log(`Seeds (${found.seedsFrom}): ${found.seeds.join(", ")}`);
-  console.log(`${found.added.length} new topic${found.added.length === 1 ? "" : "s"}, each checked against today's results; ${found.rejected.length} left out (repeats, too hard, too few searches, or not something to read).`);
-  for (const topic of found.added) console.log(`  ${topic.keyword} · ${topic.volume ?? "?"}/month · difficulty ${topic.difficulty ?? "?"}${topic.own ? ` · the site ranks #${topic.own.rank}: a refresh` : ""}`);
+  console.log(
+    `${found.found.candidates} candidate topics: ${found.found.suggestions} Google suggestion${found.found.suggestions === 1 ? "" : "s"}, ${found.found.searchConsole} search${found.found.searchConsole === 1 ? "" : "es"} from Search Console, ${found.found.competitors} competitor comparison${found.found.competitors === 1 ? "" : "s"}.`,
+  );
+  if (found.suggestionsBlocked) console.log(style.dim("Google's suggestions stopped answering partway; the rest of the round went without them (they're kept for a week, so the next round picks up)."));
+  console.log(
+    `${found.added.length} new topic${found.added.length === 1 ? "" : "s"}, picked by ${found.pickedBy === "model" ? model : "simple rules"}; ${found.rejected.length} left out as repeats of what's planned or published${dataforseo ? ", or outside the volume and difficulty limits" : ""}.`,
+  );
+  for (const topic of found.added) console.log(`  ${topic.keyword} · ${topic.evidence}${topic.own ? ` · a refresh of ${topic.own.url}` : ""}`);
+  if (found.dataforseoProblem) console.log(style.dim(`DataForSEO: ${found.dataforseoProblem} The topics were found without its numbers.`));
   console.log(`The plan now has ${made.added.length} more piece${made.added.length === 1 ? "" : "s"}. Spent $${found.spentUsd.toFixed(3)}.`);
   return 0;
 }
