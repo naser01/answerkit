@@ -38,6 +38,8 @@ export type CheckRun = {
   /** In report order. */
   questions: CheckQuestion[];
   plan: PlanItem[];
+  /** Where and in which language Google's AI answers are asked from (keywords: in answerkit.yaml). */
+  locale?: { location: string; language: string };
 };
 
 /** A job is one question asked once on one assistant: `<surface>/<question id>/<attempt>`. */

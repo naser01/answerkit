@@ -464,6 +464,39 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
     }
   }
 
+  // Google's AI answers (AI Overviews, AI Mode) go through DataForSEO: checked only when one is chosen.
+  const google = chosen.filter((surface) => SURFACES[surface]?.provider === "dataforseo");
+  if (google.length) {
+    const assistants = list([...new Set(google.map((surface) => SURFACES[surface].assistant))]);
+    const login = process.env.DATAFORSEO_LOGIN;
+    const password = process.env.DATAFORSEO_PASSWORD;
+    if (!login || !password) {
+      add({ id: "key:DATAFORSEO_LOGIN", status: "todo", title: `No DataForSEO login, so ${assistants} can't be asked.`, fix: `Add DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD (app.dataforseo.com > API Access) to ${envShown} yourself, or take ${list(google)} out of answerkit.yaml.` });
+    } else if (!online) {
+      add({ id: "key:DATAFORSEO_LOGIN", status: "ok", title: "DataForSEO login is set; not checked online." });
+      ready.push(...google);
+    } else {
+      try {
+        const response = await fetch("https://api.dataforseo.com/v3/appendix/user_data", { headers: { Authorization: `Basic ${Buffer.from(`${login}:${password}`).toString("base64")}` }, signal: AbortSignal.timeout(20_000) });
+        const body = (await response.json().catch(() => ({}))) as { status_code?: number; tasks?: { result?: { money?: { balance?: number } }[] }[] };
+        if (response.status === 401 || body.status_code === 40100) {
+          add({ id: "key:DATAFORSEO_LOGIN", status: "problem", title: "DataForSEO refused the login.", fix: "Use the API login and password from app.dataforseo.com > API Access." });
+        } else {
+          const balance = body.tasks?.[0]?.result?.[0]?.money?.balance;
+          ready.push(...google);
+          add(
+            typeof balance === "number" && balance < 0.05
+              ? { id: "key:DATAFORSEO_LOGIN", status: "warn", title: `DataForSEO login works, but its balance is $${balance.toFixed(2)}.`, fix: "Top it up at app.dataforseo.com, or Google's AI answers will fail." }
+              : { id: "key:DATAFORSEO_LOGIN", status: "ok", title: `DataForSEO login works${typeof balance === "number" ? `; balance $${balance.toFixed(2)}` : ""}.` },
+          );
+        }
+      } catch {
+        add({ id: "key:DATAFORSEO_LOGIN", status: "warn", title: "DataForSEO couldn't be reached to check the login.", fix: "Check your connection, or run doctor --offline." });
+        ready.push(...google);
+      }
+    }
+  }
+
   if (chosen.length) {
     const names = (keys: string[]) => list([...new Set(keys.map((surface) => SURFACES[surface].assistant))]);
     add(

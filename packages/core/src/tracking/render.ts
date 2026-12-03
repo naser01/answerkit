@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { BRAND, COLORS, tokensCss, WORDMARK } from "../brand.ts";
+import { NO_AI_OVERVIEW } from "../providers/dataforseo.ts";
 import { SURFACES } from "../surfaces.ts";
 import type { Rate } from "./report.ts";
 import type { SearchRow } from "./search-console.ts";
@@ -45,11 +46,18 @@ function headline(view: ReportView) {
 
 function caveats(view: ReportView) {
   const labels = view.report.assistants.map((item) => SURFACES[item.key]?.label ?? item.key);
-  return [
+  const lines = [
     `Answers come from the assistants' APIs (${labels.join("; ") || "none"}). What a person sees in each app can differ.`,
     "Answers vary from one ask to the next. A change smaller than the margin shown is within the usual variation between two samples this size.",
     "A brand counts as recommended when the answer presents it as a provider or product the reader could choose; brands are found by a model and checked against your brand list.",
   ];
+  // Google shows an AI Overview only for some searches; the rest count as not named.
+  const overviews = view.report.questions.flatMap((question) => question.answers.filter((answer) => answer.surfaceKey === "google-ai-overview"));
+  if (overviews.length) {
+    const shown = overviews.filter((answer) => answer.text !== NO_AI_OVERVIEW).length;
+    lines.push(`Google showed an AI Overview for ${shown} of ${overviews.length} searches; where it showed none, Google AI Overviews counts as not naming anyone.`);
+  }
+  return lines;
 }
 
 /* ---------------------------------------------------------------

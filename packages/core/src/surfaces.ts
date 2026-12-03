@@ -2,6 +2,7 @@ import { loadEnv } from "./env.ts";
 import { ask as askOpenAI } from "./providers/openai.ts";
 import { ask as askOpenRouter, openRouterBalance } from "./providers/openrouter.ts";
 import type { AskResult, WebMode } from "./providers/types.ts";
+import { askGoogle, GOOGLE_AI_PRICES, type GoogleLocale } from "./providers/dataforseo.ts";
 import { typicalUsd, worstCaseUsd } from "./pricing.ts";
 
 /**
@@ -13,7 +14,7 @@ export type Surface = {
   key: string;
   assistant: string;
   label: string;
-  provider: "openai" | "openrouter";
+  provider: "openai" | "openrouter" | "dataforseo";
   model: string;
   web: WebMode;
 };
@@ -67,6 +68,22 @@ export const SURFACES: Record<string, Surface> = {
     model: "anthropic/claude-sonnet-5.5",
     web: "plugin",
   },
+  "google-ai-overview": {
+    key: "google-ai-overview",
+    assistant: "Google AI Overviews",
+    label: "Google's AI Overview above the search results, via DataForSEO (counts as not named when Google shows none)",
+    provider: "dataforseo",
+    model: "google-ai-overview",
+    web: "builtin",
+  },
+  "google-ai-mode": {
+    key: "google-ai-mode",
+    assistant: "Google AI Mode",
+    label: "Google AI Mode, via DataForSEO",
+    provider: "dataforseo",
+    model: "google-ai-mode",
+    web: "builtin",
+  },
   "or-grok-web": {
     key: "or-grok-web",
     assistant: "Grok",
@@ -88,13 +105,13 @@ export function getSurface(key: string): Surface {
 
 /** The environment variable holding the API key a surface needs. */
 export function keyNameFor(surface: Surface) {
-  return surface.provider === "openai" ? "OPENAI_API_KEY" : "OPENROUTER_API_KEY";
+  return surface.provider === "openai" ? "OPENAI_API_KEY" : surface.provider === "dataforseo" ? "DATAFORSEO_LOGIN" : "OPENROUTER_API_KEY";
 }
 
 /** True when the API key this surface needs is configured. */
 export function isAvailable(surface: Surface) {
   loadEnv();
-  return Boolean(process.env[keyNameFor(surface)]);
+  return Boolean(process.env[keyNameFor(surface)]) && (surface.provider !== "dataforseo" || Boolean(process.env.DATAFORSEO_PASSWORD));
 }
 
 /** Below this balance (USD) OpenRouter surfaces are left out of a run. */
@@ -125,15 +142,19 @@ export async function runnableSurfaces(keys: string[]) {
   return { surfaces, skipped };
 }
 
-export function askOn(surface: Surface, question: string): Promise<AskResult> {
+export function askOn(surface: Surface, question: string, locale?: GoogleLocale): Promise<AskResult> {
+  if (surface.provider === "dataforseo") return askGoogle(surface.model as keyof typeof GOOGLE_AI_PRICES, question, { locale });
   const params = { model: surface.model, question, web: surface.web };
   return surface.provider === "openai" ? askOpenAI(params) : askOpenRouter(params);
 }
 
 export function worstCaseFor(surface: Surface) {
+  // Google's AI answers are priced per question; half again on top for a retry's headroom.
+  if (surface.provider === "dataforseo") return GOOGLE_AI_PRICES[surface.model as keyof typeof GOOGLE_AI_PRICES] * 1.5;
   return worstCaseUsd(surface.model, surface.web !== "none");
 }
 
 export function typicalFor(surface: Surface) {
+  if (surface.provider === "dataforseo") return GOOGLE_AI_PRICES[surface.model as keyof typeof GOOGLE_AI_PRICES];
   return typicalUsd(surface.model, surface.web !== "none");
 }

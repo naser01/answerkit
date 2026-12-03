@@ -87,7 +87,11 @@ account (below) added to the property as a user.
 
 Assistant keys: `openai-luna-web`, `openai-terra-web`, `openai-luna-memory`
 (need `OPENAI_API_KEY`); `or-perplexity-sonar`, `or-gemini-web`,
-`or-claude-web`, `or-grok-web` (need `OPENROUTER_API_KEY`).
+`or-claude-web`, `or-grok-web` (need `OPENROUTER_API_KEY`); `google-ai-overview`
+(Google's AI Overviews, counted as not naming anyone when Google shows
+none) and `google-ai-mode` (need `DATAFORSEO_LOGIN` and
+`DATAFORSEO_PASSWORD`). Where Google is searched from comes from
+`keywords: location` and `language`.
 
 ## profile.yaml
 

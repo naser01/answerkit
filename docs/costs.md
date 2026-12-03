@@ -28,6 +28,7 @@ caps:
 | What | Who charges | Typically |
 |---|---|---|
 | The AI visibility check (`check --yes`) | OpenAI and OpenRouter | About $0.02 an answer. Ten questions on two assistants, twice each, is 40 answers, about $0.80. |
+| Google's AI Overviews or AI Mode in a check (`google-ai-overview`, `google-ai-mode`) | DataForSEO | About $0.004 a question, about a sixth of a ChatGPT answer |
 | Finding brands in each answer | OpenAI or OpenRouter | About $0.001 an answer, included in the quote |
 | Writing a page through the API (`run`, when no agent is present) | OpenAI or OpenRouter | About $0.04 a draft; at most about $0.55 with two revisions |
 | Keyword data (`keywords --yes`) | DataForSEO | About $0.09 for a few terms; $0.002 a term more for top results |

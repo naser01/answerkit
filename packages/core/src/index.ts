@@ -66,3 +66,4 @@ export * from "./images/images.ts";
 export * from "./hosted/offers.ts";
 export * from "./hosted/bundle.ts";
 export * from "./hosted/connect.ts";
+export { askGoogle, GOOGLE_AI_PRICES, NO_AI_OVERVIEW, type GoogleLocale } from "./providers/dataforseo.ts";

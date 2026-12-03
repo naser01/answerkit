@@ -13,6 +13,8 @@ format: 1
 #   or-gemini-web        Gemini, with web search (OPENROUTER_API_KEY)
 #   or-claude-web        Claude, with web search (OPENROUTER_API_KEY)
 #   or-grok-web          Grok, with web search (OPENROUTER_API_KEY)
+#   google-ai-overview   Google's AI Overviews above the results (DATAFORSEO_LOGIN)
+#   google-ai-mode       Google AI Mode (DATAFORSEO_LOGIN)
 assistants:
   - openai-luna-web
   - or-perplexity-sonar

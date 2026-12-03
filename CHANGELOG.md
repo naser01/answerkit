@@ -17,6 +17,12 @@ version, and so does the kit (`kit.md`).
   combined with weekdays). `answerkit status` shows the next re-check.
 - New skill, answerkit-proof, with a case study template that keeps
   clients anonymous unless they've agreed to be named.
+- Google's AI answers (stage A13): two more assistants through DataForSEO,
+  `google-ai-overview` (the AI Overview above Google's results; when
+  Google shows none, it counts as not naming anyone, and the report says
+  for how many searches it showed one) and `google-ai-mode`. About $0.004
+  a question each, from where `keywords: location` and `language` say.
+  Doctor checks the DataForSEO login and balance when one is chosen.
 - The way up (stage A12): one line offering hosting on Growth Avenue at
   four moments only (missing keys in `doctor`, `schedule --install`, a
   check stopping at its cap, the report's footer), with where it came

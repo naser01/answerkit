@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { extractionUsd } from "../pricing.ts";
 import type { AskResult } from "../providers/types.ts";
+import { NO_AI_OVERVIEW } from "../providers/dataforseo.ts";
 import { askOn, getSurface, SURFACES, typicalFor, worstCaseFor, type Surface } from "../surfaces.ts";
 import type { Workspace } from "../workspace/load.ts";
 import { DEFAULT_EXTRACT_MODEL, extractMentions, matchBrand, nameKey, textNames, type Mention, type TrackedBrand } from "./mentions.ts";
@@ -84,7 +85,8 @@ export function planFromWorkspace(workspace: Workspace, options: PlanOptions = {
   const surfaces = options.surfaces ?? workspace.settings.assistants;
   const attempts = options.answers ?? workspace.settings.answersPerQuestion;
   const plan: PlanItem[] = surfaces.map((surface) => ({ surface, attempts, questions: questions.map((question) => question.id) }));
-  return { questions, plan, brands: brandsFromWorkspace(workspace) };
+  const locale = { location: workspace.settings.keywords.location, language: workspace.settings.keywords.language ?? workspace.profile.languages[0]?.split("-")[0] ?? "en" };
+  return { questions, plan, brands: brandsFromWorkspace(workspace), locale };
 }
 
 /** A new check's name: the day's date, with -2, -3 ... if that day already has one. */
@@ -114,6 +116,7 @@ export function createRun(params: {
   plan: PlanItem[];
   brands: TrackedBrand[];
   extractModel?: string;
+  locale?: { location: string; language: string };
   now?: Date;
 }): CheckRun {
   return {
@@ -128,6 +131,7 @@ export function createRun(params: {
     brands: params.brands,
     questions: params.questions,
     plan: params.plan,
+    ...(params.locale ? { locale: params.locale } : {}),
   };
 }
 
@@ -369,8 +373,9 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 export async function processCheck(store: CheckStore, id: string, options: ProcessOptions): Promise<ProcessResult> {
   const log = options.log ?? (() => {});
   const now = options.now ?? (() => new Date());
-  const ask = options.ask ?? askOn;
-  const extract = options.extract ?? ((params) => extractMentions(params));
+  const ask: Asker = options.ask ?? ((surface, question) => askOn(surface, question, run.locale));
+  // An AI Overview Google didn't show names nobody: no need to pay to read it.
+  const extract = options.extract ?? ((params) => (params.answer === NO_AI_OVERVIEW ? Promise.resolve({ mentions: [], costUsd: 0, model: "none" }) : extractMentions(params)));
   const deadline = options.deadlineMs ? Date.now() + options.deadlineMs : Infinity;
 
   const loaded = await store.loadCheck(id);
