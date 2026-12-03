@@ -41,6 +41,9 @@ Run it again at any time: it adds missing files and never overwrites.
 | `cache/` | Locks; on this computer, the scheduled run's script and its output, `run.log` (git-ignored) | The command |
 | `keywords/keywords.json`, `keywords.md` | Keyword data: monthly searches, cost per click, difficulty, top results | `answerkit keywords` |
 | `crawlers/<date>.md`, `.json` | An AI crawler report from access logs | `answerkit crawlers` |
+| `keywords/topics.json` | Topics found by keyword research for the plan, with the seeds, and the ideas left out and why | `answerkit topics` |
+| `fixes/fixes.json`, `fixes/<date>-<name>.md` | The fix-a-day queue, and each day's fix with its exact change | `answerkit fixes` |
+| `content/<piece>/images/` | The piece's cover and charts (SVG), with `images.json` (alt text) | `answerkit images` |
 | `proof/<date>.md`, `.json` | What changed since the baseline, and what didn't work | `answerkit proof` |
 | `checks/<check>/analytics.json`, `bing.json` | AI visits (Google Analytics) and Bing for a check, when set up | `answerkit check`, `answerkit run` |
 | `audit/<date>.md`, `audit/<date>.json` | A site audit: the fix list, crawler access and every page's readiness | `answerkit audit` (the agent adds the answer check to the `.md`) |

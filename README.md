@@ -275,6 +275,7 @@ answerkit/
 ├── keywords/          keyword data, if you use it
 ├── crawlers/          AI crawler reports, if you make them
 ├── proof/             what changed since the baseline, for a case study
+├── fixes/             the fix-a-day queue and each day's fix
 ├── .env.example       the keys Answerkit can use
 └── .gitignore         keeps .env out of git
 ```
@@ -308,6 +309,9 @@ The formats are described in
 | `npx answerkit status [--json]` | The last run, this month's spending against the cap, the next tracking and writing days, and what's waiting for you |
 | `npx answerkit keywords [term...] [--serp] [--yes]` | Quotes, then (with `--yes`) fetches monthly searches, cost per click, difficulty and top results from DataForSEO; without terms, shows what's stored |
 | `npx answerkit crawlers <log...> [--offline]` | Reports which search and AI crawlers fetched which pages, from access logs, verified against their published addresses |
+| `npx answerkit topics [--seeds <terms>] [--count <n>] [--yes]` | Keyword research that keeps the content plan supplied, every topic new and checked against today's results |
+| `npx answerkit fixes [--next] [--done <id>]` | The fix-a-day queue from the audit; `--next` makes today's fix |
+| `npx answerkit images <piece>` | Draws a piece's cover in the site's colours and charts from its tables |
 | `npx answerkit proof [--json]` | Writes what changed since the baseline to `proof/`: the first check against the latest, each published page's re-checks, the audit then and now, the cost, and what didn't work |
 | `npx answerkit mcp` | Serves the workspace to Claude or another assistant over the Model Context Protocol |
 | `npx answerkit check [--yes] [--new] [--questions <n>] [--answers <n>] [--assistants <keys>]` | Quotes a check of what AI assistants say; with `--yes`, runs it within the caps and writes the report |

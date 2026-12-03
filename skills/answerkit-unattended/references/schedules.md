@@ -24,6 +24,38 @@ schedule:
   `content.days`: on each writing day, the pieces dated that day or
   earlier, at most `per_week` divided by the number of days (rounded up).
 
+## A page and a fix a day
+
+The daily pace the hosted plans promise:
+
+```yaml
+content:
+  per_week: 7
+  days: daily                 # "daily" is every day of the week
+schedule:
+  track: [monday]
+  write: daily                # write the day's piece, send approved ones
+  fix: daily                  # the next fix from the audit
+  audit: [sunday]             # re-audit weekly: fixes that landed are marked done
+```
+
+- **Topics don't run out.** On writing days, when fewer than two weeks
+  of new pages are left in the plan, keyword research adds more (with
+  DataForSEO set up and `keywords: research` on). New topics never
+  repeat a buyer question, a planned piece, a page the site has or a
+  topic found before, and each is checked against today's results; one
+  the site already ranks for becomes a refresh of that page.
+- **Images.** Each piece written gets a cover in the site's colours and a
+  chart for each table of numbers, with alt text (`images:` in
+  answerkit.yaml).
+- **A fix a day.** The latest audit's findings, most urgent first, one
+  page at a time: plain steps with the exact change (a suggested title or
+  description, the structured data to paste), or a draft pull request
+  for robots.txt and sitemap.xml on a static site (`format: html`).
+- **Cost.** Writing a page is about $0.04 to $0.10, a fix's suggestion a
+  fraction of a cent, a round of topics about $0.05, images nothing;
+  checks are the expensive part.
+
 ## The schedulers
 
 | Where | Installed by | Runs | If the computer is off |

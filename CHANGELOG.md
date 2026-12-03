@@ -17,6 +17,20 @@ version, and so does the kit (`kit.md`).
   combined with weekdays). `answerkit status` shows the next re-check.
 - New skill, answerkit-proof, with a case study template that keeps
   clients anonymous unless they've agreed to be named.
+- A daily pace (stage A11): `daily` for every day in `content: days` and
+  the schedule; `per_week` up to 21.
+- Topics that don't run out: `answerkit topics` adds topics people search
+  for (DataForSEO), none repeating a buyer question, a planned piece, a
+  page the site has or a topic found before, each checked against
+  today's results; a topic the site already ranks for becomes a refresh.
+  Scheduled writing days do it by themselves when the plan runs low.
+- A fix a day: `answerkit fixes` turns the audit into a queue and makes
+  the next fix (plain steps with the exact change, or a draft pull
+  request for robots.txt and sitemap.xml on a static site);
+  `schedule: fix` and `audit` days run it and mark fixes done.
+- Images: a cover drawn in the site's colours and a chart for each table
+  of numbers, with alt text (`answerkit images`, and after each draft on
+  a schedule); static pages carry them.
 - `format: html` for the repository target: a static page
   (`public/<slug>/index.html`) with its title, description, canonical
   address and structured data, for sites without a Markdown blog, such as

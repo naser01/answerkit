@@ -44,8 +44,8 @@ export type Settings = {
   bing: string | null;
   /** Keyword data (DataForSEO): where and in which language searches are counted. */
   keywords: { location: string; language: string | null; research: boolean; maxDifficulty: number; minVolume: number };
-  /** Images for pieces: a cover in the site's colours (svg: drawn here, free; ai: an image model, paid; none) and charts from tables. */
-  images: { covers: "svg" | "ai" | "none"; charts: boolean; colors: string[]; model: string };
+  /** Images for pieces: a cover drawn in the site's colours (svg) or none, and charts from the draft's tables. */
+  images: { covers: "svg" | "none"; charts: boolean; colors: string[] };
 };
 
 const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -92,7 +92,7 @@ export const DEFAULT_SETTINGS: Settings = {
   analytics: null,
   bing: null,
   keywords: { location: "United States", language: null, research: true, maxDifficulty: 60, minVolume: 10 },
-  images: { covers: "svg", charts: true, colors: [], model: "gpt-image-1-mini" },
+  images: { covers: "svg", charts: true, colors: [] },
 };
 
 const LANGUAGE = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i;
@@ -414,12 +414,12 @@ export function parseSettings(text: string): Parsed<Settings> {
   const rawImages = obj.images;
   if (rawImages !== undefined && rawImages !== null) {
     if (typeof rawImages !== "object" || Array.isArray(rawImages)) {
-      reader.problem("`images` should hold `covers`, `charts`, `colors` or `model`.");
+      reader.problem("`images` should hold `covers`, `charts` or `colors`.");
     } else {
       const imageReader = new Reader(rawImages as Bag, "images: ", issues);
       const covers = (imageReader.text("covers") || images.covers).toLowerCase();
-      if (covers === "svg" || covers === "ai" || covers === "none") images.covers = covers;
-      else imageReader.problem(`\`covers\` is "${covers}".`, "Use svg (drawn in the site's colours, free), ai (an image model, paid) or none.");
+      if (covers === "svg" || covers === "none") images.covers = covers;
+      else imageReader.problem(`\`covers\` is "${covers}".`, "Use svg (drawn in the site's colours) or none.");
       const charts = (rawImages as Bag).charts;
       imageReader.known.add("charts");
       if (charts !== undefined && typeof charts !== "boolean") imageReader.problem("`charts` should be true or false.");
@@ -428,7 +428,6 @@ export function parseSettings(text: string): Parsed<Settings> {
         if (/^#[0-9a-f]{6}$/i.test(color)) images.colors.push(color.toLowerCase());
         else imageReader.problem(`\`colors\` has "${color}", which isn't a colour like #1a56db.`);
       }
-      images.model = imageReader.text("model") || images.model;
       imageReader.unknownFields();
     }
   }

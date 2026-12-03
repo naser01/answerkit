@@ -3,6 +3,14 @@ import path from "node:path";
 import {
   appendLog,
   buildProof,
+  detectColors,
+  makeImages,
+  fetchPage,
+  latestAudit,
+  makeFix,
+  pageSuggester,
+  setFixStatus,
+  syncFixes,
   findTopics,
   loadTopics,
   makePlan,
@@ -217,5 +225,59 @@ export async function topics(options: { dir?: string; seeds?: string; count?: st
   console.log(`${found.added.length} new topic${found.added.length === 1 ? "" : "s"}, each checked against today's results; ${found.rejected.length} left out (repeats, too hard, too few searches, or not something to read).`);
   for (const topic of found.added) console.log(`  ${topic.keyword} · ${topic.volume ?? "?"}/month · difficulty ${topic.difficulty ?? "?"}${topic.own ? ` · the site ranks #${topic.own.rank}: a refresh` : ""}`);
   console.log(`The plan now has ${made.added.length} more piece${made.added.length === 1 ? "" : "s"}. Spent $${found.spentUsd.toFixed(3)}.`);
+  return 0;
+}
+
+/** `answerkit images <piece>`: draws a piece's cover and charts in the site's colours. */
+export async function images(id: string | undefined, options: { dir?: string }, style: Style) {
+  const workspace = workspaceFrom(options.dir);
+  if (!id) throw new CliError("Name the piece: npx answerkit images <piece>", 2);
+  const loaded = loadWorkspace(workspace);
+  if (!fs.existsSync(path.join(workspace, "content", id, "draft.md"))) throw new CliError(`There's no draft for ${id} yet.`, 2);
+  const settings = loaded.settings.images;
+  const colors = settings.colors.length ? settings.colors : loaded.profile.site ? await detectColors(workspace, loaded.profile.site, fetchPage) : [];
+  const made = makeImages(workspace, id, { brand: loaded.profile.name || "", colors, covers: settings.covers === "svg", charts: settings.charts });
+  if (!made.images.length) console.log("Nothing to draw: covers are off and the draft has no table of numbers.");
+  for (const image of made.images) console.log(`  ${image.kind.padEnd(5)} ${shown(path.join(made.dir, image.file))}  alt: ${image.alt.length > 90 ? `${image.alt.slice(0, 89)}…` : image.alt}`);
+  console.log(style.dim(`Colours: ${colors.join(", ") || "the defaults"}${settings.colors.length ? " (from answerkit.yaml)" : " (from the site; set images: colors in answerkit.yaml to choose)"}. A static page carries them; for other targets, upload them with the draft.`));
+  return 0;
+}
+
+/** `answerkit fixes`: the fix-a-day queue from the latest audit. */
+export async function fixes(options: { dir?: string; next?: boolean; push?: boolean; done?: string; dismiss?: string; json?: boolean }, style: Style) {
+  const workspace = workspaceFrom(options.dir);
+  useEnvFile(path.join(workspace, FILES.env));
+  const loaded = loadWorkspace(workspace);
+  if (options.done || options.dismiss) {
+    const record = setFixStatus(workspace, (options.done ?? options.dismiss)!, options.done ? "done" : "dismissed");
+    if (!record) throw new CliError(`There's no fix called ${options.done ?? options.dismiss}. See them with: npx answerkit fixes`, 2);
+    console.log(`${record.title}${record.url ? ` (${record.url})` : ""}: ${record.status}.`);
+    return 0;
+  }
+  if (!latestAudit(workspace)) throw new CliError("There's no audit yet. Start with: npx answerkit audit", 1);
+  if (options.next) {
+    const model = loaded.settings.schedule.writerModel;
+    const made = await makeFix(workspace, { fetcher: fetchPage, suggest: model === "none" ? null : pageSuggester(model), push: options.push });
+    if (!made) {
+      console.log("Nothing left to fix from the latest audit.");
+      return 0;
+    }
+    if (options.json) console.log(JSON.stringify(made.record, null, 2));
+    else {
+      console.log(`${style.highlight("Today's fix")}: ${made.record.title}${made.record.url ? ` (${made.record.url})` : ""}`);
+      console.log(`  ${made.record.delivery?.kind === "pull request" ? `Draft pull request: ${made.record.delivery.pullRequest ?? made.record.delivery.branch}` : "Plain steps"}; written to ${shown(made.file)}${made.costUsd ? ` ($${made.costUsd.toFixed(4)})` : ""}`);
+    }
+    return 0;
+  }
+  const { data, done } = syncFixes(workspace);
+  if (options.json) {
+    console.log(JSON.stringify(data, null, 2));
+    return 0;
+  }
+  const count = (status: string) => data.fixes.filter((item) => item.status === status).length;
+  console.log(`From the audit of ${(data.audit ?? "").slice(0, 10)}: ${count("open")} to do, ${count("sent")} sent, ${count("done")} done${done ? ` (${done} just now, since the latest audit no longer finds them)` : ""}, ${count("dismissed")} dismissed.`);
+  for (const item of data.fixes.filter((record) => record.status === "open").slice(0, 10)) console.log(`  ${item.severity.padEnd(8)} ${item.title}${item.url ? ` ${item.url}` : ""}`);
+  for (const item of data.fixes.filter((record) => record.status === "sent")) console.log(style.dim(`  sent ${item.sentAt}: ${item.title}${item.url ? ` ${item.url}` : ""} → ${item.delivery?.pullRequest ?? item.delivery?.file}`));
+  console.log(style.dim("Today's: npx answerkit fixes --next · by hand: --done <id> or --dismiss <id> (ids: --json)"));
   return 0;
 }

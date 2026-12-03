@@ -18,6 +18,7 @@ import { draftDocx } from "./docx.ts";
 import { markdownToHtml } from "./markdown.ts";
 import { publishToRepo } from "./repo.ts";
 import { canonicalFor, staticPage, staticPagePath } from "./static.ts";
+import { IMAGES_DIR, loadImages, withImages } from "../images/images.ts";
 
 /* ---------------------------------------------------------------
    Publishing: an approved piece goes to the site as a draft (a pull
@@ -204,9 +205,11 @@ export async function publishPiece(workspace: string, id: string, target: Target
       if (!repoPath) throw new PublishError("Say where the site's repository is: publish.repo.path in answerkit.yaml, or --repo <folder>.");
       // A site without a Markdown blog (a single-page app, say) gets a static page that needs no JavaScript to read.
       const asHtml = settings.repo?.format === "html";
+      const pageImages = asHtml ? loadImages(workspace, id) : [];
+      const staticPath = staticPagePath(options.repo?.contentDir ?? settings.repo?.contentDir ?? "public", slug);
       const staticFile = asHtml
         ? {
-            path: staticPagePath(options.repo?.contentDir ?? settings.repo?.contentDir ?? "public", slug),
+            path: staticPath,
             text: staticPage({
               title: String(draft.meta.title ?? title),
               heading: title,
@@ -214,7 +217,7 @@ export async function publishPiece(workspace: string, id: string, target: Target
               language: String(draft.meta.language ?? loaded.profile.languages[0] ?? "en"),
               canonical: canonicalFor(loaded.profile.site, slug),
               schema: typeof draft.meta.schema === "string" ? draft.meta.schema : null,
-              html,
+              html: withImages(html, pageImages),
               home: loaded.profile.site || "/",
               brand: loaded.profile.name,
             }),
@@ -248,6 +251,7 @@ export async function publishPiece(workspace: string, id: string, target: Target
         // Sent before to this branch: reuse it (to push it, or open its pull request).
         reuse: existing?.targets.repo?.branch === `answerkit/${id}`.slice(0, 80),
         file: staticFile,
+        extra: pageImages.map((image) => ({ path: `${path.posix.dirname(staticPath)}/${image.file}`, text: fs.readFileSync(path.join(pieceDir(workspace, id), IMAGES_DIR, image.file), "utf8") })),
       });
       result = { branch: repo.branch, base: repo.base, file: repo.file, commit: repo.commit, pushed: repo.pushed, pullRequest: repo.pullRequest, compareUrl: repo.compareUrl, note: repo.note };
       break;

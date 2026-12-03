@@ -134,6 +134,8 @@ export async function publishToRepo(params: {
   reuse?: boolean;
   /** A file to write instead of a post in the site's Markdown conventions (a static HTML page). */
   file?: { path: string; text: string };
+  /** More files in the same commit, such as the page's images. */
+  extra?: { path: string; text: string }[];
 }): Promise<RepoPublish> {
   const inside = git(params.repoPath, ["rev-parse", "--show-toplevel"]);
   if (inside.status !== 0) throw new RepoError(`${params.repoPath} isn't in a git repository.`);
@@ -171,8 +173,12 @@ export async function publishToRepo(params: {
     try {
     fs.mkdirSync(path.dirname(path.join(worktree, file)), { recursive: true });
     fs.writeFileSync(path.join(worktree, file), text);
+    for (const more of params.extra ?? []) {
+      fs.mkdirSync(path.dirname(path.join(worktree, more.path)), { recursive: true });
+      fs.writeFileSync(path.join(worktree, more.path), more.text);
+    }
     const steps: string[][] = [
-      ["add", "--", file],
+      ["add", "--", file, ...(params.extra ?? []).map((more) => more.path)],
       ["commit", "-q", "-m", `Add "${params.page.title}" (draft from Answerkit)`, "-m", "Not for merging until the owner approves it."],
     ];
     for (const step of steps) {

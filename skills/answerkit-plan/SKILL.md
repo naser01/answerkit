@@ -59,6 +59,18 @@ explain the plan to the owner.
    progress with `npx answerkit plan <piece> --status writing` (then
    `review`, `approved`, `published`); fix a date with `--date`.
 
+## Topics that don't run out
+
+The plan's own sources (the questions AI doesn't answer with the
+business, Search Console, changed facts) run out at a fast pace. With
+DataForSEO set up, `npx answerkit topics` (quote first, then `--yes`)
+adds topics people search for: ideas from a few seed terms, never the
+same topic as a buyer question, a planned piece or an existing page, each
+checked against today's results. Ask the owner for seed terms if the
+proposed ones miss the point (`--seeds "term, term"`); they're kept for
+next time. Scheduled writing days do this by themselves when fewer than
+two weeks of pages are left.
+
 ## Reference
 
 - Finishing a research pack: [references/research-pack.md](references/research-pack.md)

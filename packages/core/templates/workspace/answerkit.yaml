@@ -47,6 +47,16 @@ caps:
 # keywords:
 #   location: United States
 #   language: en
+#   research: true             # keep the content plan supplied with topics (npx answerkit topics)
+#   max_difficulty: 60         # leave out terms harder to rank for than this (0 to 100)
+#   min_volume: 10             # and those searched less often than this a month
+
+# Images for each piece: a cover drawn in the site's colours, and charts
+# from the draft's tables of numbers (npx answerkit images). Free.
+# images:
+#   covers: svg                # or none
+#   charts: true
+#   colors: ["#1a56db"]        # default: read from the site
 
 # The content plan's pace: how many pieces of writing a week, and the days
 # they're planned for. Placement briefs (outreach) come on top, one a week.
@@ -76,3 +86,6 @@ schedule:
   write: [monday, thursday]   # plan, research, write due pieces, send approved ones
   writer_model: gpt-5.6-terra # writes when no agent is present; none leaves writing to your agent
   publish: [document]         # where approved pieces go as drafts: repo, wordpress, webflow, document
+  # fix: daily                # a fix a day from the audit (npx answerkit fixes)
+  # audit: [sunday]           # re-audit, to see which fixes have landed
+# A page a day: content: per_week: 7 and days: daily, with write: daily here.

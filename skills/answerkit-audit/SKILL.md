@@ -56,6 +56,16 @@ and how to explain the fixes to the owner.
 6. **Check again** after fixes are live: `npx answerkit audit` and compare
    the fix list with the previous one.
 
+## A fix a day
+
+`npx answerkit fixes` turns the latest audit into a queue, most urgent
+first, one page at a time; `npx answerkit fixes --next` makes the next
+one: plain steps with the exact change, or a draft pull request for
+robots.txt and sitemap.xml when the site serves files as they are. On a
+schedule (`fix: daily`) it happens by itself, and re-audits (`audit:` days)
+mark fixes done once the audit no longer finds them. Explain each fix to
+the owner in one sentence; never merge or publish one yourself.
+
 ## Reference
 
 - The answer check: [references/answer-check.md](references/answer-check.md)

@@ -19,7 +19,7 @@ caps:
   `comment`, `refresh`
 - `publish`, `published`, `rechecks`: sending drafts to your site or a
   Word document
-- `crawlers`, `mcp`
+- `crawlers`, `mcp`, `images` (covers and charts are drawn on your computer)
 - Search Console, Google Analytics and Bing data in reports. Each needs
   its own setup, but none charges.
 
@@ -31,6 +31,8 @@ caps:
 | Finding brands in each answer | OpenAI or OpenRouter | About $0.001 an answer, included in the quote |
 | Writing a page through the API (`run`, when no agent is present) | OpenAI or OpenRouter | About $0.04 a draft; at most about $0.55 with two revisions |
 | Keyword data (`keywords --yes`) | DataForSEO | About $0.09 for a few terms; $0.002 a term more for top results |
+| New topics for the plan (`topics --yes`, or by itself on a schedule) | DataForSEO, and the writing model for seed terms | About $0.05 a round of 200 ideas, 14 topics checked |
+| A fix's suggested title or description (`fixes --next`) | OpenAI or OpenRouter | A fraction of a cent |
 
 These are examples from real runs in late 2026. The quote uses list
 prices and the largest an answer could cost, so real spending usually

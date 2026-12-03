@@ -126,6 +126,16 @@ Commands:
                   publishes. Visitors are left out. Writes crawlers/<date>.md.
       --offline       Don't fetch the published address lists
       --json          Print the report as JSON
+  images <piece>  Draw a piece's cover (in the site's colours, with its
+                  title) and a chart for each table of numbers, with alt
+                  text, into content/<piece>/images/. Free.
+  fixes           The fix-a-day queue from the latest audit, most urgent
+                  first; a later audit marks fixes done.
+      --next          Make today's fix: plain steps with the exact change, or
+                      a draft pull request for files the repository serves
+      --push          With --next: push its branch and open the pull request
+      --done <id>     Mark one done by hand; --dismiss <id> to drop it
+      --json          Print the queue as JSON
   topics          Keyword research that keeps the content plan supplied:
                   ideas from seed terms (DataForSEO, your own account), none
                   that repeat a piece already planned or a page you have,

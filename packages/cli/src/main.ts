@@ -9,7 +9,7 @@ import { plan, research } from "./planning.ts";
 import { comment, diff, draft, edit, refresh } from "./writing.ts";
 import { publish, published, rechecks, type PublishCliOptions } from "./publishing.ts";
 import { run, schedule, status, type ScheduleOptions } from "./unattended.ts";
-import { crawlers, keywords, proof, topics } from "./addons.ts";
+import { crawlers, fixes, images, keywords, proof, topics } from "./addons.ts";
 import { mcp } from "./mcp.ts";
 import { kit } from "./kit.ts";
 import { colourSupport, makeStyle } from "./terminal.ts";
@@ -142,6 +142,16 @@ Commands:
                   publishes. Visitors are left out. Writes crawlers/<date>.md.
       --offline       Don't fetch the published address lists
       --json          Print the report as JSON
+  images <piece>  Draw a piece's cover (in the site's colours, with its
+                  title) and a chart for each table of numbers, with alt
+                  text, into content/<piece>/images/. Free.
+  fixes           The fix-a-day queue from the latest audit, most urgent
+                  first; a later audit marks fixes done.
+      --next          Make today's fix: plain steps with the exact change, or
+                      a draft pull request for files the repository serves
+      --push          With --next: push its branch and open the pull request
+      --done <id>     Mark one done by hand; --dismiss <id> to drop it
+      --json          Print the queue as JSON
   topics          Keyword research that keeps the content plan supplied:
                   ideas from seed terms (DataForSEO, your own account), none
                   that repeat a piece already planned or a page you have,
@@ -417,6 +427,16 @@ export async function main(argv: string[]): Promise<number> {
       case "crawlers": {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, offline: { type: "boolean" }, json: { type: "boolean" } });
         return await crawlers(positionals, values as { dir?: string; offline?: boolean; json?: boolean }, style);
+      }
+      case "images": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" } });
+        if (positionals.length > 1) throw new UsageError("images takes one piece.");
+        return await images(positionals[0], values as { dir?: string }, style);
+      }
+      case "fixes": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, next: { type: "boolean" }, push: { type: "boolean" }, done: { type: "string" }, dismiss: { type: "string" }, json: { type: "boolean" } });
+        if (positionals.length) throw new UsageError("fixes takes no other arguments.");
+        return await fixes(values as { dir?: string; next?: boolean; push?: boolean; done?: string; dismiss?: string; json?: boolean }, style);
       }
       case "topics": {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, seeds: { type: "string" }, count: { type: "string" }, yes: { type: "boolean" }, json: { type: "boolean" } });

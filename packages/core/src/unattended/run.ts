@@ -19,8 +19,13 @@ import { fetchExtras } from "../addons/extras.ts";
 import { appendLog, FILES } from "../workspace/files.ts";
 import { parseLog } from "../workspace/formats.ts";
 import { loadWorkspace, type Workspace } from "../workspace/load.ts";
-import { apiWriter, draftWithApi, reviseWithApi, seedProposer, writingWorstCase, type Writer, type WritingMaterial } from "../writing/api-writer.ts";
+import { apiWriter, draftWithApi, pageSuggester, reviseWithApi, seedProposer, writingWorstCase, type Writer, type WritingMaterial } from "../writing/api-writer.ts";
 import { findTopics, topicsQuote } from "../planning/find-topics.ts";
+import { runAudit, saveAudit } from "../audit/audit.ts";
+import type { AuditFetcher } from "../audit/http.ts";
+import { latestAudit, makeFix, syncFixes, type Suggest } from "../fixes/fixes.ts";
+import { fetchPage } from "../safe-fetch.ts";
+import { detectColors, makeImages } from "../images/images.ts";
 import { editPiece } from "../writing/edit.ts";
 import { formatId, loadFormats } from "../writing/formats.ts";
 import { DRAFT_FILE, pieceDir, readComments, COMMENTS_FILE } from "../writing/pieces.ts";
@@ -56,13 +61,17 @@ export type RunOptions = {
   publishFetcher?: typeof fetch;
   /** For tests: keyword research's requests, and the seed proposal. */
   keywordFetcher?: typeof fetch;
+  /** For tests: the audit's requests, pages read for a fix, and the fix's title suggestions. */
+  auditFetch?: AuditFetcher;
+  pageFetcher?: Fetcher;
+  suggest?: Suggest | null;
   proposeSeeds?: ((input: string, instructions: string) => Promise<{ seeds: string[]; costUsd: number }>) | null;
   checkLink?: (url: string) => Promise<LinkStatus>;
   log?: (line: string) => void;
 };
 
 /** Spending recorded in the log rather than in a check: writing through the API ("write") and keyword data ("keywords"). */
-export const LOGGED_SPEND = ["write", "keywords"] as const;
+export const LOGGED_SPEND = ["write", "keywords", "fix"] as const;
 
 /** What those spent since a date, from the log: it counts against the monthly cap with the checks. */
 export function loggedSpend(workspace: string, since: Date, commands: readonly string[] = LOGGED_SPEND) {
@@ -86,7 +95,7 @@ export async function monthSpending(workspace: string, now = new Date()) {
   const store = new FileCheckStore(workspace);
   let checks = 0;
   for (const id of await store.listChecks()) checks += spendOf(await store.records(id), since).total;
-  const writing = loggedSpend(workspace, since, ["write"]);
+  const writing = loggedSpend(workspace, since, ["write", "fix"]);
   const keywords = loggedSpend(workspace, since, ["keywords"]);
   return { checks, writing, keywords, total: checks + writing + keywords };
 }
@@ -329,6 +338,14 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
     fs.writeFileSync(file, written.draft, { flag: "wx" });
     const { edited, spent } = await polish(current, []);
     const passes = edited.scorecard.passes;
+    // Its cover and charts, drawn in the site's colours (free).
+    const pictures = loaded.settings.images;
+    if (pictures.covers !== "none" || pictures.charts) {
+      try {
+        const colors = pictures.colors.length ? pictures.colors : loaded.profile.site ? await detectColors(workspace, loaded.profile.site, options.fetcher ?? fetchPage) : [];
+        makeImages(workspace, piece.id, { brand, colors, covers: pictures.covers === "svg", charts: pictures.charts });
+      } catch {}
+    }
     setStatus(workspace, piece.id, passes ? "review" : "writing", now, brand);
     steps.push({
       job: "draft",
@@ -410,6 +427,45 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
       if (!written.some((step) => step.outcome === "failed")) jobs.push("write");
     } catch (error) {
       steps.push(failed("draft", error));
+    }
+  }
+
+  // Re-audits (free): the fixes that have landed are marked done.
+  if (schedule.audit.includes(weekday) && !done.has("audit")) {
+    try {
+      const site = loaded.profile.site;
+      if (!site) steps.push({ job: "audit", outcome: "skipped", detail: "no site in profile.yaml", spentUsd: 0 });
+      else {
+        const result = await runAudit(site, { fetch: options.auditFetch, now });
+        saveAudit(workspace, result, now);
+        const synced = syncFixes(workspace, now);
+        steps.push({ job: "audit", outcome: "done", detail: `readiness ${result.score}/100; ${synced.done} fix(es) now done, ${synced.added} new`, spentUsd: 0 });
+        jobs.push("audit");
+      }
+    } catch (error) {
+      steps.push(failed("audit", error));
+    }
+  }
+
+  // A fix a day (on the `fix` days): the next item from the audit, as plain steps or a draft pull request.
+  if (schedule.fix.includes(weekday) && !done.has("fix")) {
+    try {
+      if (!latestAudit(workspace)) steps.push({ job: "fix", outcome: "skipped", detail: "no audit yet: run npx answerkit audit (or add audit days to the schedule)", spentUsd: 0 });
+      else {
+        const model = loaded.settings.schedule.writerModel;
+        const made = await makeFix(workspace, {
+          now,
+          fetcher: options.pageFetcher ?? fetchPage,
+          suggest: options.suggest === undefined ? (model === "none" ? null : pageSuggester(model)) : options.suggest,
+          push: schedule.publish.includes("repo"),
+          repoFetcher: options.publishFetcher,
+        });
+        if (!made) steps.push({ job: "fix", outcome: "skipped", detail: "nothing left to fix from the latest audit", spentUsd: 0 });
+        else steps.push({ job: "fix", outcome: "done", detail: `${made.record.title}${made.record.url ? ` (${made.record.url})` : ""}: ${made.record.delivery?.kind === "pull request" ? `draft pull request ${made.record.delivery.pullRequest ?? ""}`.trim() : made.record.delivery?.file}`, spentUsd: made.costUsd });
+        jobs.push("fix");
+      }
+    } catch (error) {
+      steps.push(failed("fix", error));
     }
   }
 

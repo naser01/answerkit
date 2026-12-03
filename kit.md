@@ -123,6 +123,7 @@ in these skills stands for the longer command that file gives.
 - `npx answerkit draft`, `edit`, `diff`, `comment` and `refresh` write, check and revise pieces.
 - `npx answerkit publish`, `published` and `rechecks` send approved pieces as drafts and follow them up.
 - `npx answerkit run` does what's due today; `schedule` sets it to run daily; `status` shows the last run and what's waiting.
+- `npx answerkit topics`, `fixes` and `images` keep a daily pace going: new topics, a fix a day, covers and charts.
 - `npx answerkit proof` writes what changed since the baseline, and what didn't work.
 - `npx answerkit keywords` quotes and fetches keyword data; `crawlers` reports AI crawlers from access logs; `mcp` serves the workspace to an assistant.
 - `npx answerkit check` quotes a check; `--yes` runs it within the caps.
