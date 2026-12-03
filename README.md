@@ -313,6 +313,8 @@ The formats are described in
 | `npx answerkit fixes [--next] [--done <id>]` | The fix-a-day queue from the audit; `--next` makes today's fix |
 | `npx answerkit images <piece>` | Draws a piece's cover in the site's colours and charts from its tables |
 | `npx answerkit proof [--json]` | Writes what changed since the baseline to `proof/`: the first check against the latest, each published page's re-checks, the audit then and now, the cost, and what didn't work |
+| `npx answerkit connect [--code <code>] [--yes]` | Moves the workspace into a Growth Avenue hosted account, never keys; without `--yes` it only shows what would be sent |
+| `npx answerkit pack [file]` / `unpack <file> [folder]` | The workspace as one file (keys left out), and back again, every name and checksum checked |
 | `npx answerkit mcp` | Serves the workspace to Claude or another assistant over the Model Context Protocol |
 | `npx answerkit check [--yes] [--new] [--questions <n>] [--answers <n>] [--assistants <keys>]` | Quotes a check of what AI assistants say; with `--yes`, runs it within the caps and writes the report |
 | `npx answerkit report [check] [--json]` | Writes the report for a check (default: the latest) to `reports/` |
@@ -327,6 +329,7 @@ The formats are described in
 - [When something goes wrong](docs/troubleshooting.md)
 - [The setup file agents follow](setup.md)
 - [An example workspace](examples/plausible/README.md): Plausible Analytics
+- [Hosted, and moving between the kit and hosted](docs/hosted.md)
 - [Changes in each release](CHANGELOG.md)
 
 ## This repository

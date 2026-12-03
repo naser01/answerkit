@@ -51,6 +51,11 @@ caps:
 #   max_difficulty: 60         # leave out terms harder to rank for than this (0 to 100)
 #   min_volume: 10             # and those searched less often than this a month
 
+# One line about hosting on Growth Avenue appears at four moments (missing
+# keys, setting up a schedule, a check stopping at its cap, the report's
+# footer). false turns it off everywhere.
+# offers: false
+
 # Images for each piece: a cover drawn in the site's colours, and charts
 # from the draft's tables of numbers (npx answerkit images). Free.
 # images:

@@ -25,6 +25,7 @@ import { runAudit, saveAudit } from "../audit/audit.ts";
 import type { AuditFetcher } from "../audit/http.ts";
 import { latestAudit, makeFix, syncFixes, type Suggest } from "../fixes/fixes.ts";
 import { fetchPage } from "../safe-fetch.ts";
+import { offerLine } from "../hosted/offers.ts";
 import { detectColors, makeImages } from "../images/images.ts";
 import { editPiece } from "../writing/edit.ts";
 import { formatId, loadFormats } from "../writing/formats.ts";
@@ -168,7 +169,7 @@ async function runCheck(workspace: string, loaded: Workspace, startNew: boolean,
   const view = await loadView(store, run.id, now);
   if (view?.report.totals.answers) {
     const published = await recheckStatus(workspace, now);
-    const full = published.length ? { ...view, published } : view;
+    const full = { ...view, ...(published.length ? { published } : {}), offer: offerLine("report", loaded.settings) };
     const dir = path.join(workspace, "reports");
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, `${run.id}.md`), reportMarkdown(full));

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
-import { BRAND, DEFAULT_AUDIT_PAGES, DEFAULT_PAGES, PIECE_STATUSES, initWorkspace, InitError, REUSE_DAYS, runDoctor, WORKSPACE_DIR, type DoctorReport, type Status } from "@answerkit/core";
+import { BRAND, DEFAULT_AUDIT_PAGES, DEFAULT_PAGES, PIECE_STATUSES, initWorkspace, InitError, loadWorkspace, offerLine, offerText, REUSE_DAYS, runDoctor, WORKSPACE_DIR, type DoctorReport, type Status } from "@answerkit/core";
 import { CliError, evidence, exportCommand, learn, voice } from "./commands.ts";
 import { answers, check, report, type CheckOptions } from "./tracking.ts";
 import { audit } from "./audit.ts";
@@ -10,6 +10,7 @@ import { comment, diff, draft, edit, refresh } from "./writing.ts";
 import { publish, published, rechecks, type PublishCliOptions } from "./publishing.ts";
 import { run, schedule, status, type ScheduleOptions } from "./unattended.ts";
 import { crawlers, fixes, images, keywords, proof, topics } from "./addons.ts";
+import { connect, pack, unpack } from "./hosted.ts";
 import { mcp } from "./mcp.ts";
 import { kit } from "./kit.ts";
 import { colourSupport, makeStyle } from "./terminal.ts";
@@ -142,6 +143,18 @@ Commands:
                   publishes. Visitors are left out. Writes crawlers/<date>.md.
       --offline       Don't fetch the published address lists
       --json          Print the report as JSON
+  connect         Move this workspace into a Growth Avenue hosted account:
+                  everything but keys (never .env, key files or the cache).
+                  Without --yes it only shows what would be sent.
+      --code <code>   The connect code from your hosted account
+      --with-sources  Also send sources/ (site copies and your evidence)
+      --yes           Send it
+  pack [file]     The workspace as one file, keys left out. Nothing leaves
+                  this computer. --with-sources to include sources/.
+  unpack <file> [folder]
+                  A workspace back from a bundle, such as an export from a
+                  hosted account. Every name and checksum is checked.
+      --overwrite     Replace files that differ (default: refuse)
   images <piece>  Draw a piece's cover (in the site's colours, with its
                   title) and a chart for each table of numbers, with alt
                   text, into content/<piece>/images/. Free.
@@ -226,7 +239,13 @@ async function doctor(args: string[]) {
   if (positionals.length) throw new UsageError(`doctor takes no folder argument; use --dir ${positionals[0]}`);
   const report = await runDoctor({ dir: values.dir as string | undefined, online: !values.offline });
   if (values.json) console.log(JSON.stringify({ version: VERSION, ...report }, null, 2));
-  else printDoctor(report);
+  else {
+    printDoctor(report);
+    // One line, only when the assistant keys are what's missing.
+    const keysMissing = report.findings.some((finding) => (finding.id === "assistants" || finding.id.startsWith("key:")) && finding.status === "todo");
+    const offer = keysMissing && report.workspace ? offerLine("doctor-keys", loadWorkspace(report.workspace).settings) : null;
+    if (offer) console.log(style.dim(offerText(offer)));
+  }
   return report.ok ? 0 : 1;
 }
 
@@ -427,6 +446,21 @@ export async function main(argv: string[]): Promise<number> {
       case "crawlers": {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, offline: { type: "boolean" }, json: { type: "boolean" } });
         return await crawlers(positionals, values as { dir?: string; offline?: boolean; json?: boolean }, style);
+      }
+      case "pack": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, "with-sources": { type: "boolean" } });
+        if (positionals.length > 1) throw new UsageError("pack takes one file name at most.");
+        return pack(positionals[0], { dir: values.dir as string | undefined, withSources: Boolean(values["with-sources"]) }, VERSION, style);
+      }
+      case "unpack": {
+        const { values, positionals } = parse(rest, { overwrite: { type: "boolean" } });
+        if (positionals.length > 2) throw new UsageError("unpack takes a bundle and a folder.");
+        return unpack(positionals[0], positionals[1], values as { overwrite?: boolean }, style);
+      }
+      case "connect": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, code: { type: "string" }, "with-sources": { type: "boolean" }, yes: { type: "boolean" } });
+        if (positionals.length) throw new UsageError("connect takes no other arguments; give the code with --code <code>.");
+        return await connect({ dir: values.dir as string | undefined, code: values.code as string | undefined, withSources: Boolean(values["with-sources"]), yes: Boolean(values.yes) }, VERSION, style);
       }
       case "images": {
         const { values, positionals } = parse(rest, { dir: { type: "string" } });

@@ -17,6 +17,14 @@ version, and so does the kit (`kit.md`).
   combined with weekdays). `answerkit status` shows the next re-check.
 - New skill, answerkit-proof, with a case study template that keeps
   clients anonymous unless they've agreed to be named.
+- The way up (stage A12): one line offering hosting on Growth Avenue at
+  four moments only (missing keys in `doctor`, `schedule --install`, a
+  check stopping at its cap, the report's footer), with where it came
+  from in the link; `offers: false` turns it off; silent until hosted
+  plans exist. `answerkit connect` sends the workspace to a hosted
+  account (never `.env`, key files or the cache; refused if a file looks
+  like it holds a key); `pack` and `unpack` make and restore the same
+  bundle, checking every name and checksum. See docs/hosted.md.
 - A daily pace (stage A11): `daily` for every day in `content: days` and
   the schedule; `per_week` up to 21.
 - Topics that don't run out: `answerkit topics` adds topics people search

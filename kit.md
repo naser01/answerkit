@@ -107,6 +107,11 @@ a connector for chat assistants.
 The owner types the keys into the workspace's `.env` file. The agent never
 asks for a key in chat and never reads, prints or commits that file.
 
+At four moments (missing keys in `doctor`, setting up a schedule, a check
+stopping at its cap, the report's footer) the kit prints one line offering
+hosting on Growth Avenue; `offers: false` in `answerkit.yaml` turns it off.
+Never press it on the owner, and never run `connect` unless they ask.
+
 Starting from nothing, an agent follows `setup.md` in the kit's repository
 (the one-prompt setup). Until Answerkit is published on npm, `npx answerkit`
 in these skills stands for the longer command that file gives.
@@ -125,6 +130,7 @@ in these skills stands for the longer command that file gives.
 - `npx answerkit run` does what's due today; `schedule` sets it to run daily; `status` shows the last run and what's waiting.
 - `npx answerkit topics`, `fixes` and `images` keep a daily pace going: new topics, a fix a day, covers and charts.
 - `npx answerkit proof` writes what changed since the baseline, and what didn't work.
+- `npx answerkit connect` moves the workspace to a Growth Avenue hosted account (never keys); `pack` and `unpack` make and restore a bundle.
 - `npx answerkit keywords` quotes and fetches keyword data; `crawlers` reports AI crawlers from access logs; `mcp` serves the workspace to an assistant.
 - `npx answerkit check` quotes a check; `--yes` runs it within the caps.
 - `npx answerkit report` writes the report as Markdown and HTML.

@@ -9,6 +9,8 @@ import {
   localInstalled,
   localSchedule,
   monthSpending,
+  offerLine,
+  offerText,
   parseLog,
   recheckStatus,
   removeLocal,
@@ -89,6 +91,7 @@ export async function schedule(options: ScheduleOptions, version: string, style:
       console.log(`Output goes to ${shown(local.logFile)}. It spends within the caps in answerkit.yaml.`);
       if (local.platform === "windows") console.log("If the computer is off at that time, it runs when it's next on.");
       console.log(style.bold("Nothing installed yet. To install it: npx answerkit schedule --install local --yes"));
+      offerAtSchedule(workspace, style);
       return 0;
     }
     installLocal(local);
@@ -106,6 +109,7 @@ export async function schedule(options: ScheduleOptions, version: string, style:
       console.log(`This writes ${shown(file)}:\n`);
       console.log(text);
       console.log(style.bold(`Nothing written yet. To write it: npx answerkit schedule --install github --yes${options.time ? ` --time ${options.time}` : ""}`));
+      offerAtSchedule(workspace, style);
       return 0;
     }
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -130,6 +134,12 @@ export async function schedule(options: ScheduleOptions, version: string, style:
   if (root) console.log(`GitHub Actions: ${workflow ? "workflow in .github/workflows/answerkit.yml" : "no workflow"}`);
   if (!installed && !workflow) console.log(style.dim("Set it up: npx answerkit schedule --install local, or --install github (shows what it does first)."));
   return 0;
+}
+
+/** The hosting offer while a schedule is being set up (never once it's installed). */
+function offerAtSchedule(workspace: string, style: Style) {
+  const offer = offerLine("schedule", loadWorkspace(workspace).settings);
+  if (offer) console.log(style.dim(offerText(offer)));
 }
 
 /** `answerkit status`: the last run, what waits for the owner, and the month's spending. */

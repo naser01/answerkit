@@ -16,6 +16,8 @@ import {
   jobStates,
   loadView,
   loadWorkspace,
+  offerLine,
+  offerText,
   mergeRun,
   newCheckId,
   planFromWorkspace,
@@ -85,6 +87,7 @@ async function allRecords(store: FileCheckStore, ids: string[]) {
 }
 
 function writeReport(workspace: string, view: ReportView) {
+  view = { ...view, offer: offerLine("report", loadWorkspace(workspace).settings) };
   const dir = path.join(workspace, REPORTS_DIR);
   fs.mkdirSync(dir, { recursive: true });
   const markdown = path.join(dir, `${view.report.check.id}.md`);
@@ -283,6 +286,8 @@ export async function check(options: CheckOptions, style: Style) {
       (result.reason ? ` ${result.reason}` : ""),
   );
   appendLog(workspace, { command: "check", check: run.id, status: result.status, asked: result.asked, failed: result.failed, spentUsd: Number(result.spentUsd.toFixed(6)) });
+  const capped = result.status === "stopped" && /spending cap/.test(result.reason ?? "") ? offerLine("cap", loaded.settings) : null;
+  if (capped) console.log(style.dim(offerText(capped)));
 
   const view = await viewOf(store, run.id);
   if (view && view.report.totals.answers) {

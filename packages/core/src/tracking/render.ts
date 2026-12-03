@@ -289,6 +289,7 @@ export function reportMarkdown(view: ReportView): string {
   if (view.damaged) out.push(`- ${view.damaged} stored line(s) couldn't be read (a write cut off by a crash) and are left out.`);
   out.push("");
   out.push(`${BRAND.credit} · generated ${view.generatedAt.slice(0, 16).replace("T", " ")} UTC`);
+  if (view.offer) out.push("", `${view.offer.text}: ${view.offer.link} · or have us do it: ${view.offer.talk}`);
   out.push("");
   return out.join("\n");
 }
@@ -528,7 +529,11 @@ export function reportHtml(view: ReportView): string {
 
   parts.push(`<h2>About these numbers</h2>`);
   parts.push(`<ul class="lines">${caveats(view).map((line) => `<li>${escape(line)}</li>`).join("")}<li>${escape(`This check cost ${usd(view.spend.total)}.`)}</li></ul>`);
-  parts.push(`<footer>${escape(BRAND.credit)} · generated ${escape(view.generatedAt.slice(0, 16).replace("T", " "))} UTC</footer>`);
+  parts.push(
+    `<footer>${escape(BRAND.credit)} · generated ${escape(view.generatedAt.slice(0, 16).replace("T", " "))} UTC` +
+      (view.offer ? `<br>${escape(view.offer.text)}: <a href="${escape(view.offer.link)}">see the plans</a> · <a href="${escape(view.offer.talk)}">or have us do it</a>` : "") +
+      `</footer>`,
+  );
 
   return `<!doctype html>
 <html lang="en">

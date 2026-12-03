@@ -25,6 +25,8 @@ export type ReportView = {
   damaged: number;
   generatedAt: string;
   /** Published pieces and their re-checks, when there are any (attached by the caller). */
+  /** The one-line hosting offer for the footer, when offers are on (attached by the caller). */
+  offer?: { text: string; link: string; talk: string } | null;
   published?: { piece: string; weeks: number; due: string; state: string; before: { question: string; named: number | null; total: number | null }[]; after: { question: string; named: number; total: number }[] | null; check: string | null }[];
 };
 

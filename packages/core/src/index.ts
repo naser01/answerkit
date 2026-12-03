@@ -63,3 +63,6 @@ export * from "./planning/topics.ts";
 export * from "./planning/find-topics.ts";
 export * from "./fixes/fixes.ts";
 export * from "./images/images.ts";
+export * from "./hosted/offers.ts";
+export * from "./hosted/bundle.ts";
+export * from "./hosted/connect.ts";

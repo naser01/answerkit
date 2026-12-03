@@ -46,6 +46,8 @@ export type Settings = {
   keywords: { location: string; language: string | null; research: boolean; maxDifficulty: number; minVolume: number };
   /** Images for pieces: a cover drawn in the site's colours (svg) or none, and charts from the draft's tables. */
   images: { covers: "svg" | "none"; charts: boolean; colors: string[] };
+  /** The one-line offer to host it on Growth Avenue, at four moments; false turns it off everywhere. */
+  offers: boolean;
 };
 
 const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -93,6 +95,7 @@ export const DEFAULT_SETTINGS: Settings = {
   bing: null,
   keywords: { location: "United States", language: null, research: true, maxDifficulty: 60, minVolume: 10 },
   images: { covers: "svg", charts: true, colors: [] },
+  offers: true,
 };
 
 const LANGUAGE = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i;
@@ -409,6 +412,11 @@ export function parseSettings(text: string): Parsed<Settings> {
     }
   }
 
+  reader.known.add("offers");
+  const rawOffers = obj.offers;
+  if (rawOffers !== undefined && rawOffers !== null && typeof rawOffers !== "boolean") reader.problem("`offers` should be true or false.");
+  const offers = rawOffers !== false;
+
   reader.known.add("images");
   const images: Settings["images"] = { ...DEFAULT_SETTINGS.images, colors: [] };
   const rawImages = obj.images;
@@ -434,7 +442,7 @@ export function parseSettings(text: string): Parsed<Settings> {
 
   reader.unknownFields();
   return {
-    value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule, analytics, bing, keywords, images },
+    value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule, analytics, bing, keywords, images, offers },
     issues,
   };
 }

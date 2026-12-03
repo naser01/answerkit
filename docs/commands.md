@@ -126,6 +126,18 @@ Commands:
                   publishes. Visitors are left out. Writes crawlers/<date>.md.
       --offline       Don't fetch the published address lists
       --json          Print the report as JSON
+  connect         Move this workspace into a Growth Avenue hosted account:
+                  everything but keys (never .env, key files or the cache).
+                  Without --yes it only shows what would be sent.
+      --code <code>   The connect code from your hosted account
+      --with-sources  Also send sources/ (site copies and your evidence)
+      --yes           Send it
+  pack [file]     The workspace as one file, keys left out. Nothing leaves
+                  this computer. --with-sources to include sources/.
+  unpack <file> [folder]
+                  A workspace back from a bundle, such as an export from a
+                  hosted account. Every name and checksum is checked.
+      --overwrite     Replace files that differ (default: refuse)
   images <piece>  Draw a piece's cover (in the site's colours, with its
                   title) and a chart for each table of numbers, with alt
                   text, into content/<piece>/images/. Free.
