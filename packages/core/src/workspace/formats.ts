@@ -64,7 +64,8 @@ export type Profile = {
   action: string;
 };
 
-export type Question = { text: string; intent: Intent | null; language: string | null; source: string | null };
+/** `paused` questions stay in the file (and in past checks) but aren't asked in new checks. */
+export type Question = { text: string; intent: Intent | null; language: string | null; source: string | null; paused: boolean };
 
 export type Competitor = { name: string; aliases: string[]; domains: string[]; source: string | null };
 
@@ -524,6 +525,9 @@ export function parseQuestions(text: string): Parsed<Question[]> {
     const intent = reader.text("intent").toLowerCase();
     const language = reader.text("language").toLowerCase();
     const source = reader.text("source");
+    reader.known.add("paused");
+    const paused = typeof item === "object" && item !== null && !Array.isArray(item) ? (item as Bag).paused : undefined;
+    if (paused !== undefined && paused !== null && typeof paused !== "boolean") reader.problem("`paused` should be true or false.");
     if (typeof item === "object" && !Array.isArray(item)) reader.unknownFields();
     if (!textValue) {
       reader.problem("has no text.", "Each question needs `text:`.");
@@ -544,6 +548,7 @@ export function parseQuestions(text: string): Parsed<Question[]> {
       intent: (INTENTS as readonly string[]).includes(intent) ? (intent as Intent) : null,
       language: language || null,
       source: source || null,
+      paused: paused === true,
     });
   });
 
@@ -553,6 +558,8 @@ export function parseQuestions(text: string): Parsed<Question[]> {
       message: "No buyer questions yet.",
       fix: "Add 10 to 25 questions buyers ask AI assistants while choosing a provider like you.",
     });
+  } else if (questions.length && questions.every((question) => question.paused)) {
+    issues.push({ level: "todo", message: "Every question is paused, so checks have nothing to ask.", fix: "Remove `paused: true` from the questions to ask." });
   }
   return { value: questions, issues };
 }

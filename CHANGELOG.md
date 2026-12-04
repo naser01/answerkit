@@ -6,6 +6,22 @@ version, and so does the kit (`kit.md`).
 
 ## Unreleased
 
+- A brand named by one of its aliases, or found by text search alone,
+  now counts on its own leaderboard line under its own name, and an
+  answer lists each recommended brand once ("Acme" and "Acme Analytics"
+  are one line). Reports of past checks recount the same way. The
+  portal-parity fixtures were regenerated after the same fix there.
+- Questions can be paused (`paused: true` in `questions.yaml`): kept in
+  the file and in past checks, skipped by new ones. Doctor says when
+  every question is paused, and `answerkit check` stops with the fix.
+- `writeProfile`, `writeQuestions` and `writeCompetitors` in
+  `@answerkit/core` write the brand files the way the parsers read them,
+  each in one step (a crash leaves the old file or the new one).
+- `runScheduled` takes `envFile` (null reads no `.env`, so keys come only
+  from the environment, for a service that runs the kit for others) and
+  `questions` (ask at most that many, the first not paused).
+- `signJwt` is exported from `@answerkit/core`, with tests for the
+  Google service-account assertion.
 - `answerkit proof` writes what changed since the baseline: the first
   counted check against the latest, by assistant and question, each
   published page's questions before and at its re-checks with a verdict,

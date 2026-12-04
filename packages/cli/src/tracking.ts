@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   ageInDays,
   allowance,
+  askedQuestions,
   appendLog,
   CHECK_FILES,
   CheckBusy,
@@ -76,6 +77,7 @@ function prepare(dir: string | undefined) {
   }
   if (!loaded.profile.name) throw new CliError("profile.yaml has no brand name, so there's nothing to look for. Set `name` first.");
   if (!loaded.questions.length) throw new CliError("questions.yaml has no buyer questions yet. Add some first (the answerkit-setup skill drafts them).");
+  if (!askedQuestions(loaded).length) throw new CliError("Every question in questions.yaml is paused. Remove `paused: true` from the ones to ask.");
   if (!loaded.settings.assistants.length) throw new CliError("answerkit.yaml lists no assistants. Add at least one under `assistants:`.");
   return { workspace, loaded, store: new FileCheckStore(workspace) };
 }

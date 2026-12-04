@@ -6,6 +6,7 @@ import { after, describe, test } from "node:test";
 import { findWorkspace, isWorkspace } from "../src/workspace/files.ts";
 import { initWorkspace, InitError, normaliseSite } from "../src/workspace/init.ts";
 import { loadWorkspace } from "../src/workspace/load.ts";
+import { competitorsYaml, questionsYaml, writeCompetitors, writeProfile, writeQuestions, WriteError } from "../src/workspace/write.ts";
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "answerkit-test-"));
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
@@ -101,5 +102,40 @@ describe("loading a workspace", () => {
     assert.match(text, /question 1 names your own brand/);
     assert.doesNotMatch(text, /question 2/);
     assert.match(text, /question 3 is in "es"/);
+  });
+});
+
+describe("writing the brand files", () => {
+  test("what is written loads back the same, with the template's comments kept", () => {
+    const dir = path.join(fresh("write"), "answerkit");
+    initWorkspace(dir);
+    const questions = [
+      { text: 'Which "best" CRM: one for agencies?', intent: "recommendation" as const, language: "en", source: "sales call: November", paused: false },
+      { text: "How much does a CRM cost?", intent: null, language: null, source: null, paused: true },
+    ];
+    const competitors = [
+      { name: "Bolt", aliases: ["Bolt HQ", "bolt.io"], domains: ["bolt.io"], source: null },
+      { name: "Crate #1", aliases: [], domains: [], source: "named on calls" },
+    ];
+    const profile = { ...loadWorkspace(dir).profile, name: "Acme: Analytics", aliases: ["Acme"], site: "https://acme.example/", domains: ["acme.example"], summary: "Line one.\nLine two, with 'quotes'.", languages: ["en", "ar"] };
+    writeQuestions(dir, questions);
+    writeCompetitors(dir, competitors);
+    writeProfile(dir, profile);
+    const loaded = loadWorkspace(dir);
+    assert.deepEqual(loaded.questions, questions);
+    assert.deepEqual(loaded.competitors, competitors);
+    assert.deepEqual(loaded.profile, profile);
+    for (const file of ["questions.yaml", "competitors.yaml", "profile.yaml"]) {
+      const report = loaded.reports.find((item) => item.file === file)!;
+      assert.ok(!report.issues.some((issue) => issue.level === "problem"), `${file}: ${report.issues.map((issue) => issue.message).join("; ")}`);
+      assert.match(fs.readFileSync(path.join(dir, file), "utf8"), /^# /, `${file} keeps its comments`);
+    }
+    writeQuestions(dir, []);
+    assert.deepEqual(loadWorkspace(dir).questions, []);
+  });
+
+  test("a list that wouldn't load is refused before anything is written", () => {
+    assert.throws(() => questionsYaml([{ text: "", intent: null, language: null, source: null, paused: false }]), WriteError);
+    assert.throws(() => competitorsYaml([{ name: "Bolt", aliases: [], domains: ["https://bolt.io"], source: null }]), WriteError);
   });
 });

@@ -10,6 +10,7 @@ import { loadView } from "../src/tracking/view.ts";
 import { reportHtml, reportMarkdown } from "../src/tracking/render.ts";
 import { matchBrand, nameKey, textNames, uniqueMentions } from "../src/tracking/mentions.ts";
 import type { CheckRecords, CheckRun } from "../src/tracking/store.ts";
+import { gapsFromReport } from "../src/planning/gaps.ts";
 
 const FIXTURES = fileURLToPath(new URL("./fixtures/", import.meta.url));
 
@@ -17,7 +18,9 @@ describe("the report maths match the Growth Avenue portal", () => {
   // Synthetic answers whose expected numbers were computed by the portal's
   // own report code: brand named by alias, named by text only, the same
   // brand twice in one answer, uneven attempts, unparsed and failed answers,
-  // your site and its subdomains cited, and ties on the leaderboard.
+  // your site and its subdomains cited, and ties on the leaderboard. Both
+  // count a brand named by an alias, or found by text alone, on the brand's
+  // own line (the portal's numbers were recomputed after that fix).
   test("the same answers give the same report, in the same order", async () => {
     const dir = path.join(FIXTURES, "portal-parity");
     const store = new FileCheckStore(dir);
@@ -60,6 +63,64 @@ describe("finding brands", () => {
       mentions.map((mention) => mention.name),
       ["Acme Inc.", "Bolt"],
     );
+  });
+});
+
+describe("one line per brand", () => {
+  // Acme (yours) is named as "Acme Co" (an alias) in one answer, by its own name in another, and
+  // only by text search in a third; Bolt (a competitor) as "Bolt HQ" and "Bolt".
+  const mention = (name: string, key: string, brand: string | null, role: "self" | "competitor" | null, recommended = true) =>
+    ({ name, key, kind: "software" as const, recommended, brand, role, snippet: "" });
+  const answers: { named: boolean; position: number | null; mentions: ReturnType<typeof mention>[] }[] = [
+    { named: true, position: 1, mentions: [mention("Acme Co", "acme co", "Acme", "self"), mention("Bolt HQ", "bolt hq", "Bolt", "competitor")] },
+    { named: true, position: 2, mentions: [mention("Bolt", "bolt", "Bolt", "competitor"), mention("Acme", "acme", "Acme", "self")] },
+    { named: true, position: null, mentions: [mention("Crate", "crate", null, null)] },
+    { named: false, position: null, mentions: [mention("Bolt", "bolt", "Bolt", "competitor"), mention("Bolt HQ", "bolt hq", "Bolt", "competitor")] },
+  ];
+  const run: CheckRun = {
+    format: 1,
+    id: "2026-12-04",
+    label: "2026-12-04",
+    createdAt: "2026-12-04T09:00:00.000Z",
+    finishedAt: "2026-12-04T09:05:00.000Z",
+    status: "done",
+    notes: null,
+    extractModel: "gpt-5.6-luna",
+    brands: [
+      { name: "Acme", aliases: ["Acme Co"], domains: ["acme.example"], role: "self" },
+      { name: "Bolt", aliases: ["Bolt HQ"], domains: [], role: "competitor" },
+    ],
+    questions: [{ id: "q-1", text: "Which tool should I use?", intent: "recommendation", language: "en" }],
+    plan: [{ surface: "openai-luna-web", attempts: answers.length, questions: ["q-1"] }],
+  };
+  const records: CheckRecords = { calls: [], answers: [], extractions: [], failures: [], damaged: 0 };
+  answers.forEach((answer, index) => {
+    const job = `openai-luna-web/q-1/${index + 1}`;
+    records.answers.push({
+      call: `a${index}`, job, question: "q-1", surface: "openai-luna-web", attempt: index + 1, at: run.createdAt, model: "m",
+      text: "...", citations: [], usage: { inputTokens: 0, cachedTokens: 0, outputTokens: 0, reasoningTokens: 0 },
+      searchCalls: 0, costUsd: 0, costSource: "estimate", latencyMs: 1,
+    });
+    records.extractions.push({ call: `x${index}`, job, at: run.createdAt, model: "m", costUsd: 0, named: answer.named, position: answer.position, mentions: answer.mentions });
+  });
+
+  test("a brand named by an alias, by its name or by text search alone is one leaderboard line", () => {
+    const report = buildReport(run, records);
+    assert.deepEqual(
+      report.leaderboard.map(({ name, answers, avgPosition, isSelf }) => ({ name, answers, avgPosition, isSelf })),
+      [
+        { name: "Bolt", answers: 3, avgPosition: 4 / 3, isSelf: false },
+        { name: "Acme", answers: 3, avgPosition: 1.5, isSelf: true },
+        { name: "Crate", answers: 1, avgPosition: 1, isSelf: false },
+      ],
+    );
+  });
+
+  test("answers list each brand once, under its own name, so gaps never count you as a competitor", () => {
+    const report = buildReport(run, records);
+    assert.deepEqual(report.questions[0].answers.map((answer) => answer.recommended), [["Acme", "Bolt"], ["Bolt", "Acme"], ["Crate"], ["Bolt"]]);
+    const [gap] = gapsFromReport({ ...report, questions: report.questions.map((question) => ({ ...question, named: 1, total: 4 })) });
+    assert.deepEqual(gap.evidence.competitors.map((item) => item.name), ["Bolt", "Crate"]);
   });
 });
 

@@ -70,13 +70,17 @@ export type PlanOptions = {
   surfaces?: string[];
   /** Answers per question per assistant; default: the workspace's setting. */
   answers?: number;
-  /** Only the first n questions. */
+  /** Only the first n questions (of those not paused). */
   questions?: number;
 };
 
-/** What a check of this workspace would ask. */
+/** The buyer questions a new check asks: every question that isn't paused. */
+export const askedQuestions = (workspace: Pick<Workspace, "questions">) => workspace.questions.filter((question) => !question.paused);
+
+/** What a check of this workspace would ask. Paused questions are left out. */
 export function planFromWorkspace(workspace: Workspace, options: PlanOptions = {}) {
-  const questions: CheckQuestion[] = workspace.questions.slice(0, options.questions ?? workspace.questions.length).map((question) => ({
+  const active = askedQuestions(workspace);
+  const questions: CheckQuestion[] = active.slice(0, options.questions ?? active.length).map((question) => ({
     id: questionId(question.text),
     text: question.text,
     intent: question.intent,

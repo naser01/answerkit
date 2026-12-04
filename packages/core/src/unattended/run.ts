@@ -13,7 +13,7 @@ import { FileCheckStore } from "../tracking/file-store.ts";
 import { extractRoute } from "../tracking/mentions.ts";
 import { buildReport } from "../tracking/report.ts";
 import { reportHtml, reportMarkdown } from "../tracking/render.ts";
-import { ageInDays, allowance, createRun, jobStates, localDay, mergeRun, monthStart, newCheckId, planFromWorkspace, processCheck, type Asker, type Extractor } from "../tracking/run.ts";
+import { ageInDays, allowance, askedQuestions, createRun, jobStates, localDay, mergeRun, monthStart, newCheckId, planFromWorkspace, processCheck, type Asker, type Extractor } from "../tracking/run.ts";
 import { loadView } from "../tracking/view.ts";
 import { fetchExtras } from "../addons/extras.ts";
 import { appendLog, FILES } from "../workspace/files.ts";
@@ -71,6 +71,14 @@ export type RunOptions = {
   pickTopics?: TopicPicker | null;
   checkLink?: (url: string) => Promise<LinkStatus>;
   log?: (line: string) => void;
+  /**
+   * The .env file to read keys from: the workspace's own by default. null
+   * reads none, so keys come only from the environment (as when a service
+   * runs the kit for others and gives each run its keys itself).
+   */
+  envFile?: string | null;
+  /** Ask at most this many buyer questions (the first ones not paused) in a check. */
+  questions?: number;
 };
 
 /** Spending recorded in the log rather than in a check: writing through the API ("write") and keyword data ("keywords"). */
@@ -134,11 +142,11 @@ async function runCheck(workspace: string, loaded: Workspace, startNew: boolean,
   // A tracking day starts a new check unless one finished in the last few days (say, run by hand on Friday).
   // (A re-check that's due goes ahead anyway: the earlier check came before its date.)
   if (startNew && !forRecheck && recent && latest!.status === "done" && ageInDays(latest!, now) < 4) return { job: "check", outcome: "skipped", detail: `a check finished ${latest!.id} is recent enough`, spentUsd: 0 };
-  if (!loaded.profile.name || !loaded.questions.length || !loaded.settings.assistants.length) {
-    return { job: "check", outcome: "skipped", detail: "the brand files aren't ready (a name, questions and assistants are needed)", spentUsd: 0 };
+  if (!loaded.profile.name || !askedQuestions(loaded).length || !loaded.settings.assistants.length) {
+    return { job: "check", outcome: "skipped", detail: "the brand files aren't ready (a name, questions not paused and assistants are needed)", spentUsd: 0 };
   }
 
-  const planned = planFromWorkspace(loaded);
+  const planned = planFromWorkspace(loaded, { questions: options.questions });
   const resume = recent && latest!.status !== "done";
   const run = resume ? mergeRun(latest!, planned) : createRun({ id: newCheckId(ids, now), ...planned, now });
   const records = resume ? await store.records(run.id) : { calls: [], answers: [], extractions: [], failures: [], damaged: 0 };
@@ -417,7 +425,7 @@ export function waitingForOwner(workspace: string): string[] {
 
 export async function runScheduled(workspace: string, options: RunOptions = {}): Promise<RunReport> {
   const now = options.now ?? new Date();
-  useEnvFile(path.join(workspace, FILES.env));
+  useEnvFile(options.envFile === undefined ? path.join(workspace, FILES.env) : options.envFile);
   loadEnv();
   const loaded = loadWorkspace(workspace);
   const schedule = loaded.settings.schedule;

@@ -14,6 +14,7 @@ import { runScheduled, waitingForOwner, writingSpend } from "../src/unattended/r
 import { FILES } from "../src/workspace/files.ts";
 import { parseLog, parseSettings } from "../src/workspace/formats.ts";
 import { initWorkspace } from "../src/workspace/init.ts";
+import { writeQuestions } from "../src/workspace/write.ts";
 import type { Writer } from "../src/writing/api-writer.ts";
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "answerkit-unattended-"));
@@ -332,5 +333,38 @@ describe("the schedule settings and the schedulers", () => {
     assert.match(text, /git add marketing\/answerkit/);
     assert.match(text, /contents: write/);
     assert.doesNotMatch(text, /sk-|ghp_/);
+  });
+});
+
+describe("running the kit for someone else", () => {
+  test("envFile: null reads no .env from the workspace; keys come only from the environment", async () => {
+    const dir = workspace("no-env", "");
+    fs.writeFileSync(path.join(dir, ".env"), "ANSWERKIT_TEST_PLANTED=from-the-workspace\n");
+    const { ask, extract } = assistants();
+    delete process.env.ANSWERKIT_TEST_PLANTED;
+    try {
+      await runScheduled(dir, { ask, extract, writer: null, fetcher, now: at(7), envFile: null });
+      assert.equal(process.env.ANSWERKIT_TEST_PLANTED, undefined, "the workspace's .env was not read");
+      await runScheduled(workspace("with-env", ""), { ask, extract, writer: null, fetcher, now: at(7) });
+      assert.equal(process.env.ANSWERKIT_TEST_PLANTED, undefined, "another workspace's .env stays its own");
+      await runScheduled(dir, { ask, extract, writer: null, fetcher, now: at(14) });
+      assert.equal(process.env.ANSWERKIT_TEST_PLANTED, "from-the-workspace", "by default the workspace's own .env is read");
+    } finally {
+      delete process.env.ANSWERKIT_TEST_PLANTED;
+    }
+  });
+
+  test("questions: n asks only the first n questions not paused", async () => {
+    const dir = workspace("limited", "");
+    writeQuestions(dir, [
+      { text: QUESTIONS[0], intent: "pricing", language: null, source: null, paused: true },
+      { text: QUESTIONS[1], intent: "pricing", language: null, source: null, paused: false },
+      { text: "Which bookkeeping service suits a Shopify store?", intent: "recommendation", language: null, source: null, paused: false },
+      { text: "Who does bookkeeping for Etsy sellers?", intent: "recommendation", language: null, source: null, paused: false },
+    ]);
+    const { ask, extract, asked } = assistants();
+    const report = await runScheduled(dir, { ask, extract, writer: null, fetcher, now: at(7), questions: 2 });
+    assert.equal(report.steps[0].outcome, "done", JSON.stringify(report.steps));
+    assert.deepEqual(asked, [QUESTIONS[1], "Which bookkeeping service suits a Shopify store?"], "the paused first question and the fourth are left out");
   });
 });

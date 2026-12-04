@@ -1,4 +1,5 @@
 import { SURFACES } from "../surfaces.ts";
+import { nameKey } from "./mentions.ts";
 import { recordsByJob, type CheckRecords, type CheckRun, type CheckStore, type MentionRecord } from "./store.ts";
 
 /* ---------------------------------------------------------------
@@ -44,6 +45,30 @@ type BoardEntry = { name: string; answers: number; positions: number[]; isSelf: 
 type QuestionEntry = Report["questions"][number];
 
 export const isOwnDomain = (domain: string, own: string[]) => own.some((site) => domain === site || domain.endsWith(`.${site}`));
+
+/**
+ * Who a mention counts for. A mention that matched a tracked brand (yours
+ * or a competitor's, by its name or any alias) counts for that brand,
+ * under the brand's own name, so "Acme" and "Acme Analytics" are one line.
+ * Other names are grouped by their spelling key.
+ */
+export function mentionIdentity(mention: Pick<MentionRecord, "name" | "key" | "brand">) {
+  return mention.brand ? { key: `brand:${nameKey(mention.brand)}`, name: mention.brand } : { key: mention.key, name: mention.name };
+}
+
+/** The brands an answer recommends, in order, each once, by the name they count under. */
+export function recommendedNames(mentions: Pick<MentionRecord, "name" | "key" | "brand" | "recommended">[]) {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (const mention of mentions) {
+    if (!mention.recommended) continue;
+    const identity = mentionIdentity(mention);
+    if (seen.has(identity.key)) continue;
+    seen.add(identity.key);
+    names.push(identity.name);
+  }
+  return names;
+}
 
 /** Code-point order, the same on every machine. */
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -109,10 +134,11 @@ export function buildReport(run: CheckRun, records: CheckRecords): Report {
     for (const mention of answerMentions) {
       if (!mention.recommended) continue;
       recommendedRank += 1;
-      if (seen.has(mention.key)) continue;
-      seen.add(mention.key);
-      const entry: BoardEntry = board.get(mention.key) ?? {
-        name: mention.name,
+      const identity = mentionIdentity(mention);
+      if (seen.has(identity.key)) continue;
+      seen.add(identity.key);
+      const entry: BoardEntry = board.get(identity.key) ?? {
+        name: identity.name,
         answers: 0,
         positions: [],
         isSelf: mention.role === "self",
@@ -120,13 +146,15 @@ export function buildReport(run: CheckRun, records: CheckRecords): Report {
       entry.answers += 1;
       entry.positions.push(recommendedRank);
       if (mention.role === "self") entry.isSelf = true;
-      board.set(mention.key, entry);
+      board.set(identity.key, entry);
     }
-    // Named in the text but missed by extraction: still count it for the brand.
+    // Named in the text but missed by extraction (or named without being recommended):
+    // still count the answer for the brand, on the brand's own line.
     if (named && brand && ![...seen].some((key) => board.get(key)?.isSelf)) {
-      const key = `self:${brand.name}`;
+      const key = `brand:${nameKey(brand.name)}`;
       const entry: BoardEntry = board.get(key) ?? { name: brand.name, answers: 0, positions: [], isSelf: true };
       entry.answers += 1;
+      entry.isSelf = true;
       board.set(key, entry);
     }
 
@@ -150,7 +178,7 @@ export function buildReport(run: CheckRun, records: CheckRecords): Report {
       attempt: row.answer.attempt,
       named,
       position,
-      recommended: answerMentions.filter((mention) => mention.recommended).map((mention) => mention.name),
+      recommended: recommendedNames(answerMentions),
       citations: answerCitations,
       text: row.answer.text ?? "",
     });

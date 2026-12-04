@@ -44,6 +44,13 @@
     },
     "leaderboard": [
       {
+        "name": "Acme Analytics",
+        "answers": 14,
+        "share": 0.5833333333333334,
+        "avgPosition": 1.5,
+        "isSelf": true
+      },
+      {
         "name": "Bolt Metrics",
         "answers": 10,
         "share": 0.4166666666666667,
@@ -58,13 +65,6 @@
         "isSelf": false
       },
       {
-        "name": "Acme",
-        "answers": 6,
-        "share": 0.25,
-        "avgPosition": 1.5,
-        "isSelf": true
-      },
-      {
         "name": "Delta Insights",
         "answers": 6,
         "share": 0.25,
@@ -72,25 +72,11 @@
         "isSelf": false
       },
       {
-        "name": "Acme Analytics",
-        "answers": 5,
-        "share": 0.20833333333333334,
-        "avgPosition": 1.8,
-        "isSelf": true
-      },
-      {
         "name": "Echo Stats",
         "answers": 5,
         "share": 0.20833333333333334,
         "avgPosition": 2.2,
         "isSelf": false
-      },
-      {
-        "name": "Acme Analytics",
-        "answers": 4,
-        "share": 0.16666666666666666,
-        "avgPosition": 0,
-        "isSelf": true
       },
       {
         "name": "Fathom-like Tool",
@@ -181,11 +167,8 @@
             "position": 3,
             "recommended": [
               "Crate",
-              "Crate",
               "Acme Analytics",
-              "Delta Insights",
-              "Delta Insights",
-              "Crate"
+              "Delta Insights"
             ],
             "citations": [],
             "text": "Answer 4 to \"Which analytics tools suit a small online shop?\". Crate, Crate, Acme Analytics, Delta Insights, Delta Insights, Crate"
@@ -197,8 +180,6 @@
             "named": false,
             "position": null,
             "recommended": [
-              "Fathom-like Tool",
-              "Fathom-like Tool",
               "Fathom-like Tool"
             ],
             "citations": [],
@@ -212,7 +193,6 @@
             "position": null,
             "recommended": [
               "Fathom-like Tool",
-              "Bolt Metrics",
               "Bolt Metrics"
             ],
             "citations": [
@@ -236,8 +216,7 @@
             "named": true,
             "position": 2,
             "recommended": [
-              "Acme",
-              "Acme"
+              "Acme Analytics"
             ],
             "citations": [
               {
@@ -275,7 +254,7 @@
             "position": 4,
             "recommended": [
               "Crate",
-              "Acme"
+              "Acme Analytics"
             ],
             "citations": [
               {
@@ -299,10 +278,7 @@
             "position": 1,
             "recommended": [
               "Acme Analytics",
-              "Echo Stats",
-              "Acme Analytics",
-              "Acme Analytics",
-              "Acme Analytics"
+              "Echo Stats"
             ],
             "citations": [
               {
@@ -408,8 +384,7 @@
             "position": null,
             "recommended": [
               "Fathom-like Tool",
-              "Crate",
-              "Fathom-like Tool"
+              "Crate"
             ],
             "citations": [
               {
@@ -428,9 +403,7 @@
             "position": null,
             "recommended": [
               "Bolt Metrics",
-              "Delta Insights",
-              "Bolt Metrics",
-              "Bolt Metrics"
+              "Delta Insights"
             ],
             "citations": [
               {
@@ -545,10 +518,8 @@
             "named": true,
             "position": 1,
             "recommended": [
-              "Acme",
-              "Bolt Metrics",
-              "Acme",
-              "Acme"
+              "Acme Analytics",
+              "Bolt Metrics"
             ],
             "citations": [],
             "text": "Answer 17 to \"Which privacy-friendly analytics tools are worth paying for?\". Acme, Bolt Metrics, Acme, Acme"
@@ -562,7 +533,7 @@
             "recommended": [
               "Bolt Metrics",
               "Crate",
-              "Acme"
+              "Acme Analytics"
             ],
             "citations": [
               {
@@ -623,7 +594,6 @@
             "position": null,
             "recommended": [
               "Bolt Metrics",
-              "Bolt Metrics",
               "Echo Stats"
             ],
             "citations": [
@@ -671,9 +641,8 @@
             "named": true,
             "position": 1,
             "recommended": [
-              "Acme",
-              "Delta Insights",
-              "Acme Analytics"
+              "Acme Analytics",
+              "Delta Insights"
             ],
             "citations": [],
             "text": "Answer 28 to \"Which analytics agency can set up tracking for a B2B site?\". Acme, Delta Insights, Acme Analytics"
@@ -685,7 +654,7 @@
             "named": true,
             "position": 1,
             "recommended": [
-              "Acme",
+              "Acme Analytics",
               "Delta Insights",
               "Bolt Metrics"
             ],

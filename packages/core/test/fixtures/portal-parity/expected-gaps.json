@@ -91,7 +91,7 @@
       "questionId": "00000000-0000-4000-8000-000000000001",
       "title": "Which analytics tools suit a small online shop?",
       "rationale": "AI named Acme Analytics in 2 of 5 answers to this question. It recommended Crate, Fathom-like Tool, Delta Insights instead, drawing on bolt.example, g2.example, review-site.example.",
-      "score": 75.5,
+      "score": 74,
       "evidence": {
         "runAt": "2026-11-30T09:20:00.000Z",
         "brand": "Acme Analytics",
@@ -130,10 +130,6 @@
           },
           {
             "name": "Bolt Metrics",
-            "answers": 1
-          },
-          {
-            "name": "Acme",
             "answers": 1
           }
         ],

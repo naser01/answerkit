@@ -113,9 +113,18 @@ describe("questions.yaml", () => {
     );
     assert.ok(!levels(issues).includes("problem"), messages(issues));
     assert.deepEqual(value, [
-      { text: "Best CRM for agencies?", intent: "recommendation", language: null, source: "calls" },
-      { text: "How much does a CRM cost?", intent: null, language: null, source: null },
+      { text: "Best CRM for agencies?", intent: "recommendation", language: null, source: "calls", paused: false },
+      { text: "How much does a CRM cost?", intent: null, language: null, source: null, paused: false },
     ]);
+  });
+
+  test("paused questions are read; a paused field that isn't true or false is a problem", () => {
+    const { value, issues } = parseQuestions('questions:\n  - text: "Best CRM?"\n    paused: true\n  - text: "CRM cost?"\n');
+    assert.ok(!levels(issues).includes("problem"), messages(issues));
+    assert.deepEqual(value.map((question) => question.paused), [true, false]);
+    assert.match(messages(parseQuestions('questions:\n  - text: "A?"\n    paused: yes please\n').issues), /`paused` should be true or false/);
+    const allPaused = parseQuestions('questions:\n  - text: "A?"\n    paused: true\n').issues;
+    assert.ok(allPaused.some((issue) => issue.level === "todo" && /Every question is paused/.test(issue.message)));
   });
 
   test("unknown intents are problems; repeats are warnings", () => {

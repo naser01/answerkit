@@ -141,8 +141,14 @@ questions:
     intent: recommendation    # recommendation, comparison, alternatives, pricing or problem
     language: en              # optional; defaults to the first profile language
     source: "sales call notes" # optional
+  - text: "Which bookkeeping app do online shops in Dubai use?"
+    paused: true              # optional; kept, but not asked in new checks
   - "A question can also be written as plain text"
 ```
+
+A paused question stays in the file and in the checks that asked it, so
+its history still shows in reports; new checks skip it. Remove
+`paused: true` to ask it again.
 
 Questions shouldn't name the business itself: the point is to see whether
 AI recommends it unprompted. Doctor warns when one does, and when two
