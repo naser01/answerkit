@@ -29,6 +29,12 @@ version, and so does the kit (`kit.md`).
   `comment`, `plan <piece> --status` and `revise` do, for tools that work
   on a workspace for its owner. Fixed: the writing model was given a
   comment with part of its time still in front of it ("00, on v2: ...").
+- `publishPiece` takes `credentials` (a GitHub token, a WordPress user and
+  application password, a Webflow token) and `repo.format`; when given,
+  they are the only sign-ins used and the environment isn't read for them,
+  for a service that publishes for many sites. `runScheduled` takes the
+  same as `publish`, for what it sends on writing days. Sign-ins are
+  never written into the workspace.
 - `answerkit proof` writes what changed since the baseline: the first
   counted check against the latest, by assistant and question, each
   published page's questions before and at its re-checks with a verdict,

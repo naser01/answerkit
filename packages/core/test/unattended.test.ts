@@ -176,6 +176,42 @@ describe("two weeks of scheduled runs", () => {
     const second = loadPlan(dir)!.pieces[1].id;
     assert.deepEqual(monday.steps.filter((step) => step.job === "publish").map((step) => [step.piece, step.outcome, step.detail]), [[second, "done", "sent to document as a draft"]]);
   });
+
+  test("approved pieces go where whoever runs the kit says, with its sign-ins", async () => {
+    const settings = path.join(dir, "answerkit.yaml");
+    fs.writeFileSync(settings, fs.readFileSync(settings, "utf8").replace(/^  publish: \[document\]/m, "  publish: [document, wordpress]"));
+    process.env.WORDPRESS_USER = "env-user";
+    process.env.WORDPRESS_APP_PASSWORD = "env-password";
+    const sent: { url: string; authorization: string }[] = [];
+    const publishFetcher = (async (url: string, init: RequestInit = {}) => {
+      sent.push({ url, authorization: String((init.headers as Record<string, string>).Authorization) });
+      return new Response(JSON.stringify({ id: sent.length, status: "draft" }), { status: 201, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    try {
+      const thursday = await runScheduled(dir, {
+        ...options,
+        now: at(24),
+        publishFetcher,
+        publish: { wordpressUrl: "https://blog.acme.example", credentials: { wordpress: { user: "site-user", password: "site-password" } } },
+      });
+      const [first, second] = loadPlan(dir)!.pieces.map((piece) => piece.id);
+      assert.deepEqual(
+        thursday.steps.filter((step) => step.job === "publish").map((step) => [step.piece, step.outcome, step.detail]),
+        [
+          [first, "done", "sent to wordpress as a draft"],
+          [second, "done", "sent to wordpress as a draft"],
+        ],
+      );
+      assert.equal(sent.length, 2);
+      for (const call of sent) {
+        assert.equal(call.url, "https://blog.acme.example/wp-json/wp/v2/posts");
+        assert.equal(call.authorization, `Basic ${Buffer.from("site-user:site-password").toString("base64")}`);
+      }
+    } finally {
+      delete process.env.WORDPRESS_USER;
+      delete process.env.WORDPRESS_APP_PASSWORD;
+    }
+  });
 });
 
 describe("when writing can't happen", () => {

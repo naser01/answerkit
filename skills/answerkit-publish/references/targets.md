@@ -1,7 +1,9 @@
 # Publishing targets
 
 Settings go in `answerkit.yaml` under `publish:`; credentials go in the
-workspace's `.env`, typed in by the owner.
+workspace's `.env`, typed in by the owner. (A tool that runs the kit for
+many sites can pass each site's sign-ins to `publishPiece` as
+`credentials` instead; then `.env` isn't read for them.)
 
 ## A repository (pull request)
 

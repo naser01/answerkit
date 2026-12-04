@@ -1,7 +1,8 @@
 /**
  * WordPress and Webflow: the piece arrives as a draft in the site's own
- * editor, never published. Credentials come from the workspace's .env and
- * are only ever sent to the site (or Webflow's API) they belong to.
+ * editor, never published. Credentials come from the workspace's .env (or
+ * from whoever runs the kit) and are only ever sent to the site (or
+ * Webflow's API) they belong to.
  */
 
 export class CmsError extends Error {}
@@ -41,7 +42,7 @@ export async function publishToWordPress(params: { siteUrl: string; user: string
   }
   const data = await json(response);
   if (response.status === 401 || response.status === 403) {
-    throw new CmsError(`WordPress refused the user or application password (${response.status}: ${String(data.message ?? "")}). Check WORDPRESS_USER and WORDPRESS_APP_PASSWORD in .env, and that the user can write posts.`);
+    throw new CmsError(`WordPress refused the user or application password (${response.status}: ${String(data.message ?? "")}). Check the user and application password (WORDPRESS_USER and WORDPRESS_APP_PASSWORD in .env, or the site's connection), and that the user can write posts.`);
   }
   if (!response.ok || typeof data.id !== "number") throw new CmsError(`WordPress answered ${response.status}: ${String(data.message ?? "no post was made")}`);
   return {
@@ -73,7 +74,7 @@ export async function publishToWebflow(params: { token: string; collectionId?: s
     });
     const data = await json(response);
     if (response.status === 401 || response.status === 403) {
-      throw new CmsError(`Webflow refused the token (${response.status}: ${String(data.message ?? "")}). Check WEBFLOW_API_TOKEN in .env, and that it can read and write the CMS.`);
+      throw new CmsError(`Webflow refused the token (${response.status}: ${String(data.message ?? "")}). Check the token (WEBFLOW_API_TOKEN in .env, or the site's connection), and that it can read and write the CMS.`);
     }
     if (!response.ok) throw new CmsError(`Webflow answered ${response.status} for ${path}: ${String(data.message ?? "")}`);
     return data;

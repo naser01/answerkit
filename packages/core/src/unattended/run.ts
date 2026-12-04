@@ -4,7 +4,7 @@ import { loadEnv, useEnvFile } from "../env.ts";
 import { makePlan } from "../planning/make.ts";
 import { loadPlan, rank, WEEKDAYS, type Piece } from "../planning/plan.ts";
 import { buildResearch, learnedPages } from "../planning/research.ts";
-import { loadPublish, publishPiece, PublishBlocked, recheckStatus, type Target } from "../publishing/publish.ts";
+import { loadPublish, publishPiece, PublishBlocked, recheckStatus, type PublishOptions, type Target } from "../publishing/publish.ts";
 import type { Fetcher } from "../site.ts";
 import { runnableSurfaces, SURFACES, worstCaseFor } from "../surfaces.ts";
 import { extractionUsd } from "../pricing.ts";
@@ -79,6 +79,12 @@ export type RunOptions = {
   envFile?: string | null;
   /** Ask at most this many buyer questions (the first ones not paused) in a check. */
   questions?: number;
+  /**
+   * Where approved pieces go and with which sign-ins, given by whoever runs
+   * the kit (a service publishing for many sites), instead of answerkit.yaml's
+   * publish settings and the environment's keys.
+   */
+  publish?: Pick<PublishOptions, "repo" | "wordpressUrl" | "webflowCollection" | "credentials">;
 };
 
 export { LOGGED_SPEND, loggedSpend, monthSpending, writingSpend } from "./spending.ts";
@@ -320,7 +326,7 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
     for (const target of loaded.settings.schedule.publish as Target[]) {
       if (sent[target]) continue;
       try {
-        await publishPiece(workspace, piece.id, target, { push: true, fetcher: options.publishFetcher, now });
+        await publishPiece(workspace, piece.id, target, { ...options.publish, push: true, fetcher: options.publishFetcher, now });
         steps.push({ job: "publish", piece: piece.id, outcome: "done", detail: `sent to ${target} as a draft`, spentUsd: 0 });
       } catch (error) {
         const detail = error instanceof PublishBlocked ? error.reasons.join("; ") : (error as Error).message;

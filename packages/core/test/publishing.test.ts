@@ -416,6 +416,60 @@ describe("publishing a piece", async () => {
     assert.deepEqual(await blocked(piece.id), []);
   });
 
+  test("sign-ins given by whoever runs the kit are the only ones used", { skip: !hasGit }, async () => {
+    // The environment holds other sign-ins: none of them may be used once the caller gives its own.
+    const fromEnvironment = { WORDPRESS_USER: "env-user", WORDPRESS_APP_PASSWORD: "env-password", WEBFLOW_API_TOKEN: "env-webflow", GITHUB_TOKEN: "env-github" };
+    Object.assign(process.env, fromEnvironment);
+    const sent: { url: string; authorization: string }[] = [];
+    const fetcher = (async (url: string, init: RequestInit = {}) => {
+      sent.push({ url, authorization: String((init.headers as Record<string, string> | undefined)?.Authorization ?? "") });
+      if (url === "https://api.webflow.com/v2/collections/col1") {
+        return respond(200, { id: "col1", displayName: "Blog", fields: [{ slug: "name", type: "PlainText" }, { slug: "slug", type: "PlainText" }, { slug: "post-body", type: "RichText" }] });
+      }
+      if (url === "https://api.webflow.com/v2/collections/col1/items") return respond(202, { id: "item1" });
+      if (url === "https://api.github.com/repos/acme/site/pulls") return respond(201, { html_url: "https://github.com/acme/site/pull/1" });
+      return respond(201, { id: 5, status: "draft" });
+    }) as typeof fetch;
+    try {
+      const wordpress = await publishPiece(workspace, piece.id, "wordpress", {
+        wordpressUrl: "https://blog.acme.example",
+        credentials: { wordpress: { user: "site-user", password: "abcd efgh" } },
+        fetcher,
+        now: wednesday,
+      });
+      assert.equal(wordpress.result.id, 5);
+      assert.equal(sent.at(-1)!.authorization, `Basic ${Buffer.from("site-user:abcdefgh").toString("base64")}`);
+
+      const webflow = await publishPiece(workspace, piece.id, "webflow", { webflowCollection: "col1", credentials: { webflow: { token: "site-webflow" } }, fetcher, now: wednesday });
+      assert.equal(webflow.result.itemId, "item1");
+      assert.ok(sent.filter((call) => call.url.startsWith("https://api.webflow.com")).every((call) => call.authorization === "Bearer site-webflow"));
+
+      // A repository given by the caller, as a static page, with the caller's token for the pull request.
+      const remote = fs.mkdtempSync(path.join(temp, "given-remote-"));
+      spawnSync("git", ["init", "-q", "--bare", remote]);
+      const { repo, git } = gitRepo("given", { "index.html": "<div id=root></div>\n" });
+      git("remote", "add", "origin", "https://github.com/acme/site.git");
+      git("config", "remote.origin.pushurl", remote);
+      const repository = await publishPiece(workspace, piece.id, "repo", { repo: { path: repo, base: "main", format: "html" }, push: true, credentials: { github: { token: "site-github" } }, fetcher, now: wednesday });
+      assert.equal(repository.result.file, "public/guides/bookkeeping-cost/index.html");
+      assert.deepEqual(repository.result.pullRequest, { url: "https://github.com/acme/site/pull/1", draft: true });
+      assert.equal(sent.at(-1)!.authorization, "Bearer site-github");
+
+      // Given, but not for this target: the environment's aren't used in their place.
+      await assert.rejects(
+        publishPiece(workspace, piece.id, "wordpress", { wordpressUrl: "https://blog.acme.example", credentials: { webflow: { token: "x" } }, fetcher, now: wednesday }),
+        /WordPress needs a user and an application password in this site's connection/,
+      );
+      await assert.rejects(publishPiece(workspace, piece.id, "webflow", { webflowCollection: "col1", credentials: {}, fetcher, now: wednesday }), /Webflow needs a site API token in this site's connection/);
+      const environment = [`Basic ${Buffer.from("env-user:env-password").toString("base64")}`, "Bearer env-webflow", "Bearer env-github"];
+      assert.ok(sent.every((call) => !environment.includes(call.authorization)), JSON.stringify(sent));
+      assert.deepEqual(Object.keys(loadPublish(workspace, piece.id)!.targets).sort(), ["document", "repo", "webflow", "wordpress"]);
+      assert.doesNotMatch(fs.readFileSync(path.join(workspace, "content", piece.id, "publish.json"), "utf8"), /site-user|abcd|site-webflow|site-github/, "no sign-in is written into the workspace");
+    } finally {
+      for (const name of Object.keys(fromEnvironment)) delete process.env[name];
+    }
+  });
+
   test("live: published in the plan, re-checks from that day, IndexNow told", async () => {
     fs.writeFileSync(path.join(workspace, "answerkit.yaml"), `${fs.readFileSync(path.join(workspace, "answerkit.yaml"), "utf8")}\npublish:\n  indexnow: true\n`);
     process.env.INDEXNOW_KEY = "0123456789abcdef";

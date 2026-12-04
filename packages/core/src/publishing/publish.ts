@@ -159,13 +159,26 @@ async function baselineFor(workspace: string, piece: Piece): Promise<PublishReco
   return piece.targetQuestions.map((question) => ({ question: question.text, questionId: question.id, named: null, total: null, check: null }));
 }
 
+/**
+ * The sign-ins for each target, given by whoever runs the kit. When given,
+ * they are the only ones used: the environment and the workspace's .env are
+ * not read for them (as when a service publishes for many sites, each with
+ * its own). Left out, they come from the environment as before.
+ */
+export type PublishCredentials = {
+  github?: { token: string } | null;
+  wordpress?: { user: string; password: string } | null;
+  webflow?: { token: string } | null;
+};
+
 export type PublishOptions = {
   /** The page's planned go-live date (YYYY-MM-DD); re-checks count from it. Default: the plan's date, or today. */
   date?: string;
   push?: boolean;
-  repo?: { path?: string; contentDir?: string; base?: string };
+  repo?: { path?: string; contentDir?: string; base?: string; format?: "markdown" | "html" };
   wordpressUrl?: string;
   webflowCollection?: string;
+  credentials?: PublishCredentials;
   fetcher?: typeof fetch;
   now?: Date;
 };
@@ -191,6 +204,7 @@ export async function publishPiece(workspace: string, id: string, target: Target
   const today = localDay(now);
   const publishDate = options.date ?? existing?.publishDate ?? (piece.date && piece.date > today ? piece.date : today);
   const settings = loaded.settings.publish;
+  const given = options.credentials;
 
   let result: Record<string, unknown>;
   switch (target) {
@@ -204,7 +218,7 @@ export async function publishPiece(workspace: string, id: string, target: Target
       const repoPath = options.repo?.path ?? (settings.repo ? path.resolve(workspace, settings.repo.path) : null);
       if (!repoPath) throw new PublishError("Say where the site's repository is: publish.repo.path in answerkit.yaml, or --repo <folder>.");
       // A site without a Markdown blog (a single-page app, say) gets a static page that needs no JavaScript to read.
-      const asHtml = settings.repo?.format === "html";
+      const asHtml = (options.repo?.format ?? settings.repo?.format) === "html";
       const pageImages = asHtml ? loadImages(workspace, id) : [];
       const staticPath = staticPagePath(options.repo?.contentDir ?? settings.repo?.contentDir ?? "public", slug);
       const staticFile = asHtml
@@ -246,7 +260,7 @@ export async function publishPiece(workspace: string, id: string, target: Target
             .filter((line) => line !== "")
             .join("\n"),
         },
-        token: process.env.GITHUB_TOKEN,
+        token: given ? (given.github?.token ?? undefined) : process.env.GITHUB_TOKEN,
         fetcher: options.fetcher,
         // Sent before to this branch: reuse it (to push it, or open its pull request).
         reuse: existing?.targets.repo?.branch === `answerkit/${id}`.slice(0, 80),
@@ -258,18 +272,30 @@ export async function publishPiece(workspace: string, id: string, target: Target
     }
     case "wordpress": {
       const siteUrl = options.wordpressUrl ?? settings.wordpress?.url;
-      const user = process.env.WORDPRESS_USER;
-      const password = process.env.WORDPRESS_APP_PASSWORD;
+      const user = given ? given.wordpress?.user : process.env.WORDPRESS_USER;
+      const password = given ? given.wordpress?.password : process.env.WORDPRESS_APP_PASSWORD;
       if (!siteUrl) throw new PublishError("Say which WordPress site: publish.wordpress.url in answerkit.yaml, or --url.");
-      if (!user || !password) throw new PublishError("WordPress needs WORDPRESS_USER and WORDPRESS_APP_PASSWORD in the workspace's .env (an application password from Users → Profile). Add them yourself; never paste them into a chat.");
+      if (!user || !password) {
+        throw new PublishError(
+          given
+            ? "WordPress needs a user and an application password in this site's connection."
+            : "WordPress needs WORDPRESS_USER and WORDPRESS_APP_PASSWORD in the workspace's .env (an application password from Users → Profile). Add them yourself; never paste them into a chat.",
+        );
+      }
       const previous = existing?.targets.wordpress?.id;
       const wordpress = await publishToWordPress({ siteUrl, user, password, page: { title, description, slug, html }, existingId: typeof previous === "number" ? previous : null, fetcher: options.fetcher });
       result = { site: siteUrl, ...wordpress };
       break;
     }
     case "webflow": {
-      const token = process.env.WEBFLOW_API_TOKEN;
-      if (!token) throw new PublishError("Webflow needs WEBFLOW_API_TOKEN in the workspace's .env (a site API token that can read and write the CMS). Add it yourself; never paste it into a chat.");
+      const token = given ? given.webflow?.token : process.env.WEBFLOW_API_TOKEN;
+      if (!token) {
+        throw new PublishError(
+          given
+            ? "Webflow needs a site API token in this site's connection."
+            : "Webflow needs WEBFLOW_API_TOKEN in the workspace's .env (a site API token that can read and write the CMS). Add it yourself; never paste it into a chat.",
+        );
+      }
       const previous = existing?.targets.webflow?.itemId;
       const webflow = await publishToWebflow({
         token,
