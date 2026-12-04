@@ -44,6 +44,7 @@ export * from "./writing/editor.ts";
 export * from "./writing/diff.ts";
 export * from "./writing/pieces.ts";
 export * from "./writing/edit.ts";
+export * from "./writing/revise.ts";
 export * from "./publishing/markdown.ts";
 export * from "./publishing/docx.ts";
 export * from "./publishing/repo.ts";

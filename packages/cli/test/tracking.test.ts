@@ -229,6 +229,13 @@ describe("draft, edit, comment, diff, refresh", () => {
     assert.equal(run(project, "diff", page).code, 2, "one version only");
     assert.equal(run(project, "comment", page).code, 2);
     assert.match(run(project, "comment", page, "Answer", "in", "the", "first", "line").out, /Added to .*comments\.md/);
+    // Revising through the API needs a key; without one it says so and changes nothing.
+    const comments = fs.readFileSync(path.join(project, "answerkit", "content", page, "comments.md"), "utf8");
+    const noKey = run(project, "revise", page);
+    assert.equal(noKey.code, 1);
+    assert.match(noKey.err, /needs an OpenAI or OpenRouter key/);
+    assert.equal(fs.readFileSync(path.join(project, "answerkit", "content", page, "comments.md"), "utf8"), comments);
+    assert.equal(run(project, "revise").code, 2);
     const file = path.join(project, "answerkit", "content", page, "draft.md");
     fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^Write the direct answer here.*$/m, "Most small shops pay a fixed monthly fee for analytics."));
     const second = run(project, "edit", page, "--offline");

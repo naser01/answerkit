@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { loadEnv, useEnvFile } from "../env.ts";
-import { makePlan, planMarkdown } from "../planning/make.ts";
-import { loadPlan, rank, savePlan, WEEKDAYS, type Piece } from "../planning/plan.ts";
+import { makePlan } from "../planning/make.ts";
+import { loadPlan, rank, WEEKDAYS, type Piece } from "../planning/plan.ts";
 import { buildResearch, learnedPages } from "../planning/research.ts";
 import { loadPublish, publishPiece, PublishBlocked, recheckStatus, type Target } from "../publishing/publish.ts";
 import type { Fetcher } from "../site.ts";
@@ -19,7 +19,7 @@ import { fetchExtras } from "../addons/extras.ts";
 import { appendLog, FILES } from "../workspace/files.ts";
 import { parseLog } from "../workspace/formats.ts";
 import { loadWorkspace, type Workspace } from "../workspace/load.ts";
-import { apiWriter, draftWithApi, pageSuggester, reviseWithApi, seedProposer, topicPicker, writingWorstCase, type Writer, type WritingMaterial } from "../writing/api-writer.ts";
+import { apiWriter, draftWithApi, pageSuggester, seedProposer, topicPicker, writingWorstCase, type Writer } from "../writing/api-writer.ts";
 import { loadTopics, type TopicPicker } from "../planning/topics.ts";
 import { findTopics, topicsQuote } from "../planning/find-topics.ts";
 import { runAudit, saveAudit } from "../audit/audit.ts";
@@ -28,10 +28,10 @@ import { latestAudit, makeFix, syncFixes, type Suggest } from "../fixes/fixes.ts
 import { fetchPage } from "../safe-fetch.ts";
 import { offerLine } from "../hosted/offers.ts";
 import { detectColors, makeImages } from "../images/images.ts";
-import { editPiece } from "../writing/edit.ts";
-import { formatId, loadFormats } from "../writing/formats.ts";
-import { DRAFT_FILE, pieceDir, readComments, COMMENTS_FILE } from "../writing/pieces.ts";
+import { DRAFT_FILE, pieceDir } from "../writing/pieces.ts";
+import { logWriting, openComments, polishDraft, setPieceStatus, writingMaterial } from "../writing/revise.ts";
 import type { LinkStatus } from "../writing/editor.ts";
+import { loggedSpend } from "./spending.ts";
 
 /* ---------------------------------------------------------------
    Running unattended. `answerkit run` is meant to be started once a
@@ -81,35 +81,7 @@ export type RunOptions = {
   questions?: number;
 };
 
-/** Spending recorded in the log rather than in a check: writing through the API ("write") and keyword data ("keywords"). */
-export const LOGGED_SPEND = ["write", "keywords", "fix"] as const;
-
-/** What those spent since a date, from the log: it counts against the monthly cap with the checks. */
-export function loggedSpend(workspace: string, since: Date, commands: readonly string[] = LOGGED_SPEND) {
-  let text = "";
-  try {
-    text = fs.readFileSync(path.join(workspace, FILES.log), "utf8");
-  } catch {
-    return 0;
-  }
-  return parseLog(text)
-    .value.filter((entry) => commands.includes(entry.command) && Date.parse(entry.at) >= since.getTime() && typeof entry.spentUsd === "number")
-    .reduce((sum, entry) => sum + (entry.spentUsd as number), 0);
-}
-
-/** What writing through the API spent since a date. */
-export const writingSpend = (workspace: string, since: Date) => loggedSpend(workspace, since, ["write"]);
-
-/** This calendar month's spending (UTC): checks, writing and keyword data, against the monthly cap. */
-export async function monthSpending(workspace: string, now = new Date()) {
-  const since = monthStart(now);
-  const store = new FileCheckStore(workspace);
-  let checks = 0;
-  for (const id of await store.listChecks()) checks += spendOf(await store.records(id), since).total;
-  const writing = loggedSpend(workspace, since, ["write", "fix"]);
-  const keywords = loggedSpend(workspace, since, ["keywords"]);
-  return { checks, writing, keywords, total: checks + writing + keywords };
-}
+export { LOGGED_SPEND, loggedSpend, monthSpending, writingSpend } from "./spending.ts";
 
 /** Jobs a run already did today, so a second run the same day does nothing twice. */
 function doneToday(workspace: string, day: string) {
@@ -193,13 +165,6 @@ async function runCheck(workspace: string, loaded: Workspace, startNew: boolean,
   };
 }
 
-function setStatus(workspace: string, id: string, status: Piece["status"], now: Date, brand: string) {
-  const plan = loadPlan(workspace);
-  if (!plan) return;
-  const updated = { ...plan, updatedAt: now.toISOString(), pieces: plan.pieces.map((item) => (item.id === id ? { ...item, status, updatedAt: now.toISOString() } : item)) };
-  savePlan(workspace, updated, planMarkdown(updated, brand, now));
-}
-
 /** Plan, research, write what's due, revise from comments, send what's approved. */
 async function runWriting(workspace: string, loaded: Workspace, options: RunOptions, now: Date): Promise<RunStep[]> {
   const steps: RunStep[] = [];
@@ -217,7 +182,7 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
     .sort((a, b) => a.date!.localeCompare(b.date!))
     .slice(0, perDay)
     .map((piece) => piece.id);
-  for (const id of dueIds) setStatus(workspace, id, "writing", now, brand);
+  for (const id of dueIds) setPieceStatus(workspace, id, "writing", now, brand);
 
   const made = await makePlan(workspace, { now });
   steps.push({ job: "plan", outcome: "done", detail: `${made.plan.pieces.length} pieces; ${made.added.length} new, ${made.withdrawn.length} withdrawn`, spentUsd: 0 });
@@ -279,57 +244,9 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
       }
     }
   }
-  const { formats } = loadFormats(workspace);
   const pages = learnedPages(workspace);
-  const read = (file: string) => {
-    try {
-      return fs.readFileSync(path.join(workspace, file), "utf8");
-    } catch {
-      return "";
-    }
-  };
-  const materialFor = (piece: Piece): WritingMaterial => ({
-    piece,
-    profile: loaded.profile,
-    format: formats.get(formatId(piece.format) ?? "") ?? formats.get("answer-page") ?? null,
-    language: loaded.profile.languages[0] ?? "en",
-    research: read(path.join("content", piece.id, "research.md")),
-    facts: read(FILES.facts),
-    voice: read(FILES.voice),
-    ownPages: pages.map((page) => ({ url: page.url, title: page.title })),
-  });
-  const spend = (piece: string, model: string, spentUsd: number, kind: string) => appendLog(workspace, { command: "write", piece, kind, model, spentUsd: Number(spentUsd.toFixed(6)) }, now);
-
-  /** Runs the editor; if it fails, asks the writer to fix what it found, up to twice. */
-  const polish = async (piece: Piece, comments: string[]) => {
-    let edited = await editPiece(workspace, piece.id, { offline: !options.checkLink, checkLink: options.checkLink, now });
-    let spent = 0;
-    for (let round = 0; round < 2 && writer && (!edited.scorecard.passes || comments.length); round++) {
-      if (worst > cap()) break;
-      const draftFile = path.join(pieceDir(workspace, piece.id), DRAFT_FILE);
-      const revised = await reviseWithApi(writer, { ...materialFor(piece), draft: fs.readFileSync(draftFile, "utf8"), findings: edited.scorecard.checks, comments });
-      spent += revised.costUsd;
-      spend(piece.id, revised.model, revised.costUsd, "revise");
-      fs.writeFileSync(draftFile, revised.draft);
-      if (comments.length) {
-        // Tick the comments it answered, with what changed and in which version.
-        const file = path.join(pieceDir(workspace, piece.id), COMMENTS_FILE);
-        let text = fs.readFileSync(file, "utf8");
-        const open = readComments(workspace, piece.id).filter((comment) => comment.open);
-        const nextVersion = edited.version.n + 1;
-        open.forEach((comment, index) => {
-          const change = revised.changes[index] ?? "revised";
-          const lines = text.split("\n");
-          lines[comment.line - 1] = lines[comment.line - 1].replace("- [ ]", "- [x]").replace(/\s*$/, ` → v${nextVersion}: ${change}`);
-          text = lines.join("\n");
-        });
-        fs.writeFileSync(file, text);
-        comments = [];
-      }
-      edited = await editPiece(workspace, piece.id, { offline: !options.checkLink, checkLink: options.checkLink, now });
-    }
-    return { edited, spent };
-  };
+  const materialFor = writingMaterial(workspace, loaded);
+  const polish = (piece: Piece, comments: string[]) => polishDraft({ workspace, writer, worst, cap, material: materialFor, now, checkLink: options.checkLink }, piece, comments);
 
   const plan = loadPlan(workspace)!;
   const due = dueIds.map((id) => plan.pieces.find((piece) => piece.id === id)).filter((piece): piece is Piece => piece?.status === "writing" && !fs.existsSync(draftOf(piece.id)));
@@ -360,7 +277,7 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
       steps.push({ job: "draft", piece: piece.id, outcome: "failed", detail: (error as Error).message, spentUsd: 0 });
       continue;
     }
-    spend(piece.id, written.model, written.costUsd, "draft");
+    logWriting(workspace, piece.id, written.model, written.costUsd, "draft", now);
     const file = draftOf(piece.id);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, written.draft, { flag: "wx" });
@@ -374,7 +291,7 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
         makeImages(workspace, piece.id, { brand, colors, covers: pictures.covers === "svg", charts: pictures.charts });
       } catch {}
     }
-    setStatus(workspace, piece.id, passes ? "review" : "writing", now, brand);
+    setPieceStatus(workspace, piece.id, passes ? "review" : "writing", now, brand);
     steps.push({
       job: "draft",
       piece: piece.id,
@@ -386,14 +303,14 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
 
   // Drafts with the owner's open comments: revised to answer them.
   for (const piece of loadPlan(workspace)!.pieces.filter((item) => (item.status === "review" || item.status === "writing") && fs.existsSync(path.join(pieceDir(workspace, item.id), DRAFT_FILE)))) {
-    const comments = readComments(workspace, piece.id).filter((comment) => comment.open).map((comment) => comment.text.replace(/^[^:]*:\s*/, ""));
+    const comments = openComments(workspace, piece.id);
     if (!comments.length || !writer) continue;
     if (worst > cap()) {
       steps.push({ job: "revise", piece: piece.id, outcome: "stopped", detail: "revising it could go over the spending cap", spentUsd: 0 });
       break;
     }
     const { edited, spent } = await polish(piece, comments);
-    setStatus(workspace, piece.id, edited.scorecard.passes ? "review" : "writing", now, brand);
+    setPieceStatus(workspace, piece.id, edited.scorecard.passes ? "review" : "writing", now, brand);
     steps.push({ job: "revise", piece: piece.id, outcome: edited.scorecard.passes ? "done" : "stopped", detail: `v${edited.version.n} answers ${comments.length} comment(s)${edited.scorecard.passes ? "" : ", but doesn't pass the editor yet"}`, spentUsd: spent });
   }
 

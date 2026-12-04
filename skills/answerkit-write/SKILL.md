@@ -55,6 +55,11 @@ asks and nothing else, run `npx answerkit edit <piece>` (it shows what
 changed), and tick the comment in `comments.md` with what you changed and
 the version. When the owner approves: `--status approved`.
 
+If the owner would rather the writing model answer the comments (no agent
+at hand, or a scheduled workspace), `npx answerkit revise <piece>` does it
+through the API with `schedule: writer_model`, within the caps, and ticks
+each comment with what changed.
+
 ## Change an existing page
 
 For a refresh piece (or any update to a live page), follow

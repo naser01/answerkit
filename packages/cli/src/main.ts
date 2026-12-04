@@ -6,7 +6,7 @@ import { CliError, evidence, exportCommand, learn, voice } from "./commands.ts";
 import { answers, check, report, type CheckOptions } from "./tracking.ts";
 import { audit } from "./audit.ts";
 import { plan, research } from "./planning.ts";
-import { comment, diff, draft, edit, refresh } from "./writing.ts";
+import { comment, diff, draft, edit, refresh, revise } from "./writing.ts";
 import { publish, published, rechecks, type PublishCliOptions } from "./publishing.ts";
 import { run, schedule, status, type ScheduleOptions } from "./unattended.ts";
 import { crawlers, fixes, images, keywords, proof, topics } from "./addons.ts";
@@ -76,6 +76,10 @@ Commands:
       --to <n>        The later version (default: the latest)
   comment <piece> <text>
                   Add an owner's comment for the next revision.
+  revise <piece>  Revise a draft through the API to answer the owner's open
+                  comments (and what the editor still finds), within the
+                  caps; ticks each comment with what changed. Uses
+                  schedule: writer_model.
   refresh <piece> Change an existing page: with --file, start from its
                   source; without, write the patch and check it applies.
       --file <path>   The page's source file in the site's repository
@@ -359,6 +363,11 @@ export async function main(argv: string[]): Promise<number> {
       case "comment": {
         const { values, positionals } = parse(rest, { dir: { type: "string" } });
         return comment(positionals[0], positionals.slice(1), values as { dir?: string }, style);
+      }
+      case "revise": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" } });
+        if (positionals.length > 1) throw new UsageError("revise takes one piece.");
+        return await revise(positionals[0], values as { dir?: string }, style);
       }
       case "refresh": {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, file: { type: "string" } });

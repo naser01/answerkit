@@ -3,6 +3,7 @@ import {
   appendLog,
   buildReport,
   buildResearch,
+  changePiece,
   FileCheckStore,
   learnedPages,
   loadPlan,
@@ -15,7 +16,6 @@ import {
   planMarkdown,
   rank,
   savePlan,
-  updatePiece,
   type PieceStatus,
   type Report,
 } from "@answerkit/core";
@@ -50,11 +50,10 @@ export async function plan(id: string | undefined, options: { dir?: string; stat
       else throw new CliError("--date should be a date such as 2026-12-14, or none.", 2);
     }
     planOrError(workspace);
-    const result = updatePiece(workspace, id, { status: options.status as PieceStatus | undefined, date });
-    if (!result) throw new CliError("There's no plan yet. Make one first: npx answerkit plan");
-    if (!result.piece) throw new CliError(`There's no piece called ${id} in the plan. The piece names are in ${PLAN_MARKDOWN}.`, 2);
-    appendLog(workspace, { command: "plan", piece: id, status: result.piece.status, date: result.piece.date });
-    console.log(`${style.highlight(result.piece.id)}: ${result.piece.status}${result.piece.date ? `, ${result.piece.date}${result.piece.pinned ? " (fixed)" : ""}` : ", not scheduled"}`);
+    if (!loadPlan(workspace)) throw new CliError("There's no plan yet. Make one first: npx answerkit plan");
+    if (!loadPlan(workspace)!.pieces.some((piece) => piece.id === id)) throw new CliError(`There's no piece called ${id} in the plan. The piece names are in ${PLAN_MARKDOWN}.`, 2);
+    const piece = changePiece(workspace, id, { status: options.status as PieceStatus | undefined, date });
+    console.log(`${style.highlight(piece.id)}: ${piece.status}${piece.date ? `, ${piece.date}${piece.pinned ? " (fixed)" : ""}` : ", not scheduled"}`);
     return 0;
   }
 

@@ -1,9 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-  addComment,
+  apiWriter,
   appendLog,
+  commentPiece,
   editPiece,
+  FILES,
   formatId,
   loadFormats,
   loadPlan,
@@ -15,7 +17,9 @@ import {
   prepareRefresh,
   refreshDiff,
   refreshInfo,
+  revisePiece,
   startDraft,
+  useEnvFile,
   versionDiff,
   type Scorecard,
 } from "@answerkit/core";
@@ -120,10 +124,42 @@ export function comment(id: string | undefined, words: string[], options: { dir?
   findPiece(workspace, id, "comment");
   const text = words.join(" ").trim();
   if (!text) throw new CliError(`Write the comment after the piece: npx answerkit comment ${id} "Shorten the opening"`, 2);
-  const added = addComment(workspace, id!, text);
-  appendLog(workspace, { command: "comment", piece: id });
+  const added = commentPiece(workspace, id!, text);
   console.log(`${style.highlight("Added")} to ${shown(added.file)}. The draft is revised to answer it (the answerkit-write skill explains how).`);
   return 0;
+}
+
+/** Revises a draft through the API to answer the owner's open comments, within the caps. */
+export async function revise(id: string | undefined, options: { dir?: string }, style: Style) {
+  const workspace = workspaceFrom(options.dir);
+  findPiece(workspace, id, "revise");
+  useEnvFile(path.join(workspace, FILES.env));
+  const model = loadWorkspace(workspace).settings.schedule.writerModel;
+  if (model === "none") throw new CliError("writer_model is none in answerkit.yaml, so your agent revises drafts (the answerkit-write skill explains how).", 2);
+  const writer = apiWriter(model);
+  if (!writer) throw new CliError("Revising through the API needs an OpenAI or OpenRouter key in .env. Or let your agent revise it (the answerkit-write skill explains how).");
+  let result;
+  try {
+    result = await revisePiece(workspace, id!, { writer, model });
+  } catch (error) {
+    if (error instanceof PieceError) throw new CliError(error.message, 2);
+    throw error;
+  }
+  if (result.outcome === "skipped") {
+    console.log(`Nothing to revise: ${result.detail}. Add a comment with: npx answerkit comment ${id} "..."`);
+    return 0;
+  }
+  if (result.version === null) {
+    console.log(`Not revised: ${result.detail}. The caps are in answerkit.yaml.`);
+    return 1;
+  }
+  console.log(`${style.highlight(`v${result.version}`)} answers ${result.answered} comment(s) ($${result.spentUsd.toFixed(4)}); each comment is ticked with what changed.`);
+  console.log(
+    result.passes
+      ? `It passes the editor. When the owner approves it: npx answerkit plan ${id} --status approved`
+      : `It doesn't pass the editor yet: see ${shown(path.join(pieceDir(workspace, id!), "scorecard.json"))}.`,
+  );
+  return result.passes ? 0 : 1;
 }
 
 export function refresh(id: string | undefined, options: { dir?: string; file?: string }, style: Style) {

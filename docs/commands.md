@@ -59,6 +59,10 @@ Commands:
       --to <n>        The later version (default: the latest)
   comment <piece> <text>
                   Add an owner's comment for the next revision.
+  revise <piece>  Revise a draft through the API to answer the owner's open
+                  comments (and what the editor still finds), within the
+                  caps; ticks each comment with what changed. Uses
+                  schedule: writer_model.
   refresh <piece> Change an existing page: with --file, start from its
                   source; without, write the patch and check it applies.
       --file <path>   The page's source file in the site's repository

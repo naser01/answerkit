@@ -22,6 +22,13 @@ version, and so does the kit (`kit.md`).
   `questions` (ask at most that many, the first not paused).
 - `signJwt` is exported from `@answerkit/core`, with tests for the
   Google service-account assertion.
+- `answerkit revise <piece>` answers the owner's open comments through the
+  writing model, within the caps, as scheduled runs do on writing days,
+  and ticks each comment with what changed. `commentPiece`,
+  `changePiece` and `revisePiece` in `@answerkit/core` are what
+  `comment`, `plan <piece> --status` and `revise` do, for tools that work
+  on a workspace for its owner. Fixed: the writing model was given a
+  comment with part of its time still in front of it ("00, on v2: ...").
 - `answerkit proof` writes what changed since the baseline: the first
   counted check against the latest, by assistant and question, each
   published page's questions before and at its re-checks with a verdict,
