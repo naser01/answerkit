@@ -35,6 +35,11 @@ version, and so does the kit (`kit.md`).
   for a service that publishes for many sites. `runScheduled` takes the
   same as `publish`, for what it sends on writing days. Sign-ins are
   never written into the workspace.
+- `runScheduled` takes `firstPieceToday`: when the run makes the
+  workspace's first plan on a writing day, its best piece is written that
+  day instead of from the next writing day, so a new workspace has a draft
+  after its first run. Later plans keep their days, and without it nothing
+  changes.
 - `answerkit proof` writes what changed since the baseline: the first
   counted check against the latest, by assistant and question, each
   published page's questions before and at its re-checks with a verdict,

@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { loadEnv, useEnvFile } from "../env.ts";
-import { makePlan } from "../planning/make.ts";
-import { loadPlan, rank, WEEKDAYS, type Piece } from "../planning/plan.ts";
+import { makePlan, planMarkdown } from "../planning/make.ts";
+import { loadPlan, rank, savePlan, schedule, WEEKDAYS, type Piece } from "../planning/plan.ts";
 import { buildResearch, learnedPages } from "../planning/research.ts";
 import { loadPublish, publishPiece, PublishBlocked, recheckStatus, type PublishOptions, type Target } from "../publishing/publish.ts";
 import type { Fetcher } from "../site.ts";
@@ -85,6 +85,12 @@ export type RunOptions = {
    * publish settings and the environment's keys.
    */
   publish?: Pick<PublishOptions, "repo" | "wordpressUrl" | "webflowCollection" | "credentials">;
+  /**
+   * When this run makes the workspace's first plan (on a writing day), write
+   * its best piece today instead of from the next writing day, so a new
+   * workspace has a draft after its first run. Later plans keep their days.
+   */
+  firstPieceToday?: boolean;
 };
 
 export { LOGGED_SPEND, loggedSpend, monthSpending, writingSpend } from "./spending.ts";
@@ -184,6 +190,7 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
   const isDue = (piece: Piece) =>
     piece.kind === "new_page" && (piece.status === "planned" || piece.status === "researched" || piece.status === "writing") && Boolean(piece.date) && piece.date! <= today && !fs.existsSync(draftOf(piece.id));
   const perDay = Math.max(1, Math.ceil(loaded.settings.content.perWeek / Math.max(1, loaded.settings.content.days.length)));
+  const hadPlan = loadPlan(workspace) !== null;
   const dueIds = rank((loadPlan(workspace)?.pieces ?? []).filter(isDue))
     .sort((a, b) => a.date!.localeCompare(b.date!))
     .slice(0, perDay)
@@ -248,6 +255,18 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
       } catch (error) {
         steps.push({ job: "topics", outcome: "failed", detail: (error as Error).message, spentUsd: 0 });
       }
+    }
+  }
+  // A first plan starts today when asked: its best pieces (a day's share) are claimed for today, and the rest keep the next days.
+  if (options.firstPieceToday && !hadPlan && !dueIds.length) {
+    const first = loadPlan(workspace)!;
+    const claimed = new Set(rank(first.pieces.filter((piece) => piece.kind === "new_page" && piece.status === "planned")).slice(0, perDay).map((piece) => piece.id));
+    if (claimed.size) {
+      const stamp = now.toISOString();
+      const pieces = schedule(first.pieces.map((piece) => (claimed.has(piece.id) ? { ...piece, status: "writing" as const, date: today, updatedAt: stamp } : piece)), first.pace, now);
+      const updated = { ...first, updatedAt: stamp, pieces };
+      savePlan(workspace, updated, planMarkdown(updated, brand, now));
+      dueIds.push(...claimed);
     }
   }
   const pages = learnedPages(workspace);

@@ -403,4 +403,31 @@ describe("running the kit for someone else", () => {
     assert.equal(report.steps[0].outcome, "done", JSON.stringify(report.steps));
     assert.deepEqual(asked, [QUESTIONS[1], "Which bookkeeping service suits a Shopify store?"], "the paused first question and the fourth are left out");
   });
+
+  test("firstPieceToday: a first plan made on a writing day is written that day; later plans keep their days", async () => {
+    const drafted = (report: Awaited<ReturnType<typeof runScheduled>>) => report.steps.filter((step) => step.job === "draft" && step.outcome === "done").map((step) => step.piece);
+
+    const usual = workspace("first-usual", "");
+    const { ask, extract } = assistants();
+    assert.deepEqual(drafted(await runScheduled(usual, { ask, extract, writer: writer([]), fetcher, now: at(7) })), [], "without it, the first plan starts on the next writing day");
+
+    const dir = workspace("first-today", "");
+    const calls: { kind: string; piece: string }[] = [];
+    const write = writer(calls);
+    const first = await runScheduled(dir, { ask, extract, writer: write, fetcher, now: at(7), firstPieceToday: true });
+    assert.equal(drafted(first).length, 1, JSON.stringify(first.steps));
+    const plan = loadPlan(dir)!;
+    const piece = plan.pieces.find((item) => item.id === drafted(first)[0])!;
+    assert.equal(piece.id, plan.pieces.filter((item) => item.kind === "new_page")[0].id, "the plan's best piece");
+    assert.equal(piece.status, "review");
+    assert.equal(piece.date, "2026-12-07");
+    assert.equal(piece.pinned, false, "its day isn't pinned as if the owner had chosen it");
+    const later = plan.pieces.filter((item) => item.id !== piece.id && item.kind === "new_page" && item.date);
+    assert.ok(later.length && later.every((item) => item.date! > "2026-12-10"), `the rest keep the pace (one a week): ${later.map((item) => item.date).join(", ")}`);
+
+    // Once there is a plan the option changes nothing: the next writing day writes only what is due.
+    assert.deepEqual(drafted(await runScheduled(dir, { ask, extract, writer: write, fetcher, now: at(10), firstPieceToday: true })), []);
+    const next = await runScheduled(dir, { ask, extract, writer: write, fetcher, now: at(14), firstPieceToday: true });
+    assert.deepEqual(drafted(next), [later.sort((a, b) => a.date!.localeCompare(b.date!))[0].id]);
+  });
 });
