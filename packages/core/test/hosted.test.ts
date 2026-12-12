@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { after, afterEach, describe, test } from "node:test";
-import { bundleFiles, BundleError, packWorkspace, readBundle, safeBundlePath, unpackBundle } from "../src/hosted/bundle.ts";
+import { bundleFiles, BundleError, bundleSecrets, packWorkspace, readBundle, safeBundlePath, unpackBundle } from "../src/hosted/bundle.ts";
 import { connectWorkspace, ConnectError } from "../src/hosted/connect.ts";
 import { hostedUrl, offerLine, offerLink } from "../src/hosted/offers.ts";
 import { FileCheckStore } from "../src/tracking/file-store.ts";
@@ -179,10 +179,39 @@ describe("the way up: connect", () => {
     assert.doesNotMatch(log, /abcdefgh12/, "the code isn't kept");
   });
 
+  test("goes to the site's root, whatever path the hosted address has", async () => {
+    process.env.ANSWERKIT_HOSTED_URL = "https://hosted.example/hosted";
+    const dir = workspace();
+    const urls: string[] = [];
+    const fetcher = (async (url: string) => (urls.push(url), new Response("{}", { status: 200 }))) as unknown as typeof fetch;
+    await connectWorkspace(dir, { code: "abcdefgh12", kit: "0.10.0", fetcher });
+    assert.deepEqual(urls, ["https://hosted.example/api/kit/connect"]);
+  });
+
   test("a refused code says so", async () => {
     process.env.ANSWERKIT_HOSTED_URL = "https://hosted.example";
     const dir = workspace();
     await assert.rejects(connectWorkspace(dir, { code: "abcdefgh12", kit: "x", fetcher: (async () => new Response("{}", { status: 401 })) as unknown as typeof fetch }), /isn't valid, or it has expired/);
     await assert.rejects(connectWorkspace(dir, { code: "bad code!", kit: "x" }), /doesn't look like a connect code/);
+  });
+});
+
+describe("the way up: a bundle that holds a key", () => {
+  test("bundleSecrets names the files that look like keys, before anything is written", () => {
+    const dir = workspace();
+    const clean = readBundle(packWorkspace(dir, { kit: "0.10.0" }).buffer);
+    assert.deepEqual(bundleSecrets(clean), []);
+    const planted = {
+      ...clean,
+      files: [
+        ...clean.files,
+        ...["facts.md", "notes/keys.txt"].map((file, index) => {
+          const data = Buffer.from(index ? "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789" : "OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwxyz0123456789");
+          return { path: file, size: data.length, sha256: createHash("sha256").update(data).digest("hex"), data: data.toString("base64") };
+        }),
+      ],
+    };
+    assert.deepEqual(bundleSecrets(planted), ["facts.md", "notes/keys.txt"]);
+    assert.deepEqual(bundleSecrets(readBundle(gzipSync(JSON.stringify(planted)))), ["facts.md", "notes/keys.txt"]);
   });
 });

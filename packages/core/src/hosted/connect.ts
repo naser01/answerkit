@@ -15,9 +15,10 @@ export class ConnectError extends Error {}
 export async function connectWorkspace(workspace: string, options: { code: string; kit: string; withSources?: boolean; fetcher?: typeof fetch; now?: Date }) {
   const base = hostedUrl();
   if (!base) throw new ConnectError("Growth Avenue's hosted plans aren't open yet, so there's nowhere to connect to. The workspace stays here; nothing was sent.");
-  if (!/^[A-Za-z0-9_-]{8,128}$/.test(options.code)) throw new ConnectError("That doesn't look like a connect code. Copy it from your Growth Avenue account (Settings > Connect the kit).");
+  if (!/^[A-Za-z0-9_-]{8,128}$/.test(options.code)) throw new ConnectError("That doesn't look like a connect code. Copy it from your Growth Avenue account's Setup page (Bring your Answerkit workspace).");
   const packed = packWorkspace(workspace, { kit: options.kit, withSources: options.withSources, now: options.now });
-  const response = await (options.fetcher ?? fetch)(`${base}/api/kit/connect`, {
+  // At the site's root, whatever path the hosted address has (https://<domain>/hosted → https://<domain>/api/kit/connect).
+  const response = await (options.fetcher ?? fetch)(new URL("/api/kit/connect", `${base}/`).href, {
     method: "POST",
     headers: { Authorization: `Bearer ${options.code}`, "Content-Type": "application/gzip", "X-Answerkit-Version": options.kit },
     body: new Uint8Array(packed.buffer),

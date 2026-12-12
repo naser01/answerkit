@@ -6,6 +6,12 @@ version, and so does the kit (`kit.md`).
 
 ## Unreleased
 
+- `answerkit connect` sends to `/api/kit/connect` at the hosted site's
+  root, whatever path the hosted address has, and says the connect code is
+  on the account's Setup page. `bundleSecrets` in `@answerkit/core` names
+  the files in a bundle that look like they hold a key, by the same test
+  `pack` uses, so a service receiving bundles can refuse one before
+  writing anything.
 - A brand named by one of its aliases, or found by text search alone,
   now counts on its own leaderboard line under its own name, and an
   answer lists each recommended brand once ("Acme" and "Acme Analytics"

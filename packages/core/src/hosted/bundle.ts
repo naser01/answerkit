@@ -40,6 +40,8 @@ const SECRET = [
   /"private_key"\s*:\s*"-----BEGIN/,
 ];
 
+const looksLikeKey = (text: string) => SECRET.some((pattern) => pattern.test(text));
+
 const posix = (file: string) => file.split(path.sep).join("/");
 
 export function bundlePathAllowed(file: string, withSources = false) {
@@ -64,10 +66,7 @@ export function bundleFiles(workspace: string, options: { withSources?: boolean 
     }
   };
   walk(root);
-  const secrets = files.filter((file) => {
-    const text = fs.readFileSync(path.join(root, file)).toString("utf8");
-    return SECRET.some((pattern) => pattern.test(text));
-  });
+  const secrets = files.filter((file) => looksLikeKey(fs.readFileSync(path.join(root, file)).toString("utf8")));
   return { files, secrets };
 }
 
@@ -109,6 +108,15 @@ export function readBundle(buffer: Buffer): Bundle {
   if (bundle?.format !== BUNDLE_FORMAT || !Array.isArray(bundle.files)) throw new BundleError("That isn't an Answerkit bundle.");
   if (bundle.version > BUNDLE_VERSION) throw new BundleError(`The bundle is format ${bundle.version}; update Answerkit to read it.`);
   return bundle;
+}
+
+/**
+ * The files in a bundle that look like they hold a key, by the same test
+ * `pack` uses. For a service that receives bundles: check this before
+ * writing anything, so a key someone left in a file never lands on disk.
+ */
+export function bundleSecrets(bundle: Bundle) {
+  return bundle.files.filter((file) => looksLikeKey(Buffer.from(String(file.data ?? ""), "base64").toString("utf8"))).map((file) => String(file.path));
 }
 
 /**
