@@ -228,6 +228,26 @@ what the kit knows.
   `llms/llms.txt`, `llms/sources.json` and `llms/report.md` (where each
   line comes from, and what changed since last time). Free; `--offline`
   skips the links.
+- The doors for agents, found and checked by the audit: an A2A agent card
+  (`/.well-known/agent-card.json`, or an older draft's `agent.json`), an
+  AI catalog (`/.well-known/ai-catalog.json`) and the MCP server cards and
+  agent cards it lists, an API catalog (RFC 9727, `/.well-known/api-catalog`)
+  and the OpenAPI files it names, an agent-skills index, OpenAPI at its
+  usual addresses or wherever the site links to one, an MCP endpoint's card
+  at `<endpoint>/server-card`, a docs site's own llms.txt, and API,
+  developer and MCP pages in the crawl. Each must answer and hold the
+  fields that make it what it says; a page that answers every address
+  isn't taken for one. What the owner lists under `for_agents` in
+  profile.yaml (new, optional; asked at setup) is checked the same way,
+  and the site's repository, when `publish.repo` names it, is read for an
+  MCP library, an OpenAPI file or a skills folder. The doors that answer go
+  in llms.txt under "For agents and developers"; a site with none gets no
+  such section. Two new findings: `agent-door-unlinked` (one nothing on
+  the site, its llms.txt or a catalog points to) and `agent-door-unlisted`
+  (one the repository has but the site never names). The report has a new
+  section, "Files for AI and agents", with the live llms.txt too.
+  `runAudit` takes `agentFiles` (on for a real site; off with a fake
+  fetcher unless asked), `declaredDoors` and `repo`.
 - Fixed: an audit that stopped at its page limit no longer calls a page
   an orphan, since the pages linking to it may not have been read.
 - Fixed: Search Console is asked only about pages meant to be indexed, so

@@ -27,3 +27,11 @@ languages: [en]
 
 # What you want a buyer to do next, such as "book a demo".
 action: ""
+
+# Optional: what an AI agent or a developer can use, if you have any: an MCP
+# server, an API's reference or OpenAPI file, an A2A agent card. Each is
+# checked by the audit and listed in llms.txt. Leave it empty if there's none.
+#   - name: MCP server
+#     url: https://example.com/mcp
+#     about: Manage your invoices from Claude or ChatGPT.
+for_agents: []

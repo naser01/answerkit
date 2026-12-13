@@ -72,6 +72,7 @@ export * from "./fixes/fixes.ts";
 export * from "./fixes/watch.ts";
 export * from "./llms/format.ts";
 export * from "./llms/build.ts";
+export * from "./llms/doors.ts";
 export * from "./images/images.ts";
 export * from "./images/png.ts";
 export * from "./hosted/offers.ts";

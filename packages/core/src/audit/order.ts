@@ -74,6 +74,8 @@ export const RULES: Record<string, Rule> = {
   "share-image-missing": { badness: "polish", effort: "site editor" },
   "published-hidden": { badness: "unfindable", effort: "site editor", confirm: "Open the address: it shows the piece, and the next audit no longer lists it." },
   "published-unlinked": { badness: "hidden", effort: "site editor" },
+  "agent-door-unlinked": { badness: "hidden", effort: "developer", confirm: "Run `npx answerkit audit` again: the report's \"Files for AI and agents\" no longer says nothing points to it." },
+  "agent-door-unlisted": { badness: "hidden", effort: "developer", siteShare: 0.02, confirm: "Run `npx answerkit audit` again: the report's \"Files for AI and agents\" lists it with its address." },
   "slow-for-visitors": { badness: "weakened", effort: "developer", confirm: "PageSpeed Insights' field data (the top of its report) shows the address passing. It covers 28 days of visits, so give it a month." },
   "near-copies": { badness: "weakened", effort: "site editor", sure: 0.8 },
   "article-undated": { badness: "polish", effort: "site editor" },

@@ -18,6 +18,7 @@ leave it out and ask in the interview.
 | `markets` | Only what the site states: addresses, "serving ...", service areas, currencies. Empty if it sells anywhere. Ask if unclear. |
 | `languages` | The languages the site is written in. `learn` prints the declared ones; check them against the pages. |
 | `action` | The main call to action, from the site's buttons: "book a demo", "get a quote", "start a free trial". |
+| `for_agents` | Only what the site or repository shows an agent or a developer can use: an API reference page, an OpenAPI file, an MCP server's address, an A2A agent card. Each with `name`, `url` (where it answers) and `about` (one line, the site's own words). Leave it empty and ask in the interview if unsure. |
 
 ## facts.md
 

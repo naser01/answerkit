@@ -7,14 +7,16 @@ import { aiCitations, importanceFrom, matchKey } from "../audit/order.ts";
 import { noindexOf } from "../audit/page.ts";
 import { latestCrawl } from "../audit/store.ts";
 import { allPublished } from "../publishing/publish.ts";
+import { repoSnapshot, type RepoSnapshot } from "../publishing/repo.ts";
 import { classify } from "../site.ts";
 import { FileCheckStore } from "../tracking/file-store.ts";
 import { loadStatements } from "../tracking/statements.ts";
-import type { Fact, Issue } from "../workspace/formats.ts";
+import type { Fact, Issue, Settings } from "../workspace/formats.ts";
 import { loadWorkspace } from "../workspace/load.ts";
 import { parseDraft } from "../writing/draft.ts";
 import { claimMarkers, normaliseMarker } from "../writing/editor.ts";
 import { DRAFT_FILE, pieceDir } from "../writing/pieces.ts";
+import type { Door, DoorKind } from "./doors.ts";
 import { clip, linkName, llmsLinks, oneLine, parseLlms } from "./format.ts";
 
 /* ---------------------------------------------------------------
@@ -217,12 +219,31 @@ export function ownNotes(workspace: string): string | null {
   return kept || null;
 }
 
+/** The site's repository as the audit reads it (at its base branch) when answerkit.yaml names one; null otherwise, or when it can't be read. */
+export function siteRepository(workspace: string, settings: Pick<Settings, "publish">): RepoSnapshot | null {
+  const repo = settings.publish.repo;
+  if (!repo) return null;
+  try {
+    return repoSnapshot(path.resolve(workspace, repo.path), repo.base ?? undefined);
+  } catch {
+    return null;
+  }
+}
+
 export type BuildOptions = {
   /** For tests: AI citations per page (by matchKey) instead of reading the latest check. */
   cited?: Map<string, number>;
-  /** Doors for agents to list (part of A17's later work). */
+  /** For tests: the doors for agents to list, instead of those the latest audit found answering. */
   doors?: LlmsEntry[];
 };
+
+/** The order of the section for agents and developers: what to connect to first, catalogs last. */
+const DOOR_ORDER: Record<DoorKind, number> = { mcp: 60, "api-docs": 50, openapi: 40, "agent-card": 30, "docs-llms": 20, skills: 15, "ai-catalog": 10, "api-catalog": 5 };
+
+/** A door that answers, as a link in the file. */
+export function doorEntry(door: Door): LlmsEntry {
+  return { name: linkName(door.name), url: door.url, note: door.note ? clip(door.note, NOTE_LENGTH) : "", source: { kind: "door", url: door.url }, score: DOOR_ORDER[door.kind] };
+}
 
 /** Writes the llms.txt from the workspace. Reads only files: no request is made. */
 export async function buildLlms(workspace: string, options: BuildOptions = {}): Promise<LlmsBuild> {
@@ -306,8 +327,14 @@ export async function buildLlms(workspace: string, options: BuildOptions = {}): 
       score: score(url, 1) + 10,
     });
   }
-  for (const door of options.doors ?? []) {
-    if (known.has(matchKey(door.url))) continue;
+  // What an agent or a developer can use, found answering by the latest audit; a page among them moves to their section.
+  const doors = options.doors ?? (audit?.result.agents?.doors ?? []).filter((door) => door.answers).map(doorEntry);
+  for (const door of doors) {
+    const same = entries.find((entry) => matchKey(entry.url) === matchKey(door.url));
+    if (same) {
+      if (same.kind !== "about") Object.assign(same, { kind: "doors", score: door.score });
+      continue;
+    }
     known.add(matchKey(door.url));
     entries.push({ ...door, kind: "doors" });
   }

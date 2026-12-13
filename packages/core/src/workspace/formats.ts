@@ -63,6 +63,8 @@ export type Profile = {
   markets: string[];
   languages: string[];
   action: string;
+  /** What an AI agent or a developer can use (an MCP server, an API, an agent card), as the owner lists it; left out when there's none. */
+  forAgents?: { name: string; url: string; about: string }[];
 };
 
 /** `paused` questions stay in the file (and in past checks) but aren't asked in new checks. */
@@ -468,6 +470,32 @@ export function parseProfile(text: string): Parsed<Profile> {
     action: reader.text("action"),
   };
   profile.domains = checkDomains(reader, "domains", reader.list("domains"));
+
+  reader.known.add("for_agents");
+  const rawDoors = obj.for_agents;
+  if (rawDoors !== undefined && rawDoors !== null) {
+    if (!Array.isArray(rawDoors)) reader.problem("`for_agents` should be a list, with each item starting with \"- \".");
+    else {
+      const doors: NonNullable<Profile["forAgents"]> = [];
+      rawDoors.forEach((item, index) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) {
+          reader.problem(`\`for_agents\` item ${index + 1} should hold \`name\`, \`url\` and \`about\`.`);
+          return;
+        }
+        const doorReader = new Reader(item as Bag, `for_agents ${index + 1}: `, issues);
+        const door = { name: doorReader.text("name"), url: doorReader.text("url"), about: doorReader.text("about") };
+        doorReader.unknownFields();
+        try {
+          if (!/^https?:$/.test(new URL(door.url).protocol)) throw new Error("not http");
+        } catch {
+          doorReader.problem(`\`url\` is "${door.url}", which isn't a web address.`, "Write the full address, such as https://example.com/mcp");
+          return;
+        }
+        doors.push(door);
+      });
+      if (doors.length) profile.forAgents = doors;
+    }
+  }
 
   const todo = (message: string, fix: string) => issues.push({ level: "todo", message, fix });
   if (!profile.name) todo("No brand name yet.", "Set `name` to your brand as buyers write it.");

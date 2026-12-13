@@ -108,6 +108,7 @@ counted as not naming anyone when Google shows none) and `google-ai-mode`
 | `markets` | list | Countries or cities served; empty if anywhere |
 | `languages` | list | Language codes, such as `en`, `ar`, `pt-br` |
 | `action` | text | What a buyer should do next |
+| `for_agents` | list | Optional: what an AI agent or a developer can use (an MCP server, an API reference or OpenAPI file, an A2A agent card), each with `name`, `url` and `about`. Empty if there's none |
 
 Leave a field empty rather than guess.
 

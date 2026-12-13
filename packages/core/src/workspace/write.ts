@@ -69,6 +69,7 @@ export function profileYaml(profile: Profile) {
     markets: profile.markets,
     languages: profile.languages,
     action: profile.action,
+    for_agents: profile.forAgents ?? [],
   })) {
     const line = new RegExp(`^${field}: .*$`, "m");
     if (!line.test(text)) throw new WriteError(`The profile template has no \`${field}\` line.`);

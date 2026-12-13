@@ -11,6 +11,7 @@ import { searchAudit, searchFindings, type SearchAudit, type SearchAuditPost } f
 import { speedAudit, speedFindings, type SpeedAudit, type SpeedPost } from "./speed.ts";
 import { crawlChanges, type CrawlChanges } from "./store.ts";
 import { BADNESS, EFFORT_WORDS, orderFindings, type AuditOrder, type OrderedItem } from "./order.ts";
+import { agentFilesMarkdown, agentFindings, findAgentFiles, type AgentFiles, type DeclaredDoor } from "../llms/doors.ts";
 
 /**
  * `answerkit audit`: crawls the site, checks what crawlers can read and
@@ -58,6 +59,8 @@ export type AuditResult = AuditChecks & {
   speed?: SpeedAudit | null;
   /** Pages that look drawn by JavaScript, also read in the browser on the computer: words in the HTML and words a person sees. */
   browser?: BrowserSample | null;
+  /** The live llms.txt, and what an agent or a developer can use (an MCP server, an API, an agent card), found and checked (older audits have none). */
+  agents?: AgentFiles | null;
 };
 
 export type AuditOptions = {
@@ -95,6 +98,12 @@ export type AuditOptions = {
   useBrowser?: boolean;
   /** The browser's name, for the report. */
   browserName?: string;
+  /** Look for the files and doors for AI and agents (default: yes for a real site; not with a fake `fetch` unless asked). */
+  agentFiles?: boolean;
+  /** What the owner lists for agents in profile.yaml (for_agents). */
+  declaredDoors?: DeclaredDoor[];
+  /** The site's repository, read at its base branch, for signs of an MCP server, an OpenAPI file or skills. */
+  repo?: { files: string[]; read(file: string): string | null } | null;
 };
 
 const OUTGOING_SAMPLE = 30;
@@ -159,6 +168,18 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
     if (browser) applyBrowserSample(checks, browser);
   }
 
+  // The files and doors for AI and agents: the live llms.txt, an MCP server, an API, an agent card.
+  let agents: AgentFiles | null = null;
+  if (options.agentFiles ?? !options.fetch) {
+    try {
+      agents = await findAgentFiles(crawl, { fetch, declared: options.declaredDoors, repo: options.repo });
+      checks.findings.push(...agentFindings(agents, crawl.pages.find((page) => page.depth === 0)?.finalUrl ?? crawl.site));
+      checks.findings.sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
+    } catch (error) {
+      checks.notes.push(`The files for AI and agents were left out: ${(error as Error).message.slice(0, 200)}`);
+    }
+  }
+
   let search: SearchAudit | null = null;
   let searchError: string | null = null;
   if (options.searchConsole && !target.local) {
@@ -215,6 +236,7 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
     order: orderFindings({ findings: checks.findings, pages: checks.pages, crawl, search, cited: options.cited }),
     speed,
     browser,
+    agents,
   };
   return { result, crawl };
 }
@@ -355,6 +377,7 @@ export function auditMarkdown(result: AuditResult, jsonFile = "the JSON file"): 
     out.push(`Pages whose HTML holds few words, read again in ${result.browser.browser} on this computer, as a person sees them. Most AI crawlers read only the HTML.`, "");
     out.push(table(["Address", "Words in the HTML", `Words in ${result.browser.browser}`], result.browser.pages.map((page) => [shortUrl(page.url, result.site), page.html, page.browser ?? `couldn't read it (${page.error ?? "no answer"})`])));
   }
+  if (result.agents) out.push("", agentFilesMarkdown(result.agents).trimEnd());
 
   if (result.order) {
     if (result.order.items.length > TOP) out.push("", "## The rest of the fix list", "");

@@ -25,6 +25,8 @@ than anything drafted from the website.
    anyone?
 6. What would you never claim about yourself?
 7. Is anything on the website out of date: prices, services, people?
+8. Can an AI agent or a developer use anything of yours: an API, an MCP
+   server, an integration? Where does it answer?
 
 ## Recording the answers
 
@@ -40,3 +42,6 @@ than anything drafted from the website.
 - 6 goes under "Never claim" in `facts.md`, one line each, no source.
 - 7: fix or remove the outdated facts, and note the change in their source
   (`[source: owner interview, <date>]`).
+- 8 goes under `for_agents` in `profile.yaml`: a `name`, the `url` where it
+  answers and a one-line `about`. The audit checks each answers, and
+  llms.txt lists it. Nothing there if the answer is no.
