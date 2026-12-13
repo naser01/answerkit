@@ -15,8 +15,12 @@ import { llmsLinks, parseLlms } from "./format.ts";
    the fact base. A missing file is a suggestion, not a fault.
    --------------------------------------------------------------- */
 
-/** Kinds of page a buyer's question lands on: the file should point at the best of each. */
-const KEY_KINDS = ["pricing", "offer", "compare", "faq", "proof", "audience", "about"];
+/**
+ * Kinds of page a buyer's question lands on: the file should point at the
+ * best of each. Not the home page (the file's title and summary stand for
+ * it) nor about and contact pages.
+ */
+const KEY_KINDS = ["pricing", "offer", "compare", "faq", "proof", "audience"];
 const PER_KIND = 3;
 const ABSENT_LIMIT = 10;
 const FETCH_LIMIT = 20;
@@ -128,15 +132,13 @@ export async function liveLlmsFindings(files: Pick<AgentFiles, "llms">, crawl: C
     });
   }
 
-  // The pages that matter most: the home page, the best of each kind a buyer lands on, and the pieces the kit published.
+  // The pages that matter most: the best of each kind a buyer lands on, and the pieces the kit published.
   const listed = new Set(links.map(matchKey));
   const importance = options.importance ?? (() => 0);
   const linksIn = new Map(Object.entries(crawl.linkedFrom ?? {}).map(([target, from]) => [matchKey(target), from.length]));
   const listable = listablePages(crawl);
   const score = (url: string) => importance(url) * 100 + (linksIn.get(matchKey(url)) ?? 0);
   const key: { url: string; detail: string }[] = [];
-  const home = listable.find((item) => item.kind === "home");
-  if (home) key.push({ url: home.page.finalUrl, detail: "the home page" });
   for (const kind of KEY_KINDS) {
     const best = listable.filter((item) => item.kind === kind).sort((a, b) => score(b.page.finalUrl) - score(a.page.finalUrl)).slice(0, PER_KIND);
     for (const item of best) key.push({ url: item.page.finalUrl, detail: `a key page (${kind === "offer" ? "what's sold" : kind === "faq" ? "questions and answers" : kind === "compare" ? "a comparison" : kind === "audience" ? "who it's for" : kind}), not listed` });
@@ -150,14 +152,15 @@ export async function liveLlmsFindings(files: Pick<AgentFiles, "llms">, crawl: C
     seen.add(id);
     return true;
   });
-  stale.push(...absent.slice(0, ABSENT_LIMIT).map((item) => ({ url: item.url, detail: item.detail === "the home page" ? "the home page, not listed" : item.detail })));
+  const outdated = stale.length;
+  stale.push(...absent.slice(0, ABSENT_LIMIT));
   if (stale.length) {
     findings.push({
       id: "llms-stale",
       severity: "low",
       scope: "pages",
-      title: "The site's llms.txt is out of date.",
-      why: "It points at addresses that moved or aren't meant to be indexed, or leaves out pages a buyer's question lands on. Whatever reads the file gets an older picture of the site than the site itself gives.",
+      title: outdated && absent.length ? "The site's llms.txt is out of date, and leaves out pages buyers land on." : outdated ? "The site's llms.txt points at addresses that moved or are hidden." : "The site's llms.txt leaves out pages buyers land on.",
+      why: `${outdated ? "It points at addresses that moved or aren't meant to be indexed. " : ""}${absent.length ? "It leaves out pages a buyer's question lands on (prices, what's sold, comparisons, questions and answers, results, who it's for), so whatever reads the file doesn't know they're there. " : ""}A file kept for developers alone can say so in its summary; then these can be left out on purpose.`,
       fix: "List the pages as they are now. `npx answerkit llms` rebuilds the file from the latest crawl, and the daily run keeps it current.",
       pages: stale,
     });

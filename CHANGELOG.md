@@ -218,7 +218,8 @@ what the kit knows and kept current.
   who it's for, customers, comparisons, questions, about, help, articles,
   a folder of three or more pages, more pages), most visited first (Search
   Console's visits and AI citations, else links in), each described by its
-  own description, or its opening when several pages share one. Policies
+  own description, or its opening when several pages share one (a policy
+  page only by its own description: its opening is small print). Policies
   and the long tail go under "Optional"; sign-in, cart, search, tag and
   noindex pages are left out. A page the kit published is listed from its
   draft before any crawl reads it. `llms/notes.md` holds the owner's own
@@ -290,8 +291,9 @@ what the kit knows and kept current.
   `llms-dead-links` lists the site's own links that don't answer (those
   the crawl didn't read are fetched, at most 20). `llms-stale` lists
   links to addresses that moved, are noindex or name another canonical,
-  and the key pages it leaves out: the home page, the best three of each
-  kind a buyer lands on, and pieces published with the kit.
+  and the pages a buyer's question lands on that it leaves out: the best
+  three of each kind (prices, what's sold, comparisons, questions and
+  answers, results, who it's for), and pieces published with the kit.
   `llms-disagrees` lists prices in the file that facts.md doesn't have.
   Their fix is to run `answerkit llms`, shown with the file as it would
   be today.

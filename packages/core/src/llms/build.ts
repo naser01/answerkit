@@ -292,6 +292,11 @@ export async function buildLlms(workspace: string, options: BuildOptions = {}): 
     if (isHome && !summary && note.note) summary = { text: note.note, source: { kind: "page", url: page.finalUrl, field: note.field === "none" ? "title" : note.field } };
     // The home page's description already stands under the title as the summary.
     if (isHome && summary && note.note === summary.text) note.note = "";
+    // A legal page's opening is its small print (an address, a register number, a name): only its own description, if any.
+    if (kind === "legal" && note.field === "opening") {
+      note.note = "";
+      note.field = "none";
+    }
     entries.push({
       kind: isHome ? "about" : kind,
       name: isHome ? linkName(name) : pageName({ title: facts.titles[0] ?? "", h1: facts.h1[0] ?? "" }, brand),

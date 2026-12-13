@@ -18,7 +18,7 @@ import type { AuditFetcher, HttpResult } from "../src/audit/http.ts";
 import { readPage } from "../src/audit/page.ts";
 import { saveCrawl } from "../src/audit/store.ts";
 import { answerTestQuote, latestAnswerTest, reportAnswerTest, runAnswerTest, saveAnswerTest, scoreAnswer, type AnswerTestAsk } from "../src/llms/answer-test.ts";
-import { LLMS_DIR } from "../src/llms/build.ts";
+import { buildLlms, LLMS_DIR } from "../src/llms/build.ts";
 import { liveLlmsFindings } from "../src/llms/live.ts";
 import { LLMS_BRANCH, llmsDue, llmsPlace, refreshLlms } from "../src/llms/send.ts";
 import { KEPT_CURRENT, repoSnapshot, updateFilesInRepo } from "../src/publishing/repo.ts";
@@ -305,6 +305,19 @@ describe("sending it, and keeping it current", { skip: !hasGit }, () => {
     const nowhere = await refreshLlms(dir, { fetch: fetcher(live) });
     assert.equal(nowhere.sent, null);
     assert.match(fs.readFileSync(path.join(dir, LLMS_DIR, "report.md"), "utf8"), /Webflow: Site settings → SEO → LLMs\.txt[\s\S]*Shopify: a theme template named llms\.txt\.liquid/);
+  });
+});
+
+describe("what the file says of each page", () => {
+  test("a legal page without a description of its own gets no note: its opening is small print", async () => {
+    const dir = path.join(temp, `ws${++counter}`);
+    initWorkspace(dir, { site: S });
+    const bare = (title: string, text: string) => `<!doctype html><html lang="en"><head><title>${title}</title></head><body><main><h1>${title}</h1><p>${text}</p></main></body></html>`;
+    saveCrawl(dir, crawlOf({ "/": page("Acme | Invoices for small studios"), "/imprint": bare("Imprint", "Acme Ltd, 1 High Street, Leeds. Registered number 0123456. Represented by: Jo Bloggs. Email address:"), "/terms": page("Terms | Acme") }), new Date("2026-12-01T08:00:00Z"));
+    const text = (await buildLlms(dir)).text;
+    assert.match(text, /- \[Imprint\]\(https:\/\/acme\.example\/imprint\)\n/);
+    assert.doesNotMatch(text, /Registered number/);
+    assert.match(text, /- \[Terms\]\(https:\/\/acme\.example\/terms\): Terms \| Acme for small studios\./, "its own description stays");
   });
 });
 
