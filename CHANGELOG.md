@@ -189,6 +189,19 @@ list in order of what is at stake.
   moved, says when a change is within chance, and lists a clear fall in
   visits under what didn't work; `answerkit fixes` says how many are
   being watched.
+- What a browser sees, when it differs: with Chrome, Edge or Chromium on
+  the computer (none is shipped), `answerkit audit` and the scheduled
+  audit read up to five pages that look drawn by JavaScript, then key
+  pages with under 300 words in their HTML, headless in a profile of
+  their own, and count the words a person sees. A page that shows at
+  least twice the words and 150 more needs JavaScript for its content
+  ("AI crawlers get 0 words of this page; a person gets 901"); one the
+  HTML alone called empty but the browser shows the same is taken off
+  that finding. The report has a "What a browser sees" table;
+  `answerkit doctor` says which browser it found. `ANSWERKIT_BROWSER`
+  names one, or `none`. `runAudit` takes `render` (a function that
+  draws a page) or `useBrowser`; `AuditResult.browser`, `findBrowser`,
+  `browserRenderer`.
 - A page's facts now carry its images, share picture, its own scripts and
   stylesheets, h2 and h3 headings, tables, dates, author, prices, opening
   lines and a similarity hash of its text (`simhash`, for near-copies);

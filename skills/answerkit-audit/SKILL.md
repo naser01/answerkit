@@ -46,7 +46,9 @@ and how to explain the fixes to the owner.
    it worked; a fault in a template is one item. Keep that order unless
    the page itself shows the check is wrong; items marked "worth checking
    by eye first" need that look. Check anything surprising against the
-   page itself before reporting it.
+   page itself before reporting it. "What a browser sees" compares the
+   words in a page's HTML with the words Chrome or Edge on the computer
+   showed: a big gap is content most AI crawlers miss.
 3. **Answer check.** For each key page (home, pricing, services,
    comparisons, FAQ) and each buyer question in `questions.yaml`, decide
    whether a page answers it directly, in its first lines, in plain text.

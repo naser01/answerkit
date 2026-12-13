@@ -13,6 +13,14 @@ import { checkStructuredData } from "./structured-data.ts";
 export type Severity = "critical" | "high" | "medium" | "low";
 export const SEVERITIES: Severity[] = ["critical", "high", "medium", "low"];
 
+export const NEEDS_JAVASCRIPT = "needs-javascript";
+/** The finding for pages drawn by JavaScript: made by the checks from the HTML, and by the browser sample when a browser shows far more. */
+export const NEEDS_JAVASCRIPT_TEXT = {
+  title: "Pages show their content only after JavaScript runs.",
+  why: "The HTML these pages send holds little or none of their text. Most AI crawlers don't run JavaScript, so they miss what these pages say, and Google indexes them later and less reliably.",
+  fix: "Render the content on the server (server-side rendering or static generation in your framework), so the text is in the HTML.",
+};
+
 export type AuditFinding = {
   id: string;
   severity: Severity;
@@ -692,11 +700,9 @@ export function runChecks(crawl: CrawlResult, context: CheckContext = {}): Audit
   const jsPages = html.filter((page) => page.facts!.jsShell && !noindex(page) && !canonicalElsewhere(page));
   if (jsPages.length) {
     add({
-      id: "needs-javascript",
+      id: NEEDS_JAVASCRIPT,
       severity: "high",
-      title: "Pages show their content only after JavaScript runs.",
-      why: "The HTML these pages send has almost no text. Most AI crawlers don't run JavaScript, so to them these pages are empty, and Google indexes them later and less reliably.",
-      fix: "Render the content on the server (server-side rendering or static generation in your framework), so the text is in the HTML.",
+      ...NEEDS_JAVASCRIPT_TEXT,
       pages: list(jsPages, (page) => `${page.facts!.words} words in the HTML`),
     });
   }

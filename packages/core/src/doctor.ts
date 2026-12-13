@@ -13,6 +13,7 @@ import { jobStates } from "./tracking/run.ts";
 import { loadStatements } from "./tracking/statements.ts";
 import { spendOf } from "./tracking/store.ts";
 import { AUDIT_DIR } from "./audit/audit.ts";
+import { findBrowser } from "./audit/browser.ts";
 import { loadPlan } from "./planning/plan.ts";
 import { allPublished } from "./publishing/publish.ts";
 import { rendererWorks } from "./images/png.ts";
@@ -605,10 +606,11 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
       process.env.DATAFORSEO_LOGIN && process.env.DATAFORSEO_PASSWORD ? "search volumes (DataForSEO)" : null,
     ].filter((item): item is string => item !== null);
     const off = ["AI visits (Google Analytics)", "Bing", "speed for real visitors (Chrome UX Report)"].filter((item) => !on.includes(item));
+    const browser = findBrowser();
     add({
       id: "addons",
       status: on.length ? "ok" : "optional",
-      title: `Add-ons${on.length ? ` on: ${on.join(", ")}` : ": none set up"}${off.length ? `${on.length ? "; off" : ""} (${off.join(", ")} need setting up)` : ""}. Topic finding, the crawler report and the assistant connector need no setup.`,
+      title: `Add-ons${on.length ? ` on: ${on.join(", ")}` : ": none set up"}${off.length ? `${on.length ? "; off" : ""} (${off.join(", ")} need setting up)` : ""}. Topic finding, the crawler report and the assistant connector need no setup. ${browser ? `The audit reads pages drawn by JavaScript in ${browser.name}.` : "No Chrome or Edge found: the audit reads pages as crawlers do, without a browser."}`,
       ...(off.length ? { fix: "Optional; the kit works the same without them. See skills/answerkit-addons in the kit." } : {}),
     });
   }

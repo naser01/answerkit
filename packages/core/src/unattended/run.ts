@@ -412,7 +412,7 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
       else {
         const cited = await aiCitations(workspace, site).catch(() => null);
         const importance = importanceFrom(latestAudit(workspace)?.result.search);
-        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, now, previous: latestCrawl(workspace)?.crawl ?? null, cited, importance, factPrices: factPrices(loaded.facts), cruxKey: process.env.CRUX_API_KEY || null, published: allPublished(workspace).flatMap((record) => (record.live?.url ? [record.live.url] : [])) });
+        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, now, previous: latestCrawl(workspace)?.crawl ?? null, cited, importance, factPrices: factPrices(loaded.facts), cruxKey: process.env.CRUX_API_KEY || null, published: allPublished(workspace).flatMap((record) => (record.live?.url ? [record.live.url] : [])), useBrowser: !options.auditFetch });
         saveCrawl(workspace, crawl, now);
         saveAudit(workspace, result, now);
         const synced = syncFixes(workspace, now);

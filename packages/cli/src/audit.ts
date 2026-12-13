@@ -84,6 +84,7 @@ export function printAudit(result: AuditResult, style: Style) {
       console.log(`  ${String(index + 1).padStart(2)}. ${finding.severity === "critical" || finding.severity === "high" ? style.bold(finding.severity.padEnd(8)) : finding.severity.padEnd(8)} ${finding.title}${where}`);
     });
   }
+  if (result.browser?.pages.length) console.log(style.dim(`  Read in ${result.browser.browser}: ${result.browser.pages.length} page${result.browser.pages.length === 1 ? "" : "s"} whose HTML holds few words (the report compares the counts).`));
   for (const note of result.notes) console.log(style.dim(`  Note: ${note}`));
 }
 
@@ -111,7 +112,7 @@ export async function audit(options: { dir?: string; site?: string; pages?: stri
   try {
     const cited = await aiCitations(workspace, target.url).catch(() => null);
     const importance = importanceFrom(latestAudit(workspace)?.result.search);
-    const audited = await auditSite(target.url, { maxPages, searchConsole, previous: latestCrawl(workspace)?.crawl ?? null, now, cited, importance, factPrices: factPrices(loaded.facts), cruxKey: process.env.CRUX_API_KEY || null, published: publishedAddresses(workspace) });
+    const audited = await auditSite(target.url, { maxPages, searchConsole, previous: latestCrawl(workspace)?.crawl ?? null, now, cited, importance, factPrices: factPrices(loaded.facts), cruxKey: process.env.CRUX_API_KEY || null, published: publishedAddresses(workspace), useBrowser: true });
     result = audited.result;
     saveCrawl(workspace, audited.crawl, now);
   } catch (error) {

@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { BRAND } from "../brand.ts";
 import { localDay } from "../tracking/run.ts";
-import { readinessScore, runChecks, SEVERITIES, type AuditChecks, type AuditFinding, type Severity } from "./checks.ts";
+import { applyBrowserSample, browserRenderer, findBrowser, readInBrowser, type BrowserSample, type Renderer } from "./browser.ts";
+import { NEEDS_JAVASCRIPT, readinessScore, runChecks, SEVERITIES, type AuditChecks, type AuditFinding, type Severity } from "./checks.ts";
 import { crawlSite, DEFAULT_PER_SECOND, type CrawlClock, type CrawlRequests, type CrawlResult } from "./crawl.ts";
 import { httpFetcher, isLocalSite, type AuditFetcher } from "./http.ts";
 import { aiUseLines } from "./robots.ts";
@@ -55,6 +56,8 @@ export type AuditResult = AuditChecks & {
   order?: AuditOrder;
   /** Real visitors' speed from the Chrome UX Report, with CRUX_API_KEY (older audits have none). */
   speed?: SpeedAudit | null;
+  /** Pages that look drawn by JavaScript, also read in the browser on the computer: words in the HTML and words a person sees. */
+  browser?: BrowserSample | null;
 };
 
 export type AuditOptions = {
@@ -86,6 +89,12 @@ export type AuditOptions = {
   /** A Chrome UX Report API key, for real visitors' speed (CRUX_API_KEY), or null. */
   cruxKey?: string | null;
   speedPost?: SpeedPost;
+  /** Reads a page as a browser draws it, for pages that look drawn by JavaScript (none by default). */
+  render?: Renderer | null;
+  /** Look for Chrome, Edge or Chromium on the computer to read those pages with (the audit command does). */
+  useBrowser?: boolean;
+  /** The browser's name, for the report. */
+  browserName?: string;
 };
 
 const OUTGOING_SAMPLE = 30;
@@ -131,6 +140,24 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
   if (crawl.requests?.stopped === "time") checks.notes.push(`The crawl stopped at its time limit after ${crawl.pages.length} pages; the next audit carries on from what's on file.`);
   if (crawl.requests?.stopped === "server") checks.notes.push(`The site kept asking the crawl to slow down, so it stopped after ${crawl.pages.length} pages.`);
   const changes = previous ? crawlChanges(previous, crawl) : null;
+
+  // What a browser sees, for pages that look drawn by JavaScript (and key pages with few words in their HTML).
+  let render = options.render ?? null;
+  let browserName = options.browserName ?? "a browser";
+  if (!render && options.useBrowser) {
+    const found = findBrowser();
+    if (found) {
+      render = browserRenderer(found);
+      browserName = found.name;
+    } else if (checks.findings.some((finding) => finding.id === NEEDS_JAVASCRIPT)) {
+      checks.notes.push("With Chrome or Edge on this computer, the audit would also count the words a person sees on the pages drawn by JavaScript.");
+    }
+  }
+  let browser: BrowserSample | null = null;
+  if (render) {
+    browser = await readInBrowser(checks, render, browserName);
+    if (browser) applyBrowserSample(checks, browser);
+  }
 
   let search: SearchAudit | null = null;
   let searchError: string | null = null;
@@ -185,6 +212,7 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
     ...checks,
     order: orderFindings({ findings: checks.findings, pages: checks.pages, crawl, search, cited: options.cited }),
     speed,
+    browser,
   };
   return { result, crawl };
 }
@@ -318,6 +346,12 @@ export function auditMarkdown(result: AuditResult, jsonFile = "the JSON file"): 
     if (rows.length) out.push(table(["Address", "Largest paint (LCP)", "Response to clicks (INP)", "Layout shift (CLS)", "Rating"], rows.map((row) => [row.url, row.lcp === null ? "" : `${(row.lcp / 1000).toFixed(1)} s`, row.inp === null ? "" : `${Math.round(row.inp)} ms`, row.cls === null ? "" : row.cls.toFixed(2), row.rating ?? ""])));
     else out.push("Too few visits for Google to have data yet.");
     if (asked > pages.length) out.push("", `${asked - pages.length} of the ${asked} pages asked about have too few visits for data.`);
+  }
+
+  if (result.browser?.pages.length) {
+    out.push("", "## What a browser sees", "");
+    out.push(`Pages whose HTML holds few words, read again in ${result.browser.browser} on this computer, as a person sees them. Most AI crawlers read only the HTML.`, "");
+    out.push(table(["Address", "Words in the HTML", `Words in ${result.browser.browser}`], result.browser.pages.map((page) => [shortUrl(page.url, result.site), page.html, page.browser ?? `couldn't read it (${page.error ?? "no answer"})`])));
   }
 
   if (result.order) {

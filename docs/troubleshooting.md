@@ -14,6 +14,7 @@ prints a key and never spends anything.
 | `EACCES` errors from npm on macOS | Node.js was installed for another user; reinstall it with Homebrew. |
 | `npm error code ECONNRESET` or `ETIMEDOUT` behind a company network | Set the proxy: `npm config set proxy http://proxy:port` and `npm config set https-proxy http://proxy:port`. |
 | `There's no workspace at ...` | Run the command in the folder that holds `answerkit/`, or pass `--dir path/to/answerkit`. |
+| The audit takes a while on pages drawn by JavaScript | It reads up to five of them in the browser on the computer (Chrome, Edge or Chromium), up to 45 seconds each. Set `ANSWERKIT_BROWSER=none` to skip that, or `ANSWERKIT_BROWSER` to the path of another Chromium-based browser. |
 
 ## Keys and spending
 

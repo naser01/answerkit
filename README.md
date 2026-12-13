@@ -95,7 +95,11 @@ did (pages now hidden from search engines, broken, gone or new). It checks:
   that turns crawlers away. Scripts and stylesheets Google needs that
   robots.txt blocks, and what robots.txt says about AI use (Content-Signal).
 - **Is the content in the page?** Pages whose text only appears after
-  JavaScript runs, which most AI crawlers never see.
+  JavaScript runs, which most AI crawlers never see. With Chrome, Edge or
+  Chromium on the computer, up to five such pages (and key pages with few
+  words) are also read as a browser draws them, so the report says "AI
+  crawlers get 40 words of this page; a person gets 1,200". Nothing is
+  installed for it; `ANSWERKIT_BROWSER=none` turns it off.
 - **Basics per page:** status, server errors, "not found" pages that
   answer 200 (and whether a made-up address does), slow and heavy pages,
   redirects, canonical address, noindex, title, description (missing,
