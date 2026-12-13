@@ -12,6 +12,7 @@ import type { Settings } from "../workspace/formats.ts";
 import { loadWorkspace } from "../workspace/load.ts";
 import { buildLlms, checkLlmsLinks, LLMS_DIR, LLMS_FILES, llmsChanges, saveLlms, siteRepository, type LinkCheck, type LlmsBuild, type LlmsChanges } from "./build.ts";
 import { buildLlmsFull, type LlmsFull } from "./full.ts";
+import { answerTestLine, latestAnswerTest } from "./answer-test.ts";
 import { llmsLinks, parseLlms } from "./format.ts";
 import { robotsForAi, type RobotsForAi } from "./robots.ts";
 
@@ -268,6 +269,7 @@ export async function refreshLlms(workspace: string, options: RefreshOptions = {
   }
 
   const where = whereLines(build, full, robots, place, sent, held, settings);
-  const saved = saveLlms(workspace, build, links, now, { full, robots, where });
+  const tested = latestAnswerTest(workspace);
+  const saved = saveLlms(workspace, build, links, now, { full, robots, where, answerTest: tested ? answerTestLine(tested, build.text) : null });
   return { build, links, full, robots, file: saved.file, changes: saved.changes, changed: saved.changed, place, sent, held, sendFailed };
 }

@@ -339,6 +339,7 @@ The formats are described in
 | `npx answerkit evidence <file\|url\|-> [--label <text>]` | Keeps call notes, a sales email or a thread in `sources/evidence/` |
 | `npx answerkit export` | Writes the fact base as Markdown and JSON to `exports/` |
 | `npx answerkit audit [--site <url>] [--pages <n>] [--json]` | Audits the website for search engines and AI crawlers and writes a fix list to `audit/` (free) |
+| `npx answerkit llms [--send [--push]] [--offline] [--answer-test [--yes]]` | Writes the site's llms.txt, llms-full.txt and robots.txt lines to `llms/` from the crawl and the fact base, every link checked and every number traced (free); `--send` puts them in the site's repository as a draft pull request the kit keeps current; `--answer-test` scores what a model says from the file alone (cents, quoted first) |
 | `npx answerkit plan [piece] [--status <s>] [--date <day>]` | Makes or refreshes the content plan; with a piece, records its status or fixes its date |
 | `npx answerkit research [piece...] [--next <n>] [--all]` | Gathers research packs into `content/<piece>/research.md` |
 | `npx answerkit draft <piece>` | Starts a draft for a planned piece |
@@ -349,7 +350,7 @@ The formats are described in
 | `npx answerkit publish <piece> --to <target> [--push] [--date <day>]` | Sends an approved piece as a draft to the repository, WordPress, Webflow or a Word document, and schedules its re-checks |
 | `npx answerkit published <piece> --url <address>` | Records that a piece went live (and tells IndexNow) |
 | `npx answerkit rechecks` | Shows published pieces' re-checks: before and after |
-| `npx answerkit run [--json]` | Does what's due today: finishes a cut-off check; the weekly check on tracking days; on writing days plans, researches, writes due pieces, revises from comments and sends approved pieces as drafts. Logged, within the caps |
+| `npx answerkit run [--json]` | Does what's due today: finishes a cut-off check; the weekly check on tracking days; on writing days plans, researches, writes due pieces, revises from comments and sends approved pieces as drafts; keeps llms.txt current after a crawl or a piece going live. Logged, within the caps |
 | `npx answerkit schedule [--install local\|github] [--time <HH:MM>] [--yes] [--remove]` | Shows the daily run's schedule; adds it to this computer's scheduler or writes a GitHub Actions workflow (only with `--yes`) |
 | `npx answerkit status [--json]` | The last run, this month's spending against the cap, the next tracking and writing days, and what's waiting for you |
 | `npx answerkit keywords [term...] [--serp] [--yes]` | Quotes, then (with `--yes`) fetches monthly searches, cost per click, difficulty and top results from DataForSEO; without terms, shows what's stored |

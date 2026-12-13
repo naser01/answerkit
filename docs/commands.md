@@ -129,7 +129,9 @@ Commands:
                   Which search and AI crawlers fetched which pages, from your
                   server or CDN access logs (plain or .gz), each request
                   checked against the addresses the crawler's owner
-                  publishes. Visitors are left out. Writes crawlers/<date>.md.
+                  publishes. Visitors are left out, except in its count of
+                  who fetched llms.txt, llms-full.txt and the Markdown
+                  copies. Writes crawlers/<date>.md.
       --offline       Don't fetch the published address lists
       --json          Print the report as JSON
   connect         Move this workspace into a Growth Avenue hosted account:
@@ -171,6 +173,11 @@ Commands:
                       not if the site makes its own llms.txt
       --push          With --send: push and open the pull request
       --offline       Don't check the links (nothing is sent)
+      --answer-test   Put the buyer questions to a model given only the
+                      llms.txt and score its answers; without --yes it
+                      only quotes (a few cents)
+      --model <m>     With --answer-test: the model (default gpt-5.6-luna)
+      --yes           With --answer-test: run it, within the caps
       --json          Print it as JSON
   topics          Topics that keep the content plan supplied: Google's
                   suggestions for your seed terms, searches Search Console

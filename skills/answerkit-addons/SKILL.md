@@ -58,7 +58,9 @@ Every add-on is optional. With none set up, the kit works exactly the same.
    audit allows but that never shows up isn't visiting. Errors the
    crawlers got are pages they can't read. If robots.txt allows
    OAI-SearchBot and PerplexityBot but the logs show only fakes, the
-   firewall or CDN may be blocking the real ones.
+   firewall or CDN may be blocking the real ones. Its "Files for AI and
+   agents" section says who fetched llms.txt, llms-full.txt and the
+   Markdown copies; nothing there means nothing reads them yet.
 5. **Assistant connector:** add it to the owner's client (see the
    reference), restart the client, and try "what's the status of my
    Answerkit workspace?".

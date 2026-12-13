@@ -10,7 +10,7 @@ import { comment, diff, draft, edit, refresh, revise } from "./writing.ts";
 import { publish, published, rechecks, type PublishCliOptions } from "./publishing.ts";
 import { run, schedule, status, type ScheduleOptions } from "./unattended.ts";
 import { crawlers, fixes, images, keywords, proof, topics } from "./addons.ts";
-import { llms } from "./llms.ts";
+import { llms, llmsAnswerTest } from "./llms.ts";
 import { connect, pack, unpack } from "./hosted.ts";
 import { mcp } from "./mcp.ts";
 import { kit } from "./kit.ts";
@@ -147,7 +147,9 @@ Commands:
                   Which search and AI crawlers fetched which pages, from your
                   server or CDN access logs (plain or .gz), each request
                   checked against the addresses the crawler's owner
-                  publishes. Visitors are left out. Writes crawlers/<date>.md.
+                  publishes. Visitors are left out, except in its count of
+                  who fetched llms.txt, llms-full.txt and the Markdown
+                  copies. Writes crawlers/<date>.md.
       --offline       Don't fetch the published address lists
       --json          Print the report as JSON
   connect         Move this workspace into a Growth Avenue hosted account:
@@ -189,6 +191,11 @@ Commands:
                       not if the site makes its own llms.txt
       --push          With --send: push and open the pull request
       --offline       Don't check the links (nothing is sent)
+      --answer-test   Put the buyer questions to a model given only the
+                      llms.txt and score its answers; without --yes it
+                      only quotes (a few cents)
+      --model <m>     With --answer-test: the model (default gpt-5.6-luna)
+      --yes           With --answer-test: run it, within the caps
       --json          Print it as JSON
   topics          Topics that keep the content plan supplied: Google's
                   suggestions for your seed terms, searches Search Console
@@ -506,9 +513,14 @@ export async function main(argv: string[]): Promise<number> {
         return await fixes(values as { dir?: string; next?: boolean; push?: boolean; done?: string; dismiss?: string; json?: boolean }, style);
       }
       case "llms": {
-        const { values, positionals } = parse(rest, { dir: { type: "string" }, offline: { type: "boolean" }, send: { type: "boolean" }, push: { type: "boolean" }, json: { type: "boolean" } });
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, offline: { type: "boolean" }, send: { type: "boolean" }, push: { type: "boolean" }, "answer-test": { type: "boolean" }, model: { type: "string" }, yes: { type: "boolean" }, json: { type: "boolean" } });
         if (positionals.length) throw new UsageError("llms takes no arguments.");
         if (values.push && !values.send) throw new UsageError("--push goes with --send.");
+        if (values["answer-test"]) {
+          if (values.send || values.offline) throw new UsageError("--answer-test tests the llms.txt already written: run it on its own.");
+          return await llmsAnswerTest(values as { dir?: string; yes?: boolean; model?: string; json?: boolean }, style);
+        }
+        if (values.yes || values.model) throw new UsageError("--yes and --model go with --answer-test.");
         return await llms(values as { dir?: string; offline?: boolean; send?: boolean; push?: boolean; json?: boolean }, style);
       }
       case "topics": {

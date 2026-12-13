@@ -1,12 +1,73 @@
 import path from "node:path";
-import { appendLog, refreshLlms } from "@answerkit/core";
-import { workspaceFrom } from "./commands.ts";
+import {
+  ANSWER_TEST_MODEL,
+  answerTestLine,
+  answerTestModel,
+  answerTestQuestions,
+  answerTestQuote,
+  appendLog,
+  FILES,
+  loadWorkspace,
+  monthSpending,
+  refreshLlms,
+  reportAnswerTest,
+  runAnswerTest,
+  saveAnswerTest,
+  useEnvFile,
+  workspaceLlms,
+} from "@answerkit/core";
+import { CliError, workspaceFrom } from "./commands.ts";
 import type { Style } from "./terminal.ts";
 
 const shown = (target: string) => {
   const relative = path.relative(process.cwd(), target);
   return relative.startsWith("..") ? target : relative || ".";
 };
+
+/** `answerkit llms --answer-test`: the buyer questions put to a model given only the llms.txt, quoted first, scored by rules. */
+export async function llmsAnswerTest(options: { dir?: string; yes?: boolean; model?: string; json?: boolean }, style: Style) {
+  const workspace = workspaceFrom(options.dir);
+  useEnvFile(path.join(workspace, FILES.env));
+  const file = workspaceLlms(workspace);
+  if (!file) throw new CliError("There's no llms.txt to test yet: run npx answerkit llms first.", 2);
+  const questions = answerTestQuestions(workspace);
+  if (!questions.length) throw new CliError("There are no buyer questions to ask: add some to questions.yaml (or unpause them).", 2);
+  const model = options.model ?? ANSWER_TEST_MODEL;
+  const ask = answerTestModel(model);
+  const quote = answerTestQuote(questions.length, file.length, model);
+  if (!options.yes) {
+    if (options.json) {
+      console.log(JSON.stringify({ questions: questions.length, model, fileChars: file.length, quoteUsd: quote }, null, 2));
+      return 0;
+    }
+    console.log(`Puts ${questions.length} buyer question${questions.length === 1 ? "" : "s"} to ${model}, given only llms.txt (${Math.round(file.length / 1000)} kB) and nothing else, and scores each answer: from the file or not, naming the business or not, every number in the file, prices as facts.md has them.`);
+    console.log(style.bold(`At most $${quote.toFixed(3)}; nothing spent yet. To go ahead: npx answerkit llms --answer-test${options.model ? ` --model ${options.model}` : ""} --yes`));
+    if (!ask) console.log(style.dim("It needs OPENAI_API_KEY or OPENROUTER_API_KEY in .env."));
+    return 0;
+  }
+  if (!ask) throw new CliError("The answer test needs OPENAI_API_KEY or OPENROUTER_API_KEY in .env.", 2);
+  const { perRunUsd, perMonthUsd } = loadWorkspace(workspace).settings.caps;
+  const month = await monthSpending(workspace);
+  if (quote > perRunUsd) throw new CliError(`That could cost $${quote.toFixed(2)}, over the $${perRunUsd.toFixed(2)} per-run cap.`);
+  if (month.total + quote > perMonthUsd) throw new CliError(`That could take this month's spending to $${(month.total + quote).toFixed(2)}, over the $${perMonthUsd.toFixed(2)} monthly cap.`);
+  const test = await runAnswerTest(workspace, { ask, file, questions });
+  const saved = saveAnswerTest(workspace, test);
+  reportAnswerTest(workspace, test);
+  appendLog(workspace, { command: "llms", answerTest: test.questions, answered: test.summary.answered, named: test.summary.named, spentUsd: test.costUsd });
+  if (options.json) {
+    console.log(JSON.stringify(test, null, 2));
+    return 0;
+  }
+  console.log(answerTestLine(test, file));
+  const gaps = test.items.filter((item) => item.verdict === "not in the file");
+  if (gaps.length) {
+    console.log("The file doesn't answer:");
+    for (const item of gaps.slice(0, 10)) console.log(style.dim(`  ${item.question}`));
+  }
+  for (const item of test.items.filter((entry) => entry.verdict === "says something the file doesn't")) console.log(`  ${style.bold("Said what the file doesn't hold")}: ${item.question} (${[...item.unsupported, ...item.wrongPrices].join(", ")})`);
+  console.log(`Every answer: ${shown(saved.markdown)}`);
+  return 0;
+}
 
 /** `answerkit llms`: the site's llms.txt, written from what the kit knows, checked, and (with --send) sent to the site's repository. */
 export async function llms(options: { dir?: string; offline?: boolean; send?: boolean; push?: boolean; json?: boolean }, style: Style) {

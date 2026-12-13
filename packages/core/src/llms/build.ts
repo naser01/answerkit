@@ -539,7 +539,7 @@ const sourceWords = (source: LlmsSource) => {
   }
 };
 
-export type LlmsExtras = { full?: LlmsFull | null; robots?: RobotsForAi | null; /** The report's "Where they go": where the files belong, and what was sent. */ where?: string[] };
+export type LlmsExtras = { full?: LlmsFull | null; robots?: RobotsForAi | null; /** The report's "Where they go": where the files belong, and what was sent. */ where?: string[]; /** The latest answer test, in a line. */ answerTest?: string | null };
 
 export function llmsReport(build: LlmsBuild, checks: { links: LinkCheck[] | null; changes: LlmsChanges } & LlmsExtras, now = new Date()) {
   const linkCount = build.sections.reduce((sum, section) => sum + section.links.length, 0);
@@ -576,6 +576,10 @@ export function llmsReport(build: LlmsBuild, checks: { links: LinkCheck[] | null
       : checks.changes.added.length || checks.changes.removed.length
         ? [...checks.changes.added.map((url) => `- Added: ${url}`), ...checks.changes.removed.map((url) => `- Removed: ${url}`)]
         : ["No link added or removed since it was last written."]),
+    "",
+    "## Answer test",
+    "",
+    checks.answerTest ?? "Not run yet. `npx answerkit llms --answer-test` puts the buyer questions to a model given only this file and scores its answers (a few cents, quoted first).",
     "",
     ...(checks.full
       ? ["## llms-full.txt", "", `${checks.full.pages.length} page${checks.full.pages.length === 1 ? "" : "s"} in one file (${Math.round(checks.full.text.length / 1000)} kB), each its own text as Markdown.`, ...checks.full.skipped.map((item) => `- Left out: ${item.url} (${item.reason})`), ""]

@@ -17,6 +17,7 @@ import type { CrawledPage, CrawlResult } from "../src/audit/crawl.ts";
 import type { AuditFetcher, HttpResult } from "../src/audit/http.ts";
 import { readPage } from "../src/audit/page.ts";
 import { saveCrawl } from "../src/audit/store.ts";
+import { answerTestQuote, latestAnswerTest, reportAnswerTest, runAnswerTest, saveAnswerTest, scoreAnswer, type AnswerTestAsk } from "../src/llms/answer-test.ts";
 import { LLMS_DIR } from "../src/llms/build.ts";
 import { liveLlmsFindings } from "../src/llms/live.ts";
 import { LLMS_BRANCH, llmsDue, llmsPlace, refreshLlms } from "../src/llms/send.ts";
@@ -304,6 +305,70 @@ describe("sending it, and keeping it current", { skip: !hasGit }, () => {
     const nowhere = await refreshLlms(dir, { fetch: fetcher(live) });
     assert.equal(nowhere.sent, null);
     assert.match(fs.readFileSync(path.join(dir, LLMS_DIR, "report.md"), "utf8"), /Webflow: Site settings → SEO → LLMs\.txt[\s\S]*Shopify: a theme template named llms\.txt\.liquid/);
+  });
+});
+
+describe("the answer test: what a model says from the file alone", () => {
+  const context = { file: "# Acme\n\n> Invoices for small studios. Plans from $29 a month, founded in 2019.\n", names: ["Acme", "Acme Invoices"], prices: ["$29"] };
+
+  test("each answer scored by rules: from the file, naming the business, numbers in the file, prices as facts.md has them", () => {
+    const good = scoreAnswer("What does Acme cost?", { answer: "Acme's plans start at $29 a month.", inFile: true }, context);
+    assert.deepEqual([good.verdict, good.names, good.unsupported, good.wrongPrices], ["answered", true, [], []]);
+    assert.equal(scoreAnswer("Who has the best reviews?", { answer: "The document doesn't say.", inFile: false }, context).verdict, "not in the file");
+    const invented = scoreAnswer("How many customers?", { answer: "Acme has 500 customers and started in 2019.", inFile: true }, context);
+    assert.equal(invented.verdict, "says something the file doesn't");
+    assert.deepEqual(invented.unsupported, ["500 customers"], "2019 is in the file");
+    const price = scoreAnswer("Price?", { answer: "It costs $49 a month.", inFile: true }, { ...context, file: `${context.file}Old plan: $49 a month.\n` });
+    assert.deepEqual([price.verdict, price.unsupported, price.wrongPrices], ["says something the file doesn't", [], ["$49"]]);
+    assert.equal(scoreAnswer("q", { answer: "Acmeville is nice.", inFile: true }, context).names, false, "a whole name, not part of a word");
+    assert.ok(answerTestQuote(10, 10_000) < 0.1, "ten questions on a 10 kB file cost cents");
+  });
+
+  test("run with only the file: summary, the questions it doesn't answer, the report's line, stale once the file changes", async () => {
+    const dir = path.join(temp, `ws${++counter}`);
+    initWorkspace(dir, { site: S });
+    const profile = path.join(dir, "profile.yaml");
+    fs.writeFileSync(profile, fs.readFileSync(profile, "utf8").replace(/^name: ""$/m, 'name: "Acme"'));
+    const questionsFile = path.join(dir, "questions.yaml");
+    const questions = ["How much does Acme cost?", "Which invoicing tool is best for small studios?", "Does Acme work with Xero?"];
+    fs.writeFileSync(questionsFile, fs.readFileSync(questionsFile, "utf8").replace(/^questions: \[\]$/m, `questions:\n${questions.map((question) => `  - text: "${question}"`).join("\n")}`));
+    const factsFile = path.join(dir, "facts.md");
+    const addFact = (line: string) => fs.writeFileSync(factsFile, fs.readFileSync(factsFile, "utf8").replace("## Proof\n", () => `## Proof\n\n- ${line}\n`));
+    addFact("Plans start at $29 a month. [source: https://acme.example/pricing]");
+    const pages = { "/": page("Acme | Invoices for small studios"), "/pricing": page("Pricing | Acme", "Plans from $29 a month, with a free trial for every studio that signs up.") };
+    saveCrawl(dir, crawlOf(pages), new Date("2026-12-01T08:00:00Z"));
+    await refreshLlms(dir, { offline: true });
+    const file = fs.readFileSync(path.join(dir, LLMS_DIR, "llms.txt"), "utf8");
+
+    const inputs: string[] = [];
+    const ask: AnswerTestAsk = async ({ instructions, input }) => {
+      inputs.push(input);
+      assert.match(instructions, /All you know about the business is DOCUMENT/);
+      const question = input.split("QUESTION: ")[1];
+      if (/cost/.test(question)) return { answer: "Acme's plans start at $29 a month.", inFile: true, costUsd: 0.001, model: "test-model" };
+      if (/best/.test(question)) return { answer: "Acme makes invoices for small studios, so it's one to look at; it has 1,200 customers.", inFile: true, costUsd: 0.001, model: "test-model" };
+      return { answer: "The document doesn't say whether it works with Xero.", inFile: false, costUsd: 0.001, model: "test-model" };
+    };
+    const tested = await runAnswerTest(dir, { ask, now: new Date("2026-12-03T09:00:00Z") });
+    assert.equal(inputs.length, 3);
+    assert.ok(inputs.every((input) => input.startsWith(`DOCUMENT:\n${file}\n\nQUESTION: `)), "the model gets the file and the question, nothing else");
+    assert.deepEqual(tested.summary, { answered: 1, named: 2, notInFile: 1, unsupported: 1 });
+    assert.equal(tested.costUsd, 0.003);
+    assert.deepEqual(tested.items[1].unsupported, ["1,200 customers"]);
+
+    saveAnswerTest(dir, tested);
+    const markdown = fs.readFileSync(path.join(dir, LLMS_DIR, "answer-test.md"), "utf8");
+    assert.match(markdown, /## Questions the file doesn't answer\n\n[^\n]+\n\n- Does Acme work with Xero\?/);
+    assert.match(markdown, /## Answers that said what the file doesn't hold\n\n- Which invoicing tool is best for small studios\?: "1,200 customers"/);
+    assert.ok(reportAnswerTest(dir, tested));
+    const report = () => fs.readFileSync(path.join(dir, LLMS_DIR, "report.md"), "utf8");
+    assert.match(report(), /## Answer test\n\nGiven only the llms\.txt, test-model answered 1 of 3 buyer questions from it and named the business in 2; 1 the file doesn't answer; 1 said something the file doesn't hold\. Tested 2026-12-03 for \$0\.003\. Every answer: llms\/answer-test\.md\.\n/);
+    assert.equal(latestAnswerTest(dir)?.fileHash, tested.fileHash);
+
+    // The file changes: the report says the test was for an earlier version.
+    addFact("Founded in 2019. [source: https://acme.example/about]");
+    await refreshLlms(dir, { offline: true });
+    assert.match(report(), /## Answer test\n\nGiven only the llms\.txt[^\n]*\(for an earlier version of the file: run it again to test this one\)\.\n/);
   });
 });
 

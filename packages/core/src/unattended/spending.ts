@@ -9,8 +9,8 @@ import { parseLog } from "../workspace/formats.ts";
 /* What a workspace has spent, for the caps in answerkit.yaml: checks keep
    their own records; writing, fixes and keyword data are logged. */
 
-/** Spending recorded in the log rather than in a check: writing through the API ("write") and keyword data ("keywords"). */
-export const LOGGED_SPEND = ["write", "keywords", "fix"] as const;
+/** Spending recorded in the log rather than in a check: writing through the API ("write"), fixes' suggestions ("fix"), keyword data ("keywords") and the llms.txt answer test ("llms"). */
+export const LOGGED_SPEND = ["write", "keywords", "fix", "llms"] as const;
 
 /** What those spent since a date, from the log: it counts against the monthly cap with the checks. */
 export function loggedSpend(workspace: string, since: Date, commands: readonly string[] = LOGGED_SPEND) {
@@ -34,7 +34,7 @@ export async function monthSpending(workspace: string, now = new Date()) {
   const store = new FileCheckStore(workspace);
   let checks = 0;
   for (const id of await store.listChecks()) checks += spendOf(await store.records(id), since).total;
-  const writing = loggedSpend(workspace, since, ["write", "fix"]);
+  const writing = loggedSpend(workspace, since, ["write", "fix", "llms"]);
   const keywords = loggedSpend(workspace, since, ["keywords"]);
   return { checks, writing, keywords, total: checks + writing + keywords };
 }

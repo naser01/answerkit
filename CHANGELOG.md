@@ -295,6 +295,20 @@ what the kit knows and kept current.
   `llms-disagrees` lists prices in the file that facts.md doesn't have.
   Their fix is to run `answerkit llms`, shown with the file as it would
   be today.
+- Measured, not promised. The crawler report (`answerkit crawlers`) has
+  a new section, "Files for AI and agents". It counts who fetched
+  /llms.txt, /llms-full.txt and the Markdown copies (*.md), from any user
+  agent, by name: a crawler, a tool such as curl or python-requests, or
+  browsers and others. `answerkit llms --answer-test` puts the buyer
+  questions (25 at most) to a model given only the llms.txt
+  (gpt-5.6-luna by default, `--model` to choose). Rules, not another
+  model, score each answer: answered from the file or not, the business
+  named or not, every number in the file, prices as facts.md has them.
+  It quotes first; `--yes` runs it within the caps (a few cents). The
+  answers and the questions the file doesn't answer go in
+  `llms/answer-test.md`. Its summary goes in `llms/report.md`, which
+  says when the file has changed since the test. The spending counts
+  against the monthly cap.
 - Fixed: an audit that stopped at its page limit no longer calls a page
   an orphan, since the pages linking to it may not have been read.
 - Fixed: Search Console is asked only about pages meant to be indexed, so

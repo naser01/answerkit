@@ -7,7 +7,7 @@ import { after, describe, test } from "node:test";
 import { assistantForSource, classifySession } from "../src/addons/ai-referrers.ts";
 import { analyticsFrom, analyticsRange, fetchAnalytics, pagePath } from "../src/addons/analytics.ts";
 import { bingDate, bingRows, BingError, fetchBing } from "../src/addons/bing.ts";
-import { crawlerFor, crawlerMarkdown, crawlerReport, inRanges, ipValue, LogReader, parseRange } from "../src/addons/crawlers.ts";
+import { agentFileOf, crawlerFor, crawlerMarkdown, crawlerReport, inRanges, ipValue, LogReader, parseRange, requesterOf } from "../src/addons/crawlers.ts";
 import { fetchExtras } from "../src/addons/extras.ts";
 import { cleanTerms, fetchKeywords, KeywordError, keywordsForTopic, loadKeywords, quoteKeywords, saveKeywords } from "../src/addons/keywords.ts";
 import { keywords as topicWords } from "../src/planning/research.ts";
@@ -375,5 +375,42 @@ describe("the AI crawler report", () => {
     // Offline, with the lists kept from the run above.
     const offline = await crawlerReport(dir, [plain], { fetcher: noNetwork, offline: true, now: new Date("2026-12-03T12:00:00Z") });
     assert.equal(offline.crawlers.find((item) => item.token === "GPTBot")!.verified, 2);
+    assert.deepEqual(offline.agentFiles, []);
+    assert.match(crawlerMarkdown(offline), /Nothing fetched \/llms\.txt, \/llms-full\.txt or a Markdown copy/);
+  });
+
+  test("who fetched llms.txt, llms-full.txt and the Markdown copies: anyone, by name", async () => {
+    assert.equal(agentFileOf("/llms.txt?v=2"), "/llms.txt");
+    assert.equal(agentFileOf("/LLMS-FULL.TXT"), "/llms-full.txt");
+    assert.equal(agentFileOf("/guides/cost/index.md"), "Markdown copies (*.md)");
+    assert.equal(agentFileOf("/llms.txt.bak"), null);
+    assert.equal(requesterOf(ua.gpt), "GPTBot");
+    assert.equal(requesterOf("curl/8.4.0"), "curl");
+    assert.equal(requesterOf("python-requests/2.32.3"), "python-requests");
+    assert.equal(requesterOf("Mozilla/5.0 (compatible; SiteAgent/1.0; +https://agent.example)"), "SiteAgent");
+    assert.equal(requesterOf(ua.person), "browsers and others");
+    assert.equal(requesterOf(""), "no user agent");
+
+    const dir = fresh();
+    const log = path.join(dir, "access.log");
+    fs.writeFileSync(
+      log,
+      [
+        combined(`${OPENAI}10`, "01/Dec/2026:08:00:00 +0000", "/llms.txt", 200, ua.gpt),
+        combined("203.0.113.9", "01/Dec/2026:08:10:00 +0000", "/llms.txt", 200, "curl/8.4.0"),
+        combined("203.0.113.9", "01/Dec/2026:08:11:00 +0000", "/llms.txt", 304, "curl/8.4.0"),
+        combined("198.51.100.7", "01/Dec/2026:09:00:00 +0000", "/llms.txt", 200, ua.person),
+        combined("198.51.100.8", "01/Dec/2026:10:00:00 +0000", "/llms-full.txt", 404, ua.claude),
+        combined("203.0.113.10", "01/Dec/2026:11:00:00 +0000", "/guides/cost/index.md", 200, "python-requests/2.32.3"),
+        combined("203.0.113.10", "01/Dec/2026:11:00:01 +0000", "/guides/cost", 200, "python-requests/2.32.3"),
+      ].join("\n"),
+    );
+    const report = await crawlerReport(dir, [log], { fetcher: noNetwork, offline: true, now: new Date("2026-12-02T12:00:00Z") });
+    assert.deepEqual(report.agentFiles, [
+      { file: "/llms.txt", requests: 4, ok: 3, who: [{ name: "curl", requests: 2 }, { name: "browsers and others", requests: 1 }, { name: "GPTBot", requests: 1 }] },
+      { file: "/llms-full.txt", requests: 1, ok: 0, who: [{ name: "ClaudeBot", requests: 1 }] },
+      { file: "Markdown copies (*.md)", requests: 1, ok: 1, who: [{ name: "python-requests", requests: 1 }] },
+    ]);
+    assert.match(crawlerMarkdown(report), /## Files for AI and agents[\s\S]*\| \/llms\.txt \| 4 \| 3 \| curl 2, browsers and others 1, GPTBot 1 \|/);
   });
 });

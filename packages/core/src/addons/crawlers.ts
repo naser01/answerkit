@@ -289,7 +289,59 @@ export type CrawlerReport = {
   crawlers: CrawlerRow[];
   /** Lists that couldn't be fetched this time. */
   listsMissing: string[];
+  /** Fetches of the files written for AI and agents (llms.txt, llms-full.txt, Markdown copies), by anyone; older reports have none. */
+  agentFiles?: AgentFileRow[];
 };
+
+export type AgentFileRow = { file: string; requests: number; ok: number; who: { name: string; requests: number }[] };
+
+/** Which of the files for AI and agents an address is, or null. */
+export function agentFileOf(address: string): string | null {
+  const pathname = address.split(/[?#]/)[0].toLowerCase();
+  if (pathname === "/llms.txt") return "/llms.txt";
+  if (pathname === "/llms-full.txt") return "/llms-full.txt";
+  if (pathname.endsWith(".md")) return "Markdown copies (*.md)";
+  return null;
+}
+
+const TOOL = /bot|crawl|spider|agent|fetch|python|curl|wget|node|undici|go-http|axios|httpx|okhttp|java|ruby|php|openai|anthropic|claude|gpt|perplexity|cohere|mistral|llm/i;
+
+/** Who sent a request, briefly: the crawler's token, else the tool's own name (curl, python-requests), else "browsers and others". */
+export function requesterOf(userAgent: string): string {
+  const crawler = crawlerFor(userAgent);
+  if (crawler) return crawler.token;
+  const products = [...userAgent.matchAll(/([A-Za-z][\w.-]*)\/[\w.]+/g)].map((match) => match[1]).filter((name) => !/^(Mozilla|AppleWebKit|Chrome|Safari|Gecko|Firefox|Version|Mobile|Edg|OPR)$/i.test(name));
+  const tool = products.find((name) => TOOL.test(name)) ?? userAgent.match(/compatible;\s*([^;/)]+)/i)?.[1]?.trim();
+  if (tool && TOOL.test(`${tool} ${userAgent}`)) return tool.slice(0, 40);
+  return userAgent.trim() ? "browsers and others" : "no user agent";
+}
+
+const AGENT_FILES = ["/llms.txt", "/llms-full.txt", "Markdown copies (*.md)"];
+
+/** Counts fetches of the files for AI and agents. Exported for tests. */
+export function newFileTally() {
+  const rows = new Map<string, { requests: number; ok: number; who: Map<string, number> }>();
+  return {
+    add(hit: LogHit) {
+      const file = agentFileOf(hit.path);
+      if (!file) return;
+      const row = rows.get(file) ?? { requests: 0, ok: 0, who: new Map<string, number>() };
+      row.requests++;
+      if (hit.status >= 200 && hit.status < 300) row.ok++;
+      const name = requesterOf(hit.userAgent);
+      row.who.set(name, (row.who.get(name) ?? 0) + 1);
+      rows.set(file, row);
+    },
+    finish(): AgentFileRow[] {
+      return AGENT_FILES.flatMap((file) => {
+        const row = rows.get(file);
+        if (!row) return [];
+        const who = [...row.who.entries()].map(([name, requests]) => ({ name, requests })).sort((a, b) => b.requests - a.requests || a.name.localeCompare(b.name));
+        return [{ file, requests: row.requests, ok: row.ok, who }];
+      });
+    },
+  };
+}
 
 const TOP_PAGES = 15;
 
@@ -371,12 +423,14 @@ export async function crawlerReport(workspace: string, files: string[], options:
   const { byToken, failed } = await loadRanges(workspace, options);
   const reader = new LogReader();
   const tally = newTally();
+  const fileTally = newFileTally();
   let crawlerRequests = 0;
   for (const file of files) {
     for await (const line of linesOf(file)) {
       const hit = reader.line(line);
       if (!hit) continue;
       tally.seen(hit.time);
+      fileTally.add(hit);
       const crawler = crawlerFor(hit.userAgent);
       if (!crawler) continue;
       crawlerRequests++;
@@ -395,7 +449,25 @@ export async function crawlerReport(workspace: string, files: string[], options:
     crawlerRequests,
     crawlers,
     listsMissing: failed,
+    agentFiles: fileTally.finish(),
   };
+}
+
+/** The report's lines on the files for AI and agents: who fetched them, by anyone. */
+function agentFileLines(report: CrawlerReport) {
+  const rows = report.agentFiles ?? [];
+  const out = ["## Files for AI and agents", ""];
+  if (!rows.length) {
+    out.push("Nothing fetched /llms.txt, /llms-full.txt or a Markdown copy (*.md) in these logs.");
+    return out;
+  }
+  out.push("Who fetched the files written for AI and agents (anyone, not only the crawlers above):", "", "| File | Requests | OK | Who |", "|---|---:|---:|---|");
+  for (const row of rows) {
+    const who = row.who.slice(0, 8).map((item) => `${item.name} ${item.requests}`);
+    if (row.who.length > 8) who.push(`${row.who.length - 8} more`);
+    out.push(`| ${row.file} | ${row.requests} | ${row.ok} | ${who.join(", ")} |`);
+  }
+  return out;
 }
 
 const KIND_TEXT: Record<CrawlerKind, string> = { search: "Search", user: "Reading for a person", training: "Training" };
@@ -410,7 +482,7 @@ export function crawlerMarkdown(report: CrawlerReport) {
   );
   if (report.lines && report.understood < report.lines * 0.5) out.push(`Most lines weren't understood: this reads Apache and nginx combined logs, W3C logs (IIS, CloudFront) and JSON lines (Cloudflare, Vercel).`, "");
   if (!report.crawlers.length) {
-    out.push("No search or AI crawler appears in these logs.");
+    out.push("No search or AI crawler appears in these logs.", "", ...agentFileLines(report));
     return `${out.join("\n")}\n`;
   }
   out.push("| Crawler | Owner | For | Requests | Verified | Not from its addresses | By name only | OK | Redirects | 4xx | 5xx | Last seen |", "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|");
@@ -431,6 +503,7 @@ export function crawlerMarkdown(report: CrawlerReport) {
       out.push(`- ${row.token}: ${row.status.clientError} client errors, ${row.status.serverError} server errors${pages.length ? ` (${pages.map((page) => `${page.path} ${page.errors}`).join(", ")})` : ""}`);
     }
   }
+  out.push("", ...agentFileLines(report));
   for (const row of report.crawlers) {
     out.push("", `## ${row.token}: pages fetched most`, "");
     for (const page of row.pages) out.push(`- ${page.path}: ${page.requests}${page.errors ? ` (${page.errors} errors)` : ""}`);
