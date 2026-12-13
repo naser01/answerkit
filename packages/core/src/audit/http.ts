@@ -29,7 +29,8 @@ export type HttpResult = {
   error?: string;
 };
 
-export type HttpOptions = { userAgent?: string; accept?: string };
+/** `headers`: more request headers, such as If-None-Match for a page fetched before. */
+export type HttpOptions = { userAgent?: string; accept?: string; headers?: Record<string, string> };
 export type AuditFetcher = (url: string, options?: HttpOptions) => Promise<HttpResult>;
 
 /** What the audit sends when it isn't pretending to be a crawler: an ordinary browser. */
@@ -51,6 +52,7 @@ function once(url: URL, options: HttpOptions, allowLocal: boolean): Promise<Omit
           "user-agent": options.userAgent ?? BROWSER_UA,
           accept: options.accept ?? "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
           "accept-language": "en",
+          ...(options.headers ?? {}),
         },
       },
       (response) => {

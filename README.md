@@ -84,7 +84,10 @@ npx answerkit audit                                  # the site in profile.yaml
 npx answerkit audit --site http://localhost:3000     # a copy running on your computer
 ```
 
-Free, no keys needed. It crawls the site (100 pages by default) and checks:
+Free, no keys needed. It crawls the site (500 pages by default, up to
+5,000, at a pace a small server won't notice) and keeps the crawl in
+`crawl/`, so the next audit asks only for what changed and opens with what
+did (pages now hidden from search engines, broken, gone or new). It checks:
 
 - **Can they read you?** robots.txt rules for Googlebot, Bingbot and the AI
   crawlers (search, on-request and training, reported separately), and a

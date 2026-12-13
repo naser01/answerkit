@@ -3,15 +3,17 @@ import path from "node:path";
 import { BRAND } from "../brand.ts";
 import { localDay } from "../tracking/run.ts";
 import { readinessScore, runChecks, SEVERITIES, type AuditChecks, type AuditFinding, type Severity } from "./checks.ts";
-import { crawlSite, type CrawlResult } from "./crawl.ts";
+import { crawlSite, DEFAULT_PER_SECOND, type CrawlRequests, type CrawlResult } from "./crawl.ts";
 import { httpFetcher, isLocalSite, type AuditFetcher } from "./http.ts";
 import { searchAudit, searchFindings, type SearchAudit, type SearchAuditPost } from "./search.ts";
+import { crawlChanges, type CrawlChanges } from "./store.ts";
 
 /**
  * `answerkit audit`: crawls the site, checks what crawlers can read and
  * what each page says, and writes an ordered fix list and a readiness
  * view to audit/<date>.md, with every detail in audit/<date>.json.
- * Free: no paid API calls.
+ * Given the last crawl (crawl/ in the workspace), it fetches only what
+ * changed and opens with what changed since. Free: no paid API calls.
  */
 
 export const AUDIT_DIR = "audit";
@@ -29,6 +31,10 @@ export type AuditResult = AuditChecks & {
   sitemaps: CrawlResult["sitemaps"];
   search: SearchAudit | null;
   searchError: string | null;
+  /** Since the last crawl on file (null for the first). */
+  changes: CrawlChanges | null;
+  /** What the crawl asked of the server. */
+  requests: CrawlRequests | null;
 };
 
 export type AuditOptions = {
@@ -40,6 +46,11 @@ export type AuditOptions = {
   searchConsole?: string | null;
   searchPost?: SearchAuditPost;
   now?: Date;
+  /** The last crawl on file: only what changed is fetched, and the audit says what changed. */
+  previous?: CrawlResult | null;
+  /** Requests a second (default: 4 for a real site, 50 on this computer; none with a fake `fetch`). */
+  perSecond?: number;
+  timeLimitMs?: number;
 };
 
 /** The site's address, accepting "example.com" and local addresses such as http://localhost:3000. */
@@ -56,10 +67,28 @@ export function auditTarget(input: string): { url: string; local: boolean } {
 }
 
 export async function runAudit(site: string, options: AuditOptions = {}): Promise<AuditResult> {
+  return (await auditSite(site, options)).result;
+}
+
+/** The audit and the crawl it was made from (to keep with saveCrawl). */
+export async function auditSite(site: string, options: AuditOptions = {}): Promise<{ result: AuditResult; crawl: CrawlResult }> {
   const target = auditTarget(site);
   const fetch = options.fetch ?? httpFetcher({ allowLocal: target.local });
-  const crawl = await crawlSite(target.url, { fetch, maxPages: options.maxPages, concurrency: options.concurrency, local: target.local, now: options.now });
+  const perSecond = options.perSecond ?? (options.fetch ? undefined : DEFAULT_PER_SECOND[target.local ? "local" : "remote"]);
+  const crawl = await crawlSite(target.url, {
+    fetch,
+    maxPages: options.maxPages,
+    concurrency: options.concurrency,
+    local: target.local,
+    now: options.now,
+    previous: options.previous,
+    perSecond,
+    timeLimitMs: options.timeLimitMs,
+  });
   const checks = runChecks(crawl);
+  const previous = options.previous && new URL(options.previous.site).host.replace(/^www\./, "") === new URL(crawl.site).host.replace(/^www\./, "") ? options.previous : null;
+  if (crawl.requests?.stopped === "time") checks.notes.push(`The crawl stopped at its time limit after ${crawl.pages.length} pages; the next audit carries on from what's on file.`);
+  if (crawl.requests?.stopped === "server") checks.notes.push(`The site kept asking the crawl to slow down, so it stopped after ${crawl.pages.length} pages.`);
 
   let search: SearchAudit | null = null;
   let searchError: string | null = null;
@@ -76,7 +105,7 @@ export async function runAudit(site: string, options: AuditOptions = {}): Promis
   }
 
   const counts = Object.fromEntries(SEVERITIES.map((severity) => [severity, checks.findings.filter((finding) => finding.severity === severity).length])) as Record<Severity, number>;
-  return {
+  const result: AuditResult = {
     format: AUDIT_FORMAT,
     site: crawl.site,
     startedAt: crawl.startedAt,
@@ -92,8 +121,11 @@ export async function runAudit(site: string, options: AuditOptions = {}): Promis
     sitemaps: crawl.sitemaps,
     search,
     searchError,
+    changes: previous ? crawlChanges(previous, crawl) : null,
+    requests: crawl.requests ?? null,
     ...checks,
   };
+  return { result, crawl };
 }
 
 /* ---------------------------------------------------------------
@@ -121,13 +153,43 @@ function findingMarkdown(finding: AuditFinding, index: number, result: AuditResu
   return lines.join("\n");
 }
 
+const CHANGE_HEADINGS: Record<CrawlChanges["changes"][number]["kind"], string> = {
+  hidden: "Now hidden from search engines",
+  broken: "Now broken",
+  gone: "Gone (not found)",
+  redirected: "Now redirected",
+  back: "Fixed, or back",
+  new: "New pages",
+  changed: "Content changed",
+};
+
+/** "What changed since the last crawl": the serious changes listed, the rest counted. */
+export function changesMarkdown(changes: CrawlChanges, site: string) {
+  const out = [`## What changed since ${changes.since.slice(0, 10)}`, ""];
+  if (!changes.changes.length && !changes.robotsChanged) {
+    out.push("Nothing: every page answers as it did, with the same content.");
+    return out.join("\n");
+  }
+  if (changes.robotsChanged) out.push("- **robots.txt changed.** Check the crawlers' table below.");
+  for (const kind of ["hidden", "broken", "gone", "redirected", "back", "new"] as const) {
+    const items = changes.changes.filter((change) => change.kind === kind);
+    if (!items.length) continue;
+    out.push(`- **${CHANGE_HEADINGS[kind]}: ${items.length}**`);
+    for (const item of items.slice(0, LIMIT)) out.push(`  - ${shortUrl(item.url, site)}${item.detail ? `: ${item.detail}` : ""}`);
+    if (items.length > LIMIT) out.push(`  - and ${items.length - LIMIT} more`);
+  }
+  if (changes.counts.changed) out.push(`- ${CHANGE_HEADINGS.changed}: ${changes.counts.changed} ${changes.counts.changed === 1 ? "page" : "pages"}.`);
+  return out.join("\n");
+}
+
 export function auditMarkdown(result: AuditResult, jsonFile = "the JSON file"): string {
   const out: string[] = [];
   const ready = result.pages.filter((page) => page.ready).length;
   const html = result.pages.filter((page) => page.status === 200 && page.words !== null).length;
   out.push(`# Site audit: ${result.site}`, "");
-  out.push(`Audited ${result.startedAt.slice(0, 16).replace("T", " ")} UTC: ${result.pagesAudited} addresses fetched${result.local ? " from a copy running on this computer" : ""}.`);
+  out.push(`Audited ${result.startedAt.slice(0, 16).replace("T", " ")} UTC: ${result.pagesAudited} addresses fetched${result.local ? " from a copy running on this computer" : ""}${result.requests?.notModified ? `, ${result.requests.notModified} of them unchanged since the last crawl` : ""}.`);
   out.push("");
+  if (result.changes) out.push(changesMarkdown(result.changes, result.site), "");
   out.push(`## Readiness: ${result.score}/100`, "");
   out.push("A readiness assessment: how ready the site is for search engines and AI assistants to read, understand and cite. It is not a prediction of rankings.");
   out.push("");

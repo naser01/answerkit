@@ -22,7 +22,8 @@ import { loadWorkspace, type Workspace } from "../workspace/load.ts";
 import { apiWriter, draftWithApi, pageSuggester, seedProposer, topicPicker, writingWorstCase, type Writer } from "../writing/api-writer.ts";
 import { loadTopics, type TopicPicker } from "../planning/topics.ts";
 import { findTopics, topicsQuote } from "../planning/find-topics.ts";
-import { runAudit, saveAudit } from "../audit/audit.ts";
+import { auditSite, saveAudit } from "../audit/audit.ts";
+import { latestCrawl, saveCrawl } from "../audit/store.ts";
 import type { AuditFetcher } from "../audit/http.ts";
 import { latestAudit, makeFix, syncFixes, type Suggest } from "../fixes/fixes.ts";
 import { fetchPage } from "../safe-fetch.ts";
@@ -406,7 +407,8 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
       const site = loaded.profile.site;
       if (!site) steps.push({ job: "audit", outcome: "skipped", detail: "no site in profile.yaml", spentUsd: 0 });
       else {
-        const result = await runAudit(site, { fetch: options.auditFetch, now });
+        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, now, previous: latestCrawl(workspace)?.crawl ?? null });
+        saveCrawl(workspace, crawl, now);
         saveAudit(workspace, result, now);
         const synced = syncFixes(workspace, now);
         steps.push({ job: "audit", outcome: "done", detail: `readiness ${result.score}/100; ${synced.done} fix(es) now done, ${synced.added} new`, spentUsd: 0 });

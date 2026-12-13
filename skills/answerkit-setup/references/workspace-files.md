@@ -46,7 +46,8 @@ Run it again at any time: it adds missing files and never overwrites.
 | `content/<piece>/images/` | The piece's cover and charts (SVG), with `images.json` (alt text); PNG copies are made when sending, never kept here | `answerkit images` |
 | `proof/<date>.md`, `.json` | What changed since the baseline, and what didn't work | `answerkit proof` |
 | `checks/<check>/analytics.json`, `bing.json` | AI visits (Google Analytics) and Bing for a check, when set up | `answerkit check`, `answerkit run` |
-| `audit/<date>.md`, `audit/<date>.json` | A site audit: the fix list, crawler access and every page's readiness | `answerkit audit` (the agent adds the answer check to the `.md`) |
+| `audit/<date>.md`, `audit/<date>.json` | A site audit: what changed since the last one, the fix list, crawler access and every page's readiness | `answerkit audit` (the agent adds the answer check to the `.md`) |
+| `crawl/<date>.jsonl` | The crawl an audit was made from, one line a page (status, title, description, headings, words, a fingerprint of the content, links, structured data); the last three are kept, and a bundle takes only the latest | `answerkit audit` |
 
 `sources/` is git-ignored: evidence can hold private details about
 customers, and the site pages are a cache that `learn` refreshes. Every

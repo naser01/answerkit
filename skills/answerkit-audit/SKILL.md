@@ -27,8 +27,12 @@ and how to explain the fixes to the owner.
 ## Steps
 
 1. **Run it:** `npx answerkit audit`. It reads the site from `profile.yaml`
-   (or `--site`), up to 100 pages (`--pages` for more), and writes
-   `answerkit/audit/<date>.md` and `.json`. For a site under development,
+   (or `--site`), up to 500 pages (`--pages`, up to 5,000), at a
+   polite pace, and writes `answerkit/audit/<date>.md` and `.json`. It
+   keeps the crawl in `answerkit/crawl/`: the next audit asks the site
+   only for what changed, and its report opens with what changed since
+   (pages now hidden from search engines, broken, gone or new). Lead
+   with those when there are any. For a site under development,
    audit the copy running on this computer:
    `npx answerkit audit --site localhost:3000`. With
    `search_console` set and a Google service account, it also adds

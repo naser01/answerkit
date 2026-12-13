@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mainText } from "../site.ts";
 
 /**
@@ -20,6 +21,8 @@ export type PageFacts = {
   links: string[];
   /** Words of main content (navigation, header and footer left out). */
   words: number;
+  /** A short checksum of the main content's words: the same when the content is the same. */
+  fingerprint: string;
   /** All visible text on the page, lowercased, for checking structured data against. */
   visibleText: string;
   /** Signs the content is only drawn by JavaScript. */
@@ -103,7 +106,9 @@ export function readPage(html: string, url: string): PageFacts {
   ];
 
   const main = mainText(html, 400_000);
-  const words = main.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+  const wordList = main.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word));
+  const words = wordList.length;
+  const fingerprint = createHash("sha256").update(wordList.join(" ").toLowerCase()).digest("hex").slice(0, 16);
   const body = withoutCode.match(/<body\b[\s\S]*<\/body>/i)?.[0] ?? withoutCode;
   const visibleText = textOf(body).toLowerCase().slice(0, 300_000);
 
@@ -122,7 +127,7 @@ export function readPage(html: string, url: string): PageFacts {
   });
   const otherMarkup = /\bitemscope\b|\bitemtype\s*=|\btypeof\s*=\s*["'][a-z]/i.test(withoutCode);
 
-  return { titles, descriptions, canonicals, robotsMeta, h1, lang, hreflang, links, words, visibleText, jsShell, jsonLd, otherMarkup };
+  return { titles, descriptions, canonicals, robotsMeta, h1, lang, hreflang, links, words, fingerprint, visibleText, jsShell, jsonLd, otherMarkup };
 }
 
 /** noindex from meta robots (for all crawlers or Google) or the X-Robots-Tag header. */

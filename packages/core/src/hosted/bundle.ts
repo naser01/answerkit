@@ -31,6 +31,8 @@ const NEVER = [/(^|\/)\.env(\..*)?$/i, /\.key\.json$/i, /^cache\//, /(^|\/)\.git
 const OPTIONAL = [/^sources\//];
 /** Left out when packing, but taken from an older bundle: made again from the workspace whenever wanted (a piece's Word document). */
 const REMADE = [/^content\/[^/]+\/[^/]+\.docx$/i];
+/** A kept crawl; a bundle takes only the latest. */
+const CRAWL_FILE = /^crawl\/\d{4}-\d{2}-\d{2}\.jsonl$/;
 /** Lets .env.example through, which has names but no values. */
 const ALLOWED = [/(^|\/)\.env\.example$/i];
 
@@ -73,8 +75,13 @@ export function bundleFiles(workspace: string, options: { withSources?: boolean 
     }
   };
   walk(root);
-  const secrets = files.filter((file) => looksLikeKey(fs.readFileSync(path.join(root, file)).toString("utf8")));
-  return { files, secrets };
+  // Crawls (crawl/<date>.jsonl): only the latest goes, and not if it's over the size limit; the next audit makes a new one.
+  const crawls = files.filter((file) => CRAWL_FILE.test(file)).sort();
+  const left = new Set(crawls.slice(0, -1));
+  for (const file of crawls.slice(-1)) if (fs.statSync(path.join(root, file)).size > MAX_FILE) left.add(file);
+  const kept = files.filter((file) => !left.has(file));
+  const secrets = kept.filter((file) => looksLikeKey(fs.readFileSync(path.join(root, file)).toString("utf8")));
+  return { files: kept, secrets };
 }
 
 const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");

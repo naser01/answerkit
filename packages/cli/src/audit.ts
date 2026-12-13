@@ -1,12 +1,16 @@
 import path from "node:path";
 import {
   appendLog,
+  auditSite,
   auditTarget,
+  CHANGE_KINDS,
   DEFAULT_AUDIT_PAGES,
+  latestCrawl,
+  MAX_AUDIT_PAGES,
+  saveCrawl,
   FILES,
   loadServiceAccount,
   loadWorkspace,
-  runAudit,
   saveAudit,
   SEVERITIES,
   useEnvFile,
@@ -25,11 +29,30 @@ function googleReady() {
   }
 }
 
+const CHANGE_WORDS: Record<(typeof CHANGE_KINDS)[number], string> = {
+  hidden: "now hidden from search engines",
+  broken: "now broken",
+  gone: "gone",
+  redirected: "now redirected",
+  back: "fixed or back",
+  new: "new",
+  changed: "with changed content",
+};
+
 export function printAudit(result: AuditResult, style: Style) {
+  if (result.changes) {
+    const { changes } = result;
+    const listed = CHANGE_KINDS.filter((kind) => changes.counts[kind]).map((kind) => `${changes.counts[kind]} ${CHANGE_WORDS[kind]}`);
+    const line = [...(changes.robotsChanged ? ["robots.txt changed"] : []), ...listed].join(", ");
+    const serious = changes.counts.hidden + changes.counts.broken + changes.counts.gone;
+    console.log(`Since ${changes.since.slice(0, 10)}: ${line ? (serious ? style.bold(line) : line) : "nothing changed"}`);
+    for (const change of changes.changes.filter((item) => ["hidden", "broken", "gone"].includes(item.kind)).slice(0, 5)) console.log(`  ${change.url}: ${change.detail}`);
+    console.log("");
+  }
   const ready = result.pages.filter((page) => page.ready).length;
   const html = result.pages.filter((page) => page.words !== null).length;
   console.log(style.highlight(`Readiness ${result.score}/100`) + ` for ${result.site} (an assessment, not a ranking prediction)`);
-  console.log(`  ${ready} of ${html} pages ready; ${result.pagesAudited} addresses fetched`);
+  console.log(`  ${ready} of ${html} pages ready; ${result.pagesAudited} addresses fetched${result.requests?.notModified ? ` (${result.requests.notModified} unchanged since the last crawl)` : ""}`);
   console.log(`  To fix: ${SEVERITIES.map((severity) => `${result.counts[severity]} ${severity}`).join(", ")}`);
   const blocked = result.crawlers.filter((crawler) => crawler.kind !== "training" && (crawler.robots === "blocked" || crawler.robots === "partly blocked" || crawler.live === "refused"));
   console.log(`  Crawlers: ${blocked.length ? `${blocked.map((crawler) => crawler.token).join(", ")} can't read everything` : "search and AI crawlers can read the site"}`);
@@ -48,7 +71,7 @@ export async function audit(options: { dir?: string; site?: string; pages?: stri
   const site = options.site ?? loaded.profile.site;
   if (!site) throw new CliError("No website to audit. Set `site` in profile.yaml, or run: npx answerkit audit --site https://example.com", 2);
   const maxPages = options.pages === undefined ? DEFAULT_AUDIT_PAGES : Number(options.pages);
-  if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 1000) throw new CliError("--pages should be a whole number from 1 to 1000.", 2);
+  if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > MAX_AUDIT_PAGES) throw new CliError(`--pages should be a whole number from 1 to ${MAX_AUDIT_PAGES}.`, 2);
   let target;
   try {
     target = auditTarget(site);
@@ -61,12 +84,15 @@ export async function audit(options: { dir?: string; site?: string; pages?: stri
     console.log(`Auditing ${target.url} (up to ${maxPages} pages${target.local ? ", running on this computer" : ""}${searchConsole ? ", with Search Console" : ""}) ...`);
   }
   let result: AuditResult;
+  const now = new Date();
   try {
-    result = await runAudit(target.url, { maxPages, searchConsole });
+    const audited = await auditSite(target.url, { maxPages, searchConsole, previous: latestCrawl(workspace)?.crawl ?? null, now });
+    result = audited.result;
+    saveCrawl(workspace, audited.crawl, now);
   } catch (error) {
     throw new CliError(`${(error as Error).message}. Check the address, or that the site is up.`);
   }
-  const files = saveAudit(workspace, result);
+  const files = saveAudit(workspace, result, now);
   appendLog(workspace, { command: "audit", site: result.site, pages: result.pagesAudited, score: result.score, findings: result.findings.length });
   if (options.json) {
     console.log(JSON.stringify(result, null, 2));

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
-import { BRAND, DEFAULT_AUDIT_PAGES, DEFAULT_PAGES, PIECE_STATUSES, initWorkspace, InitError, loadWorkspace, offerLine, offerText, REUSE_DAYS, runDoctor, WORKSPACE_DIR, type DoctorReport, type Status } from "@answerkit/core";
+import { BRAND, DEFAULT_AUDIT_PAGES, DEFAULT_PAGES, MAX_AUDIT_PAGES, PIECE_STATUSES, initWorkspace, InitError, loadWorkspace, offerLine, offerText, REUSE_DAYS, runDoctor, WORKSPACE_DIR, type DoctorReport, type Status } from "@answerkit/core";
 import { CliError, evidence, exportCommand, learn, voice } from "./commands.ts";
 import { answers, check, report, type CheckOptions } from "./tracking.ts";
 import { audit } from "./audit.ts";
@@ -48,10 +48,12 @@ Commands:
   export          Write the fact base as Markdown and JSON to exports/.
   audit           Crawl the site and check what search engines and AI
                   crawlers can read: robots.txt, sitemaps, crawler access,
-                  pages, structured data. Writes a fix list to audit/. Free.
+                  pages, structured data. Writes a fix list to audit/ and
+                  keeps the crawl in crawl/: the next audit fetches only
+                  what changed and says what did. Free.
       --site <url>    The site (default: site in profile.yaml); a local
                       address such as http://localhost:3000 works too
-      --pages <n>     How many pages, 1 to 1000 (default: ${DEFAULT_AUDIT_PAGES})
+      --pages <n>     How many pages, 1 to ${MAX_AUDIT_PAGES} (default: ${DEFAULT_AUDIT_PAGES})
       --json          Print the full result as JSON
   plan [piece]    Make or refresh the content plan from the latest check,
                   Search Console and changed facts: a ranked queue with

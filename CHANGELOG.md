@@ -6,7 +6,8 @@ version, and so does the kit (`kit.md`).
 
 ## Unreleased
 
-Images that reach every site, and the kit in full Kit Standard v1.
+Images that reach every site, the kit in full Kit Standard v1, and the
+audit's crawl kept on file.
 
 - A piece's cover and charts go with its draft to every target. WordPress
   gets them in the media library with their alt text, the cover as the
@@ -61,6 +62,23 @@ Images that reach every site, and the kit in full Kit Standard v1.
   installed package. The package's `kit/` now has `visuals/` (about
   590 KB); `answerkit kit` still copies only kit.md and the skills into
   the workspace.
+- The audit keeps its crawl: `crawl/<date>.jsonl`, one line a page
+  (status, redirects, title, description, headings, words, a fingerprint
+  of the content, links, structured data, timing). The last three are
+  kept; a bundle takes only the latest. The next audit asks the site only
+  for what changed (If-None-Match, If-Modified-Since), checks again every
+  page the last crawl found, and opens with what changed since: pages now
+  hidden from search engines (noindex, a canonical elsewhere, robots.txt),
+  broken, gone, redirected, back, new, and pages whose content changed.
+- Bigger sites, politely: 500 pages by default, up to 5,000 (`--pages`);
+  four requests a second (fifty to a site on this computer); half the pace
+  after a 429 or 503, waiting as Retry-After says, and stopping if the
+  site keeps asking; 30 minutes at most. Over the limit, the key pages and
+  the most linked go first. `auditSite` returns the audit and its crawl
+  (`saveCrawl`, `latestCrawl`, `crawlChanges`); `runAudit` and
+  `crawlSite` take `previous`, `perSecond` and `timeLimitMs`; crawled
+  pages carry `fingerprint`, `etag`, `lastModified`, `ms`, `bytes`,
+  `source` and `unchanged`.
 
 ## 0.11.0
 
