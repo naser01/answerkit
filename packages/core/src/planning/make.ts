@@ -7,7 +7,7 @@ import type { SearchConsoleData } from "../tracking/search-console.ts";
 import { loadWorkspace } from "../workspace/load.ts";
 import { changedFacts, gapsFromReport, searchOpportunities } from "./gaps.ts";
 import { loadPlan, rank, refreshPlan, savePlan, schedule, WEEKDAYS, type Pace, type Piece, type Plan, type PieceStatus } from "./plan.ts";
-import { learnedPages, type OwnPage } from "./research.ts";
+import { sitePages, type OwnPage } from "./research.ts";
 
 /**
  * `answerkit plan`: the content plan from everything the workspace knows:
@@ -53,7 +53,7 @@ export async function makePlan(workspace: string, options: { now?: Date } = {}) 
   const previous = loadPlan(workspace);
   const { report, searchNow, searchBefore } = await latestEvidence(workspace);
   const current = loaded.facts.filter((fact) => fact.status !== "never-claim").map((fact) => ({ section: fact.section, text: fact.text }));
-  const pages = learnedPages(workspace);
+  const pages = sitePages(workspace);
   const facts = previous ? changedFacts(previous.facts, current).map((change) => ({ change, pages: pagesStating(change.markers, pages) })).filter((item) => item.pages.length) : [];
 
   const result = refreshPlan(

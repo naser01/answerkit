@@ -1,8 +1,12 @@
 import fs from "node:fs";
 import { keywordsForTopic, loadKeywords } from "../addons/keywords.ts";
 import path from "node:path";
+import { pageKey } from "../audit/crawl.ts";
+import { matchKey } from "../audit/order.ts";
+import { noindexOf } from "../audit/page.ts";
+import { CRAWL_DIR, latestCrawl } from "../audit/store.ts";
 import { fetchPage, readablePage } from "../safe-fetch.ts";
-import { mainHeadings, mainText, type Fetcher } from "../site.ts";
+import { classify, mainHeadings, mainText, type Fetcher } from "../site.ts";
 import { textNames } from "../tracking/mentions.ts";
 import type { Report } from "../tracking/report.ts";
 import type { Fact } from "../workspace/formats.ts";
@@ -52,12 +56,13 @@ export function matches(terms: string[], text: string) {
   return terms.filter((term) => words.has(term));
 }
 
-export type OwnPage = { url: string; title: string; headings: string[]; text: string; file: string };
+/** One of the site's own pages. From `learn`: its full text; from the crawl: its description and opening lines. */
+export type OwnPage = { url: string; title: string; headings: string[]; text: string; file: string; kind?: string; fromCrawl?: boolean };
 
 /** The site's pages as `answerkit learn` saved them. */
 export function learnedPages(workspace: string): OwnPage[] {
   const dir = path.join(workspace, SITE_DIR);
-  let index: { pages?: { file: string; url: string; title: string }[] };
+  let index: { pages?: { file: string; url: string; title: string; kind?: string }[] };
   try {
     index = JSON.parse(fs.readFileSync(path.join(dir, "index.json"), "utf8"));
   } catch {
@@ -71,11 +76,62 @@ export function learnedPages(workspace: string): OwnPage[] {
         .map((line) => line.replace(/^- /, "").trim())
         .filter((line) => line && line !== "(none)");
       const body = text.match(/\n## Text\n\n([\s\S]*)$/)?.[1] ?? "";
-      return [{ url: page.url, title: page.title, headings, text: body, file: `${SITE_DIR}/${page.file}` }];
+      return [{ url: page.url, title: page.title, headings, text: body, file: `${SITE_DIR}/${page.file}`, ...(page.kind ? { kind: page.kind } : {}) }];
     } catch {
       return [];
     }
   });
+}
+
+/**
+ * The site's pages from the latest crawl (`answerkit audit` keeps it):
+ * every page search engines may index, with its title, headings,
+ * description and opening lines, though not its full text.
+ */
+export function crawledPages(workspace: string): OwnPage[] {
+  const latest = latestCrawl(workspace);
+  if (!latest) return [];
+  const file = `${CRAWL_DIR}/${latest.name}.jsonl`;
+  return latest.crawl.pages
+    .filter((page) => page.status === 200 && page.facts && !page.facts.jsShell && !noindexOf(page.facts, page.xRobotsTag) && (!page.facts.canonicals[0] || pageKey(page.facts.canonicals[0]) === page.finalUrl))
+    .map((page) => ({
+      url: page.finalUrl,
+      title: page.facts!.titles[0] ?? "",
+      headings: [...page.facts!.h1, ...(page.facts!.headings ?? []).map((heading) => heading.text)].filter(Boolean),
+      text: [page.facts!.descriptions[0] ?? "", page.facts!.opening ?? ""].filter(Boolean).join("\n"),
+      file,
+      kind: page.depth === 0 ? "home" : classify(page.finalUrl),
+      fromCrawl: true,
+    }));
+}
+
+/** Every page known on the site: those `learn` read in full first, then the rest of the latest crawl. */
+export function sitePages(workspace: string): OwnPage[] {
+  const learned = learnedPages(workspace);
+  const seen = new Set(learned.map((page) => matchKey(page.url)));
+  return [...learned, ...crawledPages(workspace).filter((page) => !seen.has(matchKey(page.url)))];
+}
+
+/**
+ * Pages a piece on a topic should link to: the site's pages that share
+ * its words, best first, then the pricing page and a page about what's
+ * offered, the places a reader goes next.
+ */
+export function linkTargets(terms: string[], pages: OwnPage[], limit = 6) {
+  const scored = pages
+    .map((page) => {
+      const shared = [...new Set([...matches(terms, page.title), ...matches(terms, page.headings.join(" ")), ...matches(terms, page.text)])];
+      return { page, shared, score: matches(terms, page.title).length * 3 + matches(terms, page.headings.join(" ")).length * 2 + shared.length };
+    })
+    .filter((item) => item.shared.length && item.page.kind !== "home")
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit);
+  for (const kind of ["pricing", "offer"]) {
+    if (scored.length >= limit + 2 || scored.some((item) => item.page.kind === kind)) continue;
+    const page = pages.find((item) => item.kind === kind);
+    if (page) scored.push({ page, shared: [], score: 0 });
+  }
+  return scored;
 }
 
 /** Own pages that already cover a topic, best first: so two pages don't compete for one question. */
@@ -270,13 +326,21 @@ export async function buildResearch(input: ResearchInput) {
   if (piece.kind !== "placement") {
     out.push("## Your own pages on this topic", "");
     const overlap = overlappingPages(terms, input.pages);
-    if (!input.pages.length) out.push("None read yet. Run `npx answerkit learn --pages 40` and gather this pack again, so a new page doesn't compete with one you have.");
-    else if (!overlap.length) out.push(`None of the ${input.pages.length} pages read from your site covers this topic.`);
+    if (!input.pages.length) out.push("None read yet. Run `npx answerkit audit` (it keeps every page of the site on file) or `npx answerkit learn --pages 40`, and gather this pack again, so a new page doesn't compete with one you have.");
+    else if (!overlap.length) out.push(`None of the ${input.pages.length} pages known on your site covers this topic.`);
     else {
       for (const item of overlap) out.push(`- ${item.page.title || item.page.url}: ${item.page.url} (shares ${item.terms.join(", ")})`);
       out.push("", "If one of these already answers the question, improve it instead of writing a new page: two pages on one question compete.");
     }
     out.push("");
+    if (piece.kind !== "refresh") {
+      const targets = linkTargets(terms, input.pages);
+      if (targets.length) {
+        out.push("## Pages to link to", "");
+        for (const item of targets) out.push(`- ${item.page.title || item.page.url}: ${item.page.url}${item.shared.length ? ` (shares ${item.shared.join(", ")})` : ` (your ${item.page.kind === "offer" ? "services" : item.page.kind} page)`}`);
+        out.push("", "Link to the two or three a reader of this piece would go to next, with words that say what they'll find there.", "");
+      }
+    }
   }
 
   out.push("## Facts that apply", "");

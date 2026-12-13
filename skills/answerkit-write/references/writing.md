@@ -19,7 +19,8 @@ guide, `facts.md`, `voice.md`, and the business's own pages the pack lists.
 - **Sources linked:** link the page each outside fact comes from, in the
   same paragraph.
 - **Internal links:** two or three of the business's own pages a reader
-  should go to next (from `sources/site/` or the audit).
+  should go to next (the pack's "Pages to link to"), linked with words
+  that say what they'll find there.
 - **Fair to competitors.** Describe them accurately from their own pages;
   never disparage.
 - **Plain words.** The business's voice from `voice.md`: its sentence

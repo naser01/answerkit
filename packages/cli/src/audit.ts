@@ -1,6 +1,7 @@
 import path from "node:path";
 import {
   aiCitations,
+  allPublished,
   appendLog,
   factPrices,
   auditSite,
@@ -43,6 +44,9 @@ const CHANGE_WORDS: Record<(typeof CHANGE_KINDS)[number], string> = {
   new: "new",
   changed: "with changed content",
 };
+
+/** The live addresses of the pieces the kit published. */
+const publishedAddresses = (workspace: string) => allPublished(workspace).flatMap((record) => (record.live?.url ? [record.live.url] : []));
 
 /** How many items the command prints. */
 const SHOWN = 10;
@@ -107,7 +111,7 @@ export async function audit(options: { dir?: string; site?: string; pages?: stri
   try {
     const cited = await aiCitations(workspace, target.url).catch(() => null);
     const importance = importanceFrom(latestAudit(workspace)?.result.search);
-    const audited = await auditSite(target.url, { maxPages, searchConsole, previous: latestCrawl(workspace)?.crawl ?? null, now, cited, importance, factPrices: factPrices(loaded.facts), cruxKey: process.env.CRUX_API_KEY || null });
+    const audited = await auditSite(target.url, { maxPages, searchConsole, previous: latestCrawl(workspace)?.crawl ?? null, now, cited, importance, factPrices: factPrices(loaded.facts), cruxKey: process.env.CRUX_API_KEY || null, published: publishedAddresses(workspace) });
     result = audited.result;
     saveCrawl(workspace, audited.crawl, now);
   } catch (error) {

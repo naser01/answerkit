@@ -108,7 +108,7 @@ const shownOn = (host: string) => (url: string) => {
 };
 
 /** What the checks can compare the site with: prices in the fact base (facts.md), as written there. */
-export type CheckContext = { factPrices?: string[] };
+export type CheckContext = { factPrices?: string[]; published?: string[] };
 
 /** The prices stated in the fact base's sourced facts. */
 export function factPrices(facts: { text: string; status: string }[]): string[] {
@@ -758,8 +758,10 @@ export function runChecks(crawl: CrawlResult, context: CheckContext = {}): Audit
     });
   }
 
+  // Whether every page found was read: only then does "no page links to it" hold.
+  const complete = !crawl.notFetched && !crawl.requests?.stopped;
   if (sitemapSet.size) {
-    const orphans = html.filter((page) => page.depth > 0 && indexable(page) && (page.inSitemap || sitemapSet.has(page.finalUrl)) && !linkedBy(page.url).length && !linkedBy(page.finalUrl).length);
+    const orphans = !complete ? [] : html.filter((page) => page.depth > 0 && indexable(page) && (page.inSitemap || sitemapSet.has(page.finalUrl)) && !linkedBy(page.url).length && !linkedBy(page.finalUrl).length);
     if (orphans.length) {
       add({
         id: "orphan-pages",
@@ -970,6 +972,46 @@ export function runChecks(crawl: CrawlResult, context: CheckContext = {}): Audit
         pages: list(differing, (page) => `the page says ${(page.facts!.prices ?? []).slice(0, 4).join(", ")}; facts.md says ${(context.factPrices ?? []).slice(0, 4).join(", ")}`),
       });
     }
+  }
+
+  // Pages the kit published: live, open to search engines, and found from the site.
+  const hiddenPublished: { url: string; detail: string }[] = [];
+  const unlinkedPublished: { url: string; detail: string }[] = [];
+  for (const address of new Set((context.published ?? []).map((url) => pageKey(url)))) {
+    const page = byUrl.get(address);
+    if (!page) continue;
+    const problems: string[] = [];
+    if (page.status !== 200) problems.push(page.status ? `status ${page.status}` : (page.error ?? "no answer"));
+    else if (noindex(page)) problems.push("it says noindex");
+    else if (canonicalElsewhere(page)) problems.push(`its canonical points to ${shown(canonicalElsewhere(page)!)}`);
+    if (problems.length) {
+      hiddenPublished.push({ url: page.url, detail: problems.join("; ") });
+      continue;
+    }
+    const missing: string[] = [];
+    if (complete && !linkedBy(page.url).length && !linkedBy(page.finalUrl).length) missing.push("no page on the site links to it");
+    if (sitemapSet.size && !page.inSitemap && !sitemapSet.has(page.finalUrl)) missing.push("it isn't in the sitemap");
+    if (missing.length) unlinkedPublished.push({ url: page.url, detail: missing.join("; ") });
+  }
+  if (hiddenPublished.length) {
+    add({
+      id: "published-hidden",
+      severity: "high",
+      title: "Pages the kit published aren't live to search engines.",
+      why: "A published piece only helps once search engines and assistants can read and index it.",
+      fix: "Check each page in the site's editor: publish it (not a draft or scheduled post), take off noindex, and let its canonical point to itself.",
+      pages: hiddenPublished,
+    });
+  }
+  if (unlinkedPublished.length) {
+    add({
+      id: "published-unlinked",
+      severity: "medium",
+      title: "Published pages that the site doesn't link to or list.",
+      why: "Crawlers find new pages through links and the sitemap; a page with neither is found late, and looks unimportant when it is.",
+      fix: "Link to each from the blog or a related page, and make sure the sitemap lists it.",
+      pages: unlinkedPublished,
+    });
   }
 
   /* ---------- Structured data ---------- */

@@ -237,10 +237,13 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 /**
  * Reads up to `maxPages` pages of a site: the home page, pages found in its
  * sitemaps (from robots.txt or /sitemap.xml) and links on the home page.
+ * `known`: the site's pages from a recent crawl (`answerkit audit`): then
+ * robots.txt and the sitemaps aren't read again, and pages are chosen from
+ * every page the crawl found.
  */
 export async function learnSite(
   input: string,
-  options: { maxPages?: number; fetcher?: Fetcher; now?: Date } = {},
+  options: { maxPages?: number; fetcher?: Fetcher; now?: Date; known?: string[] } = {},
 ): Promise<LearnResult> {
   const fetcher = options.fetcher ?? fetchPage;
   const maxPages = Math.max(1, Math.min(options.maxPages ?? DEFAULT_PAGES, 40));
@@ -256,14 +259,23 @@ export async function learnSite(
 
   // Candidates: links on the home page, plus the sitemap.
   const candidates = new Set<string>(pageLinks(home.html, home.url, site));
-  const sitemapQueue: string[] = [];
-  try {
-    const robots = await fetcher(new URL("/robots.txt", site).toString());
-    for (const match of robots.html.matchAll(/^\s*sitemap:\s*(\S+)/gim)) sitemapQueue.push(match[1]);
-  } catch {
-    // No robots.txt; try the usual address below.
+  for (const url of options.known ?? []) {
+    try {
+      if (sameSite(new URL(url), site)) candidates.add(url);
+    } catch {
+      // Not a URL.
+    }
   }
-  if (!sitemapQueue.length) sitemapQueue.push(new URL("/sitemap.xml", site).toString());
+  const sitemapQueue: string[] = [];
+  if (!options.known?.length) {
+    try {
+      const robots = await fetcher(new URL("/robots.txt", site).toString());
+      for (const match of robots.html.matchAll(/^\s*sitemap:\s*(\S+)/gim)) sitemapQueue.push(match[1]);
+    } catch {
+      // No robots.txt; try the usual address below.
+    }
+  }
+  if (!sitemapQueue.length && !options.known?.length) sitemapQueue.push(new URL("/sitemap.xml", site).toString());
   const seenSitemaps = new Set<string>();
   while (sitemapQueue.length && seenSitemaps.size < 5) {
     const next = sitemapQueue.shift()!;

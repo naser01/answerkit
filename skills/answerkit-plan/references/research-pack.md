@@ -3,8 +3,8 @@
 `npx answerkit research <piece>` writes the exact material into
 `answerkit/content/<piece>/research.md`: what AI answered and who it
 named, the pages it cited (saved under `sources/research/`, with their
-outlines), the business's own pages on the topic, the facts that apply and
-the evidence files that touch it. Two things are left for you.
+outlines), the business's own pages on the topic and the pages to link
+to, the facts that apply and the evidence files that touch it. Two things are left for you.
 
 ## 1. What each cited page covers and misses
 
@@ -36,7 +36,7 @@ Replace the placeholder under "Outline and what the page must do":
   what the owner must supply or confirm before writing (mark these
   `[to confirm]`; never invent them).
 - **Internal links:** the business's pages this one should link to and
-  from (from "Your own pages on this topic" and `sources/site/`).
+  from (from "Pages to link to" and "Your own pages on this topic").
 - **Not this page:** if one of the business's own pages already answers
   the question, say so and propose improving it instead; set the piece's
   status accordingly with the owner.

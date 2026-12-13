@@ -43,8 +43,10 @@ explain the plan to the owner.
    question outside what it sells, a site it could never appear on. Say
    why when you tell the owner.
 3. **Gather research** for the next pieces: `npx answerkit research --next 2`
-   (or name pieces). Read the site first with `npx answerkit learn --pages 40`
-   if you haven't, so packs can spot pages that already cover the topic.
+   (or name pieces). Packs know the site from the audit's crawl and the
+   pages `learn` read: run `npx answerkit audit` first if neither has
+   run, so packs can spot pages that already cover the topic and list the
+   pages to link to.
 4. **Finish each research pack** (`answerkit/content/<piece>/research.md`)
    following [references/research-pack.md](references/research-pack.md):
    a line on what each cited page covers and misses, then the outline and

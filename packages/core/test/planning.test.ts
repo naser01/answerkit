@@ -7,7 +7,10 @@ import { after, describe, test } from "node:test";
 import { changedFacts, factMarkers, gapsFromReport, searchOpportunities } from "../src/planning/gaps.ts";
 import { makePlan, pagesStating, planMarkdown, updatePiece } from "../src/planning/make.ts";
 import { formatFor, refreshPlan, schedule, weekOf, type Pace, type Piece, type PlanInputs } from "../src/planning/plan.ts";
-import { buildResearch, keywords, overlappingPages, type OwnPage } from "../src/planning/research.ts";
+import { buildResearch, crawledPages, keywords, linkTargets, overlappingPages, sitePages, type OwnPage } from "../src/planning/research.ts";
+import type { CrawledPage, CrawlResult } from "../src/audit/crawl.ts";
+import { readPage } from "../src/audit/page.ts";
+import { saveCrawl } from "../src/audit/store.ts";
 import type { Fetcher } from "../src/site.ts";
 import { FileCheckStore } from "../src/tracking/file-store.ts";
 import { buildReport } from "../src/tracking/report.ts";
@@ -178,6 +181,94 @@ describe("the content plan", () => {
 });
 
 /* ---------- The whole flow in a workspace ---------- */
+
+describe("the crawl on file, read by planning", () => {
+  const workspace = path.join(temp, "crawled");
+  initWorkspace(workspace, { site: "https://acme.example" });
+  // One page learned in full; the rest only from the audit's crawl.
+  const site = path.join(workspace, "sources", "site");
+  fs.mkdirSync(site, { recursive: true });
+  fs.writeFileSync(path.join(site, "index.json"), JSON.stringify({ site: "https://acme.example/", pages: [{ file: "01-pricing.md", url: "https://acme.example/pricing", kind: "pricing", title: "Analytics pricing for online shops" }] }));
+  fs.writeFileSync(path.join(site, "01-pricing.md"), "# Analytics pricing for online shops\n\n## Headings\n\n- Plans\n\n## Text\n\nStarter is $49 a month for small online shops.\n");
+  const S = "https://acme.example";
+  const crawled = (pathname: string, body: string, extra: Partial<CrawledPage> = {}): CrawledPage => ({
+    url: S + pathname,
+    finalUrl: S + pathname,
+    status: 200,
+    redirects: [],
+    contentType: "text/html",
+    facts: readPage(`<!doctype html><html><head>${body}</head></html>`, S + pathname),
+    depth: pathname === "/" ? 0 : 1,
+    inSitemap: true,
+    ...extra,
+  });
+  const pages = [
+    crawled("/", "<title>Acme Analytics</title><body><main><h1>Analytics for online shops</h1><p>Shop analytics without the setup.</p></main></body>"),
+    crawled("/pricing", "<title>Pricing</title><body><main><h1>Pricing</h1></main></body>"),
+    crawled("/services", '<title>Our services</title><meta name="description" content="Setup and monthly reports."><body><main><h1>Our services</h1><p>We set it up and send reports.</p></main></body>'),
+    crawled("/blog/shop-analytics", '<title>Analytics for a small online shop: a guide</title><body><main><h1>Analytics for a small online shop</h1><h2>Which tools suit a shop?</h2><p>Start with what you sell.</p></main></body>'),
+    crawled("/blog/old-guide", '<title>Online shop analytics tools (old)</title><meta name="robots" content="noindex"><body><main><h1>Old guide</h1></main></body>'),
+    crawled("/blog/copy", `<title>Analytics tools for online shops</title><link rel="canonical" href="${S}/blog/shop-analytics"><body><main><h1>Copy</h1></main></body>`),
+    { ...crawled("/gone", "<title>x</title>"), status: 404, facts: undefined },
+  ];
+  const crawl = { site: `${S}/`, local: false, startedAt: "2026-12-01T09:00:00.000Z", robots: { state: "missing", status: 404 }, sitemaps: [], sitemapPages: [], pages, linkedFrom: {}, notFetched: 0, probes: { browser: { token: "browser", status: 200, challenge: false, words: 10 }, crawlers: [] }, httpRedirect: null } as CrawlResult;
+  saveCrawl(workspace, crawl, new Date("2026-12-01T09:00:00Z"));
+
+  test("every page search engines may index, from the latest crawl", () => {
+    const found = crawledPages(workspace);
+    assert.deepEqual(
+      found.map((page) => page.url),
+      [`${S}/`, `${S}/pricing`, `${S}/services`, `${S}/blog/shop-analytics`],
+      "not the noindex page, the copy pointing elsewhere or the broken page",
+    );
+    assert.ok(found.every((page) => page.fromCrawl && page.file === "crawl/2026-12-01.jsonl"));
+    assert.deepEqual(found.map((page) => page.kind), ["home", "pricing", "offer", "blog"]);
+    assert.match(found[2].text, /Setup and monthly reports\./);
+    assert.deepEqual(found[3].headings, ["Analytics for a small online shop", "Which tools suit a shop?"]);
+  });
+
+  test("the pages learned in full come first, the crawl adds the rest once", () => {
+    const all = sitePages(workspace);
+    assert.deepEqual(
+      all.map((page) => [page.url, page.file]),
+      [
+        [`${S}/pricing`, "sources/site/01-pricing.md"],
+        [`${S}/`, "crawl/2026-12-01.jsonl"],
+        [`${S}/services`, "crawl/2026-12-01.jsonl"],
+        [`${S}/blog/shop-analytics`, "crawl/2026-12-01.jsonl"],
+      ],
+    );
+    // A workspace with neither: nothing, without an error.
+    const bare = path.join(temp, "bare");
+    initWorkspace(bare, { site: "https://bare.example" });
+    assert.deepEqual(sitePages(bare), []);
+  });
+
+  test("pages to link to: those on the topic first, then the pricing and services pages, never the home page", () => {
+    const targets = linkTargets(keywords("Which analytics tools suit a small online shop?"), sitePages(workspace));
+    assert.equal(targets[0].page.url, `${S}/blog/shop-analytics`);
+    assert.ok(targets.some((item) => item.page.url === `${S}/pricing` && item.shared.length));
+    assert.deepEqual(targets.find((item) => item.page.url === `${S}/services`)?.shared, [], "the services page is added as a next step, not for its words");
+    assert.ok(!targets.some((item) => item.page.kind === "home"));
+    assert.deepEqual(linkTargets(keywords("How do I hire a plumber?"), sitePages(workspace)).map((item) => item.page.url), [`${S}/pricing`, `${S}/services`], "off-topic: only the next steps");
+  });
+
+  test("the research pack lists the site's own pages from the crawl, and the pages to link to", async () => {
+    const piece: Piece = { id: "shop-analytics-tools", fingerprint: "question:q1", kind: "new_page", source: "ai-gap", title: "Which analytics tools suit a small online shop?", targetQuestions: [{ id: null, text: "Which analytics tools suit a small online shop?" }], format: "guide", reason: "Not named.", score: 1, intent: null, page: null, evidence: {}, status: "planned", date: "2026-12-07", pinned: false, addedAt: "2026-12-01", updatedAt: "2026-12-01", research: null };
+    const result = await buildResearch({ workspace, piece, brand: { name: "Acme Analytics", aliases: [] }, report: null, facts: [], pages: sitePages(workspace), fetcher: async () => { throw new Error("offline"); }, now: WEDNESDAY });
+    const pack = fs.readFileSync(path.join(workspace, result.file), "utf8");
+    assert.match(pack, /## Your own pages on this topic\n\n- Analytics for a small online shop: a guide: https:\/\/acme\.example\/blog\/shop-analytics/);
+    assert.match(pack, /## Pages to link to\n\n- Analytics for a small online shop: a guide: https:\/\/acme\.example\/blog\/shop-analytics \(shares [^)]+\)/);
+    assert.match(pack, /- Our services: https:\/\/acme\.example\/services \(your services page\)/);
+    assert.doesNotMatch(pack.split("## Pages to link to")[1].split("\n## ")[0], /acme\.example\/ /, "not the home page");
+    // A refresh changes a page already there: no list of pages to link to.
+    const refresh = await buildResearch({ workspace, piece: { ...piece, id: "refresh-guide", kind: "refresh", page: `${S}/blog/shop-analytics` }, brand: { name: "Acme Analytics", aliases: [] }, report: null, facts: [], pages: sitePages(workspace), fetcher: async () => { throw new Error("offline"); }, now: WEDNESDAY });
+    assert.doesNotMatch(fs.readFileSync(path.join(workspace, refresh.file), "utf8"), /## Pages to link to/);
+    // Nothing known about the site: the pack says how to get it.
+    const empty = await buildResearch({ workspace, piece: { ...piece, id: "no-pages" }, brand: { name: "Acme Analytics", aliases: [] }, report: null, facts: [], pages: [], fetcher: async () => { throw new Error("offline"); }, now: WEDNESDAY });
+    assert.match(fs.readFileSync(path.join(workspace, empty.file), "utf8"), /None read yet\. Run `npx answerkit audit`/);
+  });
+});
 
 describe("plan and research in a workspace", async () => {
   const workspace = path.join(temp, "acme");

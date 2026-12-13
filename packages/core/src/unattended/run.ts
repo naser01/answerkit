@@ -3,8 +3,8 @@ import path from "node:path";
 import { loadEnv, useEnvFile } from "../env.ts";
 import { makePlan, planMarkdown } from "../planning/make.ts";
 import { loadPlan, rank, savePlan, schedule, WEEKDAYS, type Piece } from "../planning/plan.ts";
-import { buildResearch, learnedPages } from "../planning/research.ts";
-import { loadPublish, publishPiece, PublishBlocked, recheckStatus, type PublishOptions, type Target } from "../publishing/publish.ts";
+import { buildResearch, sitePages } from "../planning/research.ts";
+import { allPublished, loadPublish, publishPiece, PublishBlocked, recheckStatus, type PublishOptions, type Target } from "../publishing/publish.ts";
 import type { Fetcher } from "../site.ts";
 import { runnableSurfaces, SURFACES, worstCaseFor } from "../surfaces.ts";
 import { extractionUsd } from "../pricing.ts";
@@ -272,7 +272,7 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
       dueIds.push(...claimed);
     }
   }
-  const pages = learnedPages(workspace);
+  const pages = sitePages(workspace);
   const materialFor = writingMaterial(workspace, loaded);
   const polish = (piece: Piece, comments: string[]) => polishDraft({ workspace, writer, worst, cap, material: materialFor, now, checkLink: options.checkLink }, piece, comments);
 
@@ -411,7 +411,7 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
       else {
         const cited = await aiCitations(workspace, site).catch(() => null);
         const importance = importanceFrom(latestAudit(workspace)?.result.search);
-        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, now, previous: latestCrawl(workspace)?.crawl ?? null, cited, importance, factPrices: factPrices(loaded.facts), cruxKey: process.env.CRUX_API_KEY || null });
+        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, now, previous: latestCrawl(workspace)?.crawl ?? null, cited, importance, factPrices: factPrices(loaded.facts), cruxKey: process.env.CRUX_API_KEY || null, published: allPublished(workspace).flatMap((record) => (record.live?.url ? [record.live.url] : [])) });
         saveCrawl(workspace, crawl, now);
         saveAudit(workspace, result, now);
         const synced = syncFixes(workspace, now);

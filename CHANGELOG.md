@@ -7,7 +7,8 @@ version, and so does the kit (`kit.md`).
 ## Unreleased
 
 Images that reach every site, the kit in full Kit Standard v1, the
-audit's crawl kept on file, and its fix list in order of what is at stake.
+audit's crawl kept on file and read by the rest of the kit, and its fix
+list in order of what is at stake.
 
 - A piece's cover and charts go with its draft to every target. WordPress
   gets them in the media library with their alt text, the cover as the
@@ -139,12 +140,28 @@ audit's crawl kept on file, and its fix list in order of what is at stake.
   Pages with too few visits are said to have none. `answerkit doctor`
   lists it with the add-ons. `speedAudit`, `speedFindings`,
   `AuditResult.speed`.
+- The crawl is read by the rest of the kit. Research packs and the plan
+  know every page the latest audit found that search engines may index
+  (its title, headings, description and opening lines), after the pages
+  `learn` read in full (`sitePages`, `crawledPages`), so a new page
+  isn't planned over one the site already has. A pack for a new piece
+  lists the pages to link to: those sharing the topic's words, then the
+  pricing and services pages (`linkTargets`). `answerkit learn` chooses
+  from the pages an audit of the last 30 days found, without reading
+  robots.txt and the sitemaps again (`learnSite`'s `known`).
+- Pages the kit published are checked at every audit: each is fetched,
+  even past the page limit, and named when it isn't live to search
+  engines (not 200, noindex, a canonical elsewhere: `published-hidden`)
+  or when no page links to it or the sitemap leaves it out
+  (`published-unlinked`). `runAudit` takes `published`.
 - A page's facts now carry its images, share picture, its own scripts and
   stylesheets, h2 and h3 headings, tables, dates, author, prices, opening
   lines and a similarity hash of its text (`simhash`, for near-copies);
   pages kept from a crawl by an earlier version are read again in full
   (`FACTS_VERSION`). `runAudit` takes `outgoing` (how many outside
   links to check; none with a fake fetcher) and `clock`.
+- Fixed: an audit that stopped at its page limit no longer calls a page
+  an orphan, since the pages linking to it may not have been read.
 - Fixed: a site reached through a redirect from the address typed
   (example.com to www.example.com) no longer reports its sitemap and its
   links to the home page as redirecting. Finding details name the host

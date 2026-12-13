@@ -69,6 +69,8 @@ export type AuditOptions = {
   clock?: CrawlClock;
   /** Prices in the fact base (facts.md), to check the pricing page against (factPrices()). */
   factPrices?: string[];
+  /** The addresses of pages the kit published: always fetched, and checked live, indexable and linked. */
+  published?: string[];
   /** A Chrome UX Report API key, for real visitors' speed (CRUX_API_KEY), or null. */
   cruxKey?: string | null;
   speedPost?: SpeedPost;
@@ -110,8 +112,9 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
     importance: options.importance,
     outgoing: options.outgoing ?? (options.fetch ? 0 : OUTGOING_SAMPLE),
     clock: options.clock,
+    extra: options.published,
   });
-  const checks = runChecks(crawl, { factPrices: options.factPrices });
+  const checks = runChecks(crawl, { factPrices: options.factPrices, published: options.published });
   const previous = options.previous && new URL(options.previous.site).host.replace(/^www\./, "") === new URL(crawl.site).host.replace(/^www\./, "") ? options.previous : null;
   if (crawl.requests?.stopped === "time") checks.notes.push(`The crawl stopped at its time limit after ${crawl.pages.length} pages; the next audit carries on from what's on file.`);
   if (crawl.requests?.stopped === "server") checks.notes.push(`The site kept asking the crawl to slow down, so it stopped after ${crawl.pages.length} pages.`);

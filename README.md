@@ -178,7 +178,8 @@ them.
 
 A research pack (`content/<piece>/research.md`) holds what AI answered
 and who it named, the pages it cited (read and outlined), your own pages
-on the topic, the facts that apply and the evidence that touches it. The
+on the topic and the pages to link to (from the audit's crawl and the pages
+`learn` read), the facts that apply and the evidence that touches it. The
 answerkit-plan skill finishes it with summaries and an outline.
 
 ### Write, check and revise
@@ -326,7 +327,7 @@ The formats are described in
 |---|---|
 | `npx answerkit init [folder] [--site <url>]` | Creates a workspace (default `./answerkit`); adds missing files to an existing one and never overwrites |
 | `npx answerkit doctor [--offline] [--json]` | Checks Node.js, the workspace files, the keys and git, and says what to fix |
-| `npx answerkit learn [--site <url>] [--pages <n>]` | Reads the website's key pages (home, about, pricing, services, comparisons ...) into `sources/site/` |
+| `npx answerkit learn [--site <url>] [--pages <n>]` | Reads the website's key pages (home, about, pricing, services, comparisons ...) into `sources/site/`; after an audit, chosen from the pages its crawl found |
 | `npx answerkit voice <page...>` | Measures how three to five pages are written: sentence length, reading level, "you" and "we", favourite words |
 | `npx answerkit evidence <file\|url\|-> [--label <text>]` | Keeps call notes, a sales email or a thread in `sources/evidence/` |
 | `npx answerkit export` | Writes the fact base as Markdown and JSON to `exports/` |

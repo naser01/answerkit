@@ -5,7 +5,7 @@ import {
   buildResearch,
   changePiece,
   FileCheckStore,
-  learnedPages,
+  sitePages,
   loadPlan,
   loadWorkspace,
   makePlan,
@@ -110,8 +110,8 @@ export async function research(ids: string[], options: { dir?: string; next?: st
     const run = await store.loadCheck(current.basedOn.check).catch(() => null);
     if (run) report = buildReport(run, await store.records(run.id));
   }
-  const pages = learnedPages(workspace);
-  if (!pages.length) console.log(style.dim("Your site hasn't been read (npx answerkit learn), so research packs can't check for pages you already have."));
+  const pages = sitePages(workspace);
+  if (!pages.length) console.log(style.dim("Your site hasn't been read (npx answerkit audit or learn), so research packs can't check for pages you already have."));
 
   const now = new Date();
   let updated = current;

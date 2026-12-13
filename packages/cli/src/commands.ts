@@ -11,6 +11,7 @@ import {
   findWorkspace,
   htmlLanguages,
   isWorkspace,
+  latestCrawl,
   learnSite,
   mainText,
   parseProfile,
@@ -60,10 +61,14 @@ export async function learn(options: { dir?: string; site?: string; pages?: stri
   const maxPages = options.pages === undefined ? DEFAULT_PAGES : Number(options.pages);
   if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 40) throw new CliError("--pages should be a whole number from 1 to 40.", 2);
 
-  if (!options.json) console.log(`Reading ${site} ...`);
+  // A crawl from the last 30 days already knows every page: choose from it instead of reading the sitemaps again.
+  const crawl = latestCrawl(workspace);
+  const fresh = crawl && Date.now() - Date.parse(crawl.name) < 30 * 86_400_000;
+  const known = fresh ? crawl.crawl.pages.filter((page) => page.status === 200 && page.facts && !page.facts.jsShell).map((page) => page.finalUrl) : [];
+  if (!options.json) console.log(`Reading ${site}${known.length ? ` (choosing from the ${known.length} pages the audit of ${crawl!.name} found)` : ""} ...`);
   let result;
   try {
-    result = await learnSite(site, { maxPages });
+    result = await learnSite(site, { maxPages, known });
   } catch (error) {
     throw new CliError(`Couldn't read ${site}: ${errorText(error)}. Check the address, or that the site is up.`);
   }

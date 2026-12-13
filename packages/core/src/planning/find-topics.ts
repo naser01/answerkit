@@ -6,7 +6,7 @@ import { appendLog } from "../workspace/files.ts";
 import { loadWorkspace } from "../workspace/load.ts";
 import { latestEvidence } from "./make.ts";
 import { loadPlan } from "./plan.ts";
-import { learnedPages } from "./research.ts";
+import { sitePages } from "./research.ts";
 import { suggestionsFor } from "./suggest.ts";
 import {
   fallbackSeeds,
@@ -60,7 +60,7 @@ export function existingTopics(workspace: string) {
   return [
     ...loadWorkspace(workspace).questions.map((question) => question.text),
     ...(plan?.pieces ?? []).filter((piece) => piece.status !== "dismissed").flatMap((piece) => [piece.title, ...piece.targetQuestions.map((question) => question.text)]),
-    ...learnedPages(workspace).map((page) => page.title).filter(Boolean),
+    ...sitePages(workspace).map((page) => page.title).filter(Boolean),
     ...stored.topics.map((topic) => topic.keyword),
   ];
 }

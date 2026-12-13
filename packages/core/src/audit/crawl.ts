@@ -38,7 +38,7 @@ export type SitemapFile = {
 };
 
 /** How a page was found: by following links, from a sitemap, from the last crawl, or named by another page as its canonical or language version. */
-export type PageSource = "links" | "sitemap" | "earlier crawl" | "referenced";
+export type PageSource = "links" | "sitemap" | "earlier crawl" | "referenced" | "published";
 
 export type CrawledPage = {
   url: string;
@@ -126,6 +126,8 @@ export type CrawlOptions = {
   clock?: CrawlClock;
   /** How many links to other sites to check (the ones most linked first); none unless asked. */
   outgoing?: number;
+  /** Pages the kit published: always fetched, even past the page limit, so each is checked. */
+  extra?: string[];
 };
 
 export const DEFAULT_AUDIT_PAGES = 500;
@@ -550,6 +552,15 @@ export async function crawlSite(start: string, options: CrawlOptions): Promise<C
   if (origin.protocol === "https:" && !options.local && !refused) {
     const plain = await get(`http://${origin.host}/`, {}, false);
     httpRedirect = { status: plain.redirects[0]?.status ?? plain.status, to: plain.redirects.length ? plain.finalUrl : null };
+  }
+
+  // Published pages the crawl didn't reach: fetched anyway (they're few), so each is checked.
+  const extra = [...new Set((options.extra ?? []).map(pageKey))].filter((url) => onSite(url) && !seen.has(url)).slice(0, 50);
+  if (extra.length && !refused && !outOfTime()) {
+    for (const url of extra) seen.add(url);
+    await pool(extra, concurrency, async (url) => {
+      await fetchPage(url, depth + 1, "published");
+    });
   }
 
   // A made-up address: a site that answers it with a page tells crawlers that missing pages exist.

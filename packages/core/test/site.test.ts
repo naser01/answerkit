@@ -150,6 +150,17 @@ describe("learnSite", () => {
     );
   });
 
+  test("pages the audit already found are chosen from, without reading robots.txt or the sitemaps again", async () => {
+    const requested: string[] = [];
+    const known = ["https://acme.test/faq", "https://acme.test/customers", "https://other.test/faq", "not an address"];
+    const result = await learnSite("acme.test", { fetcher: fakeFetcher(SITE, requested), known });
+    assert.ok(!requested.some((url) => /robots\.txt|sitemap/.test(url)), requested.join(" "));
+    const paths = result.pages.map((p) => new URL(p.url).pathname);
+    assert.ok(paths.includes("/faq") && paths.includes("/customers"), "known pages the home page doesn't link to");
+    assert.ok(paths.includes("/pricing"), "and the home page's links");
+    assert.ok(!requested.some((url) => url.includes("other.test")), "only the site's own");
+  });
+
   test("a site that can't be reached is an error", async () => {
     await assert.rejects(learnSite("acme.test", { fetcher: fakeFetcher({}) }), /404/);
   });

@@ -394,6 +394,46 @@ describe("site-wide faults", () => {
   });
 });
 
+describe("pages the kit published", () => {
+  test("each is fetched, even past the page limit, and checked live, open to search engines and found from the site", async () => {
+    const P = "https://pub.test";
+    const web = fakeWeb({
+      [`${P}/`]: { body: page({ title: "Published shop", canonical: `${P}/`, head: ORG, links: ["/about", "/blog"] }) },
+      [`${P}/robots.txt`]: { type: "text/plain", body: `User-agent: *\nAllow: /\n\nSitemap: ${P}/sitemap.xml\n` },
+      [`${P}/sitemap.xml`]: { type: "application/xml", body: `<urlset>${["/", "/about", "/blog", "/blog/live"].map((path) => `<url><loc>${P}${path}</loc></url>`).join("")}</urlset>` },
+      [`${P}/about`]: { body: page({ title: "About the shop", canonical: `${P}/about`, links: ["/"] }) },
+      [`${P}/blog`]: { body: page({ title: "The shop's blog", canonical: `${P}/blog`, links: ["/", "/blog/live"] }) },
+      [`${P}/blog/live`]: { body: page({ title: "A live piece", canonical: `${P}/blog/live`, links: ["/blog"] }) },
+      [`${P}/blog/noindexed`]: { body: page({ title: "A piece left noindex", robots: "noindex" }) },
+      [`${P}/blog/moved`]: { body: page({ title: "A piece pointing elsewhere", canonical: `${P}/blog/live` }) },
+      [`${P}/blog/orphan`]: { body: page({ title: "A piece nothing links to", canonical: `${P}/blog/orphan` }) },
+      "http://pub.test/": { location: `${P}/` },
+    });
+    const published = ["/blog/live", "/blog/draft", "/blog/noindexed", "/blog/moved", "/blog/orphan"].map((path) => P + path);
+    const result = await runAudit(`${P}/`, { fetch: web, maxPages: 2, published });
+    for (const url of published) assert.ok(web.requests.includes(url), `${url} wasn't fetched`);
+    const byId = new Map(result.findings.map((finding) => [finding.id, finding]));
+    assert.deepEqual(
+      byId.get("published-hidden")?.pages.map((item) => [item.url.slice(P.length), item.detail]).sort(),
+      [
+        ["/blog/draft", "status 404"],
+        ["/blog/moved", "its canonical points to /blog/live"],
+        ["/blog/noindexed", "it says noindex"],
+      ],
+    );
+    // Past the page limit, not every link on the site was read: only what the sitemap shows is said.
+    assert.deepEqual(byId.get("published-unlinked")?.pages.map((item) => [item.url.slice(P.length), item.detail]), [["/blog/orphan", "it isn't in the sitemap"]]);
+    assert.ok(!byId.has("orphan-pages"), "nor are pages called orphans when the crawl stopped at its limit");
+    assert.equal(byId.get("published-hidden")!.severity, "high");
+    const order = result.order!.items.map((item) => item.finding);
+    assert.ok(order.indexOf("published-hidden") < order.indexOf("published-unlinked"), "a piece no one can see comes before one that is hard to find");
+
+    // The whole site read: the piece nothing links to is named for both.
+    const whole = await runAudit(`${P}/`, { fetch: web, published });
+    assert.deepEqual(whole.findings.find((finding) => finding.id === "published-unlinked")?.pages.map((item) => [item.url.slice(P.length), item.detail]), [["/blog/orphan", "no page on the site links to it; it isn't in the sitemap"]]);
+  });
+});
+
 describe("no false alarms", () => {
   test("a well-built site gets no findings and 100", async () => {
     const C = "https://clean.test";

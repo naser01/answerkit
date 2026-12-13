@@ -71,6 +71,8 @@ export const RULES: Record<string, Rule> = {
   "h1-multiple": { badness: "polish", effort: "site editor", sure: 0.5 },
   "images-no-alt": { badness: "polish", effort: "site editor" },
   "share-image-missing": { badness: "polish", effort: "site editor" },
+  "published-hidden": { badness: "unfindable", effort: "site editor", confirm: "Open the address: it shows the piece, and the next audit no longer lists it." },
+  "published-unlinked": { badness: "hidden", effort: "site editor" },
   "slow-for-visitors": { badness: "weakened", effort: "developer", confirm: "PageSpeed Insights' field data (the top of its report) shows the address passing. It covers 28 days of visits, so give it a month." },
   "near-copies": { badness: "weakened", effort: "site editor", sure: 0.8 },
   "article-undated": { badness: "polish", effort: "site editor" },
