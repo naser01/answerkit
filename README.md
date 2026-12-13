@@ -100,12 +100,18 @@ did (pages now hidden from search engines, broken, gone or new). It checks:
   orphan and thin pages, sitemap coverage, missing prices.
 - **Structured data:** valid JSON-LD, the properties each type needs, and
   whether prices, FAQ questions, names and headlines match the page.
-- **Google's view** (optional, with Search Console): key pages not indexed,
+- **Google's view** (optional, with Search Console): every page's visits and
+  showings in the last 28 days against the 28 before, pages not indexed,
   pages losing clicks, searches that show you but aren't clicked.
 
-It writes one ordered fix list with addresses, reasons and exact changes,
-and a readiness view of every page, to `answerkit/audit/<date>.md` (every
-detail in `.json`). The score is a readiness assessment, not a ranking
+It writes one fix list in order of what is at stake, and a readiness view
+of every page, to `answerkit/audit/<date>.md` (every detail in `.json`).
+The list opens with what to fix first: each item says what is at stake in
+numbers (the visits from Google, the times it was shown, the times AI
+answers cited the pages), how bad the fault is, who can fix it, the exact
+change and how to confirm it worked. A fault in a template is one item,
+not one per page. With no search data the order follows the site's shape
+(key pages, depth, links), and the report says so. The score is a readiness assessment, not a ranking
 prediction. The answerkit-audit skill adds the judgement (do key pages
 answer the buyer questions? do they agree with the fact base?) and can
 open the mechanical fixes as a pull request.

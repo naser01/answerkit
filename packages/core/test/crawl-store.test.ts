@@ -99,7 +99,9 @@ describe("a crawl kept on file", () => {
       // Every page but the home page (always read in full) answers "not modified".
       assert.equal(second.pages.filter((page) => page.unchanged).length, 60);
       assert.ok(secondBytes < firstBytes * 0.05, `second crawl sent ${secondBytes} bytes, the first ${firstBytes}`);
-      assert.ok(second.requests!.notModified >= 60);
+      assert.equal(second.requests!.notModified, 60);
+      // The crawlers' checks of the home page reuse this crawl's copy: not "unchanged since the last crawl".
+      assert.equal(first.requests!.notModified, 0);
       // What was read before is kept: the same titles, links and fingerprints.
       for (const page of second.pages) {
         const earlier = first.pages.find((item) => item.url === page.url)!;

@@ -31,6 +31,7 @@ export * from "./audit/robots.ts";
 export * from "./audit/page.ts";
 export * from "./audit/crawl.ts";
 export * from "./audit/store.ts";
+export * from "./audit/order.ts";
 export * from "./audit/checks.ts";
 export * from "./audit/structured-data.ts";
 export * from "./audit/search.ts";

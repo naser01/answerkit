@@ -60,8 +60,24 @@ export function latestAudit(workspace: string): { name: string; result: AuditRes
   }
 }
 
-/** One fix per site-wide finding, one per page for the rest; most severe first. */
-export function fixQueue(audit: Pick<AuditResult, "findings">): FixItem[] {
+/**
+ * The queue, in the audit's order of what is at stake: one fix per
+ * site-wide item and per template (fixed once for all its pages), one
+ * per page for the rest. An older audit without an order: most severe
+ * first.
+ */
+export function fixQueue(audit: Pick<AuditResult, "findings" | "order">): FixItem[] {
+  if (audit.order) {
+    const severity = new Map(audit.findings.map((finding) => [finding.id, finding.severity]));
+    const items: FixItem[] = [];
+    for (const item of audit.order.items) {
+      const base = { finding: item.finding, severity: severity.get(item.finding) ?? "medium", title: item.title, why: item.why ?? "", how: item.fix ?? "" };
+      if (item.scope === "site" || !item.pages.length) items.push({ ...base, id: item.finding, url: null, detail: null });
+      else if (item.scope === "template") items.push({ ...base, id: item.id, url: null, detail: `${item.pages.length} pages under ${item.template!.replace("*", "")}, sharing a template` });
+      else for (const page of item.pages.slice(0, PAGES_PER_FINDING)) items.push({ ...base, id: `${item.finding}:${page.url}`, url: page.url, detail: page.detail ?? null });
+    }
+    return items;
+  }
   const order = (severity: string) => {
     const index = SEVERITIES.indexOf(severity as never);
     return index === -1 ? SEVERITIES.length : index;
@@ -80,7 +96,8 @@ export function fixQueue(audit: Pick<AuditResult, "findings">): FixItem[] {
 /**
  * Brings fixes.json up to date with the latest audit: new findings join
  * the queue; ones sent (or still open) that the audit no longer finds are
- * done.
+ * done; the file follows the audit's order, so the next fix is the one
+ * with the most at stake.
  */
 export function syncFixes(workspace: string, now = new Date()) {
   const audit = latestAudit(workspace);
@@ -88,21 +105,34 @@ export function syncFixes(workspace: string, now = new Date()) {
   if (!audit) return { data, added: 0, done: 0 };
   const queue = fixQueue(audit.result);
   const ids = new Set(queue.map((item) => item.id));
+  // A fix is done only when its fault is gone, not when it moved (a page's fix now part of a template's, say).
+  const found = new Map((audit.result.findings ?? []).map((finding) => [finding.id, (finding.pages ?? []).map((page) => page.url)]));
+  const stillThere = (record: FixRecord) => {
+    const pages = found.get(record.finding);
+    if (!pages) return false;
+    if (record.id === record.finding) return true;
+    const template = record.id.match(/:template:(\/[^*]*)\*$/)?.[1];
+    if (template) return pages.some((url) => { try { return new URL(url).pathname.startsWith(template); } catch { return false; } });
+    return record.url ? pages.includes(record.url) : true;
+  };
   const auditDay = audit.name.slice(0, 10);
   let done = 0;
   // Only an audit newer than the one the queue came from can say a fix landed.
   if (data.audit && data.audit < audit.name) {
     for (const record of data.fixes) {
-      if ((record.status === "sent" || record.status === "open") && !ids.has(record.id)) {
+      if ((record.status === "sent" || record.status === "open") && !ids.has(record.id) && !stillThere(record)) {
         record.status = "done";
         record.doneAt = auditDay;
         done++;
       }
     }
   }
+  // An open fix the queue now makes another way (its page is part of a template's fix, say) gives way to that one.
+  data.fixes = data.fixes.filter((record) => record.status !== "open" || ids.has(record.id));
   let added = 0;
   for (const item of queue) {
     const record = data.fixes.find((existing) => existing.id === item.id);
+    if (record?.status === "open") Object.assign(record, item);
     if (!record) {
       data.fixes.push({ ...item, status: "open", foundAt: auditDay });
       added++;
@@ -113,6 +143,8 @@ export function syncFixes(workspace: string, now = new Date()) {
       added++;
     }
   }
+  const position = new Map(queue.map((item, index) => [item.id, index]));
+  data.fixes.sort((a, b) => (position.get(a.id) ?? queue.length) - (position.get(b.id) ?? queue.length));
   data.audit = audit.name;
   saveFixes(workspace, data);
   appendLog(workspace, { command: "fixes", audit: audit.name, added, done }, now);

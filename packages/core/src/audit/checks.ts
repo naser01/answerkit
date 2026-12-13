@@ -68,11 +68,27 @@ const path = (url: string) => {
     return url;
   }
 };
+/** An address as the report shows it: the path on the site's own host; with the host when it's another (useforeword.com/ against www.useforeword.com/). */
+const shownOn = (host: string) => (url: string) => {
+  try {
+    const parsed = new URL(url);
+    return parsed.host === host ? path(url) : `${parsed.host}${path(url)}`;
+  } catch {
+    return url;
+  }
+};
 
 export function runChecks(crawl: CrawlResult): AuditChecks {
   const findings: AuditFinding[] = [];
   const notes: string[] = [];
   // Findings about robots.txt, sitemaps, crawler access and https concern the whole site.
+  const shown = shownOn((() => {
+    try {
+      return new URL(crawl.pages.find((page) => page.depth === 0)?.finalUrl ?? crawl.site).host;
+    } catch {
+      return "";
+    }
+  })());
   const SITE_WIDE = /^(robots-|sitemap-missing|sitemap-undeclared|blocked-|firewall-|http-)/;
   const add = (finding: Omit<AuditFinding, "scope">) => findings.push({ ...finding, scope: SITE_WIDE.test(finding.id) ? "site" : "pages" });
 
@@ -308,7 +324,7 @@ export function runChecks(crawl: CrawlResult): AuditChecks {
       title: "Some addresses redirect more than once before reaching a page.",
       why: "Each hop slows crawlers and visitors, and crawlers may give up on long chains.",
       fix: "Point each redirect straight at the final address.",
-      pages: list(chains, (page) => [...page.redirects.map((hop) => `${path(hop.url)} (${hop.status})`), path(page.finalUrl)].join(" → ")),
+      pages: list(chains, (page) => [...page.redirects.map((hop) => `${shown(hop.url)} (${hop.status})`), shown(page.finalUrl)].join(" → ")),
     });
   }
   if (redirectedLinks.length) {
@@ -318,7 +334,7 @@ export function runChecks(crawl: CrawlResult): AuditChecks {
       title: "Internal links point at addresses that redirect.",
       why: "It works, but each link costs an extra hop; linking to the final address is cleaner.",
       fix: "Update these links to the final address.",
-      pages: list(redirectedLinks, (page) => `→ ${path(page.finalUrl)}; linked from ${linkedBy(page.url).slice(0, 3).map(path).join(", ")}`),
+      pages: list(redirectedLinks, (page) => `→ ${shown(page.finalUrl)}; linked from ${linkedBy(page.url).slice(0, 3).map(shown).join(", ")}`),
     });
   }
 
@@ -391,7 +407,7 @@ export function runChecks(crawl: CrawlResult): AuditChecks {
       fix: "Point each canonical at a live, indexable address (usually the page itself).",
       pages: list(badCanonical, (page) => {
         const target = byUrl.get(pageKey(page.facts!.canonicals[0]))!;
-        return `canonical ${path(page.facts!.canonicals[0])}: ${target.status !== 200 ? `status ${target.status}` : target.redirects.length ? `redirects to ${path(target.finalUrl)}` : "noindex"}`;
+        return `canonical ${shown(page.facts!.canonicals[0])}: ${target.status !== 200 ? `status ${target.status}` : target.redirects.length ? `redirects to ${shown(target.finalUrl)}` : "noindex"}`;
       }),
     });
   }
@@ -403,7 +419,7 @@ export function runChecks(crawl: CrawlResult): AuditChecks {
       title: "The sitemap lists pages whose canonical address is another page.",
       why: "The sitemap should list only the addresses you want indexed.",
       fix: "List the canonical addresses in the sitemap instead of these.",
-      pages: list(canonicalConflict, (page) => `canonical: ${path(page.facts!.canonicals[0])}`),
+      pages: list(canonicalConflict, (page) => `canonical: ${shown(page.facts!.canonicals[0])}`),
     });
   }
 
@@ -537,7 +553,7 @@ export function runChecks(crawl: CrawlResult): AuditChecks {
         title: "The sitemap lists addresses that redirect or don't work.",
         why: "A sitemap should list only final, working addresses; others waste crawls and make the sitemap less trusted.",
         fix: "Replace redirected addresses with their final address and remove broken ones.",
-        pages: list(badListed, (page) => (page.status !== 200 ? `status ${page.status}` : `redirects to ${path(page.finalUrl)}`)),
+        pages: list(badListed, (page) => (page.status !== 200 ? `status ${page.status}` : `redirects to ${shown(page.finalUrl)}`)),
       });
     }
   }
@@ -563,9 +579,9 @@ export function runChecks(crawl: CrawlResult): AuditChecks {
       const target = byUrl.get(pageKey(alternate.href));
       if (!target) continue;
       if (target.status !== 200 || target.redirects.length) {
-        hreflangProblems.push({ url: page.url, detail: `${alternate.lang} → ${path(alternate.href)}: ${target.status !== 200 ? `status ${target.status}` : "redirects"}` });
+        hreflangProblems.push({ url: page.url, detail: `${alternate.lang} → ${shown(alternate.href)}: ${target.status !== 200 ? `status ${target.status}` : "redirects"}` });
       } else if (target.facts && !sameAddress(target.finalUrl, page.finalUrl) && !target.facts.hreflang.some((back) => sameAddress(back.href, page.finalUrl))) {
-        hreflangProblems.push({ url: page.url, detail: `${alternate.lang} → ${path(alternate.href)} doesn't link back` });
+        hreflangProblems.push({ url: page.url, detail: `${alternate.lang} → ${shown(alternate.href)} doesn't link back` });
       }
     }
   }
@@ -593,7 +609,7 @@ export function runChecks(crawl: CrawlResult): AuditChecks {
     const labels: string[] = [];
     if (page.status === 0) labels.push(`No answer (${page.error ?? "error"})`);
     else if (page.status >= 400) labels.push(`Broken (${page.status})`);
-    if (page.redirects.length && page.status === 200) labels.push(`Redirects to ${path(page.finalUrl)}`);
+    if (page.redirects.length && page.status === 200) labels.push(`Redirects to ${shown(page.finalUrl)}`);
     if (page.facts) {
       const pathname = path(page.finalUrl);
       if (robots.state === "present") {

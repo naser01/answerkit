@@ -1,10 +1,14 @@
 import path from "node:path";
 import {
+  aiCitations,
   appendLog,
   auditSite,
+  BADNESS,
   auditTarget,
   CHANGE_KINDS,
   DEFAULT_AUDIT_PAGES,
+  importanceFrom,
+  latestAudit,
   latestCrawl,
   MAX_AUDIT_PAGES,
   saveCrawl,
@@ -39,6 +43,9 @@ const CHANGE_WORDS: Record<(typeof CHANGE_KINDS)[number], string> = {
   changed: "with changed content",
 };
 
+/** How many items the command prints. */
+const SHOWN = 10;
+
 export function printAudit(result: AuditResult, style: Style) {
   if (result.changes) {
     const { changes } = result;
@@ -56,11 +63,22 @@ export function printAudit(result: AuditResult, style: Style) {
   console.log(`  To fix: ${SEVERITIES.map((severity) => `${result.counts[severity]} ${severity}`).join(", ")}`);
   const blocked = result.crawlers.filter((crawler) => crawler.kind !== "training" && (crawler.robots === "blocked" || crawler.robots === "partly blocked" || crawler.live === "refused"));
   console.log(`  Crawlers: ${blocked.length ? `${blocked.map((crawler) => crawler.token).join(", ")} can't read everything` : "search and AI crawlers can read the site"}`);
-  if (result.findings.length) console.log("");
-  result.findings.forEach((finding, index) => {
-    const where = finding.scope === "site" ? "" : style.dim(` (${finding.pages.length} ${finding.pages.length === 1 ? "address" : "addresses"})`);
-    console.log(`  ${String(index + 1).padStart(2)}. ${finding.severity === "critical" || finding.severity === "high" ? style.bold(finding.severity.padEnd(8)) : finding.severity.padEnd(8)} ${finding.title}${where}`);
-  });
+  if (result.order) {
+    const { items, basis } = result.order;
+    if (items.length) console.log(`\nWhat to fix first, by ${basis === "search" ? "what is at stake in Google's numbers" : "each page's place in the site (no search data)"}:`);
+    items.slice(0, SHOWN).forEach((item, index) => {
+      const badness = BADNESS[item.badness].words.padEnd(14);
+      console.log(`  ${String(index + 1).padStart(2)}. ${item.badness === "unfindable" || item.badness === "hidden" ? style.bold(badness) : badness} ${item.title}`);
+      console.log(style.dim(`      ${item.stake.text}`));
+    });
+    if (items.length > SHOWN) console.log(style.dim(`  and ${items.length - SHOWN} more in the report`));
+  } else {
+    if (result.findings.length) console.log("");
+    result.findings.forEach((finding, index) => {
+      const where = finding.scope === "site" ? "" : style.dim(` (${finding.pages.length} ${finding.pages.length === 1 ? "address" : "addresses"})`);
+      console.log(`  ${String(index + 1).padStart(2)}. ${finding.severity === "critical" || finding.severity === "high" ? style.bold(finding.severity.padEnd(8)) : finding.severity.padEnd(8)} ${finding.title}${where}`);
+    });
+  }
   for (const note of result.notes) console.log(style.dim(`  Note: ${note}`));
 }
 
@@ -86,7 +104,9 @@ export async function audit(options: { dir?: string; site?: string; pages?: stri
   let result: AuditResult;
   const now = new Date();
   try {
-    const audited = await auditSite(target.url, { maxPages, searchConsole, previous: latestCrawl(workspace)?.crawl ?? null, now });
+    const cited = await aiCitations(workspace, target.url).catch(() => null);
+    const importance = importanceFrom(latestAudit(workspace)?.result.search);
+    const audited = await auditSite(target.url, { maxPages, searchConsole, previous: latestCrawl(workspace)?.crawl ?? null, now, cited, importance });
     result = audited.result;
     saveCrawl(workspace, audited.crawl, now);
   } catch (error) {

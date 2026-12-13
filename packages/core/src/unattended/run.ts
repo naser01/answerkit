@@ -24,6 +24,7 @@ import { loadTopics, type TopicPicker } from "../planning/topics.ts";
 import { findTopics, topicsQuote } from "../planning/find-topics.ts";
 import { auditSite, saveAudit } from "../audit/audit.ts";
 import { latestCrawl, saveCrawl } from "../audit/store.ts";
+import { aiCitations, importanceFrom } from "../audit/order.ts";
 import type { AuditFetcher } from "../audit/http.ts";
 import { latestAudit, makeFix, syncFixes, type Suggest } from "../fixes/fixes.ts";
 import { fetchPage } from "../safe-fetch.ts";
@@ -407,7 +408,9 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
       const site = loaded.profile.site;
       if (!site) steps.push({ job: "audit", outcome: "skipped", detail: "no site in profile.yaml", spentUsd: 0 });
       else {
-        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, now, previous: latestCrawl(workspace)?.crawl ?? null });
+        const cited = await aiCitations(workspace, site).catch(() => null);
+        const importance = importanceFrom(latestAudit(workspace)?.result.search);
+        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, now, previous: latestCrawl(workspace)?.crawl ?? null, cited, importance });
         saveCrawl(workspace, crawl, now);
         saveAudit(workspace, result, now);
         const synced = syncFixes(workspace, now);

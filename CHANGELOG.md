@@ -6,8 +6,8 @@ version, and so does the kit (`kit.md`).
 
 ## Unreleased
 
-Images that reach every site, the kit in full Kit Standard v1, and the
-audit's crawl kept on file.
+Images that reach every site, the kit in full Kit Standard v1, the
+audit's crawl kept on file, and its fix list in order of what is at stake.
 
 - A piece's cover and charts go with its draft to every target. WordPress
   gets them in the media library with their alt text, the cover as the
@@ -79,6 +79,34 @@ audit's crawl kept on file.
   `crawlSite` take `previous`, `perSecond` and `timeLimitMs`; crawled
   pages carry `fingerprint`, `etag`, `lastModified`, `ms`, `bytes`,
   `source` and `unchanged`.
+- The fix list in order of what is at stake: what is at stake times how
+  bad the fault is (can't be found, content hidden, weakened, polish)
+  times how sure the check is. With Search Console, what is at stake is
+  each page's visits from Google in the last 28 days and 3% of the times
+  it was shown, its place in the site (kind, depth, links in) counted at
+  the site's own rate, so a page a fault hides isn't put last; with no
+  search data, the site's shape alone, and the report says so. Citations
+  in the latest AI visibility check count too. One item per cause: a
+  fault on most pages sharing an address pattern (five or more, such as
+  `/blog/*`) is one template fix. The report opens with what to fix first
+  (the top five), each with what is at stake in numbers, who can fix it
+  (a file the kit can change in a pull request, the site's editor, a
+  developer), the exact change and how to confirm it worked;
+  `answerkit audit` prints the top ten. `AuditResult.order`,
+  `orderFindings`, `importanceFrom` and `aiCitations` are new.
+- Search Console in the audit reads every page's clicks and showings, now
+  and in the 28 days before, with its top three searches
+  (`SearchAudit.pages`), and inspects up to 50 addresses: new pages and
+  key pages first, then the ones Google shows most. Over the page limit,
+  the next crawl fetches first the pages Google shows most.
+- `answerkit fixes` follows the order: a template is one fix, and the next
+  fix is the one with the most at stake. A fix is marked done only when
+  its fault is gone, not when it moved (one page's fix now part of a
+  template's); an open page fix gives way to its template's.
+- Fixed: a site reached through a redirect from the address typed
+  (example.com to www.example.com) no longer reports its sitemap and its
+  links to the home page as redirecting. Finding details name the host
+  when an address is on another one.
 
 ## 0.11.0
 

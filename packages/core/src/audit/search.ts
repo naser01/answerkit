@@ -2,10 +2,12 @@ import { googleJson, SCOPES } from "../google/auth.ts";
 import type { AuditFinding } from "./checks.ts";
 
 /**
- * What Google Search Console adds to the audit (optional, free): whether
- * Google has indexed the key pages (URL Inspection API), pages losing
- * clicks (the last 28 days against the 28 before), and searches that show
- * the site but aren't clicked.
+ * What Google Search Console adds to the audit (optional, free): every
+ * page's clicks, impressions and position (the last 28 days against the
+ * 28 before) and its top searches, which order the fix list; whether
+ * Google has indexed the pages that matter most and new ones (URL
+ * Inspection API, within its daily allowance); pages losing clicks; and
+ * searches that show the site but aren't clicked.
  * developers.google.com/webmaster-tools/v1/urlInspection.index/inspect
  * developers.google.com/webmaster-tools/v1/searchanalytics/query
  */
@@ -28,6 +30,17 @@ type Inspection = {
   };
 };
 
+export type SearchPage = {
+  url: string;
+  clicks: number;
+  impressions: number;
+  position: number | null;
+  clicksBefore: number;
+  impressionsBefore: number;
+  /** Its top searches by impressions (up to three). */
+  queries: { query: string; clicks: number; impressions: number; position: number }[];
+};
+
 export type SearchAudit = {
   property: string;
   current: { start: string; end: string };
@@ -35,24 +48,37 @@ export type SearchAudit = {
   inspections: { url: string; verdict: string; coverage: string; googleCanonical: string | null; lastCrawl: string | null }[];
   losingPages: { page: string; clicks: number; before: number }[];
   unclicked: { query: string; impressions: number; ctr: number; position: number }[];
+  /** Every page Search Console has numbers for (older audits have none). */
+  pages: SearchPage[];
 };
 
 const day = (date: Date) => date.toISOString().slice(0, 10);
 const shift = (date: Date, days: number) => new Date(date.getTime() + days * 86_400_000);
-/** How many key pages to inspect: the API allows 2,000 a day per property; this stays well inside. */
-const INSPECT_LIMIT = 15;
+/** How many pages to inspect in one audit: the API allows 2,000 a day per property; this stays well inside. */
+export const INSPECT_LIMIT = 50;
+const ROWS = 5000;
 
-export async function searchAudit(property: string, pages: string[], options: { post?: SearchAuditPost; now?: Date } = {}): Promise<SearchAudit> {
+/**
+ * `pages`: the addresses to inspect first (new pages, then key pages);
+ * `others`: the rest of the crawl, inspected next in order of how often
+ * Google showed them, up to INSPECT_LIMIT in all.
+ */
+export async function searchAudit(property: string, pages: string[], options: { post?: SearchAuditPost; now?: Date; others?: string[] } = {}): Promise<SearchAudit> {
   const post: SearchAuditPost = options.post ?? ((url, body) => googleJson(url, [SCOPES.searchConsole], body));
   const now = options.now ?? new Date();
   const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 3));
   const current = { start: day(shift(end, -27)), end: day(end) };
   const previous = { start: day(shift(end, -55)), end: day(shift(end, -28)) };
   const query = `https://searchconsole.googleapis.com/webmasters/v3/sites/${encodeURIComponent(property)}/searchAnalytics/query`;
-  const rows = async (range: { start: string; end: string }, dimension: string) =>
-    (((await post(query, { startDate: range.start, endDate: range.end, type: "web", dimensions: [dimension], rowLimit: 500 })) as { rows?: Row[] }).rows ?? []);
+  const rows = async (range: { start: string; end: string }, dimensions: string[], rowLimit: number) =>
+    (((await post(query, { startDate: range.start, endDate: range.end, type: "web", dimensions, rowLimit })) as { rows?: Row[] }).rows ?? []);
 
-  const [pagesNow, pagesBefore, queries] = await Promise.all([rows(current, "page"), rows(previous, "page"), rows(current, "query")]);
+  const [pagesNow, pagesBefore, queries, pageQueries] = await Promise.all([
+    rows(current, ["page"], ROWS),
+    rows(previous, ["page"], ROWS),
+    rows(current, ["query"], 500),
+    rows(current, ["page", "query"], ROWS),
+  ]);
   const before = new Map(pagesBefore.map((row) => [row.keys?.[0] ?? "", row.clicks ?? 0]));
   const nowClicks = new Map(pagesNow.map((row) => [row.keys?.[0] ?? "", row.clicks ?? 0]));
   const losingPages = [...before.entries()]
@@ -65,8 +91,28 @@ export async function searchAudit(property: string, pages: string[], options: { 
     .sort((a, b) => b.impressions - a.impressions)
     .slice(0, 20);
 
+  // Every page with numbers, joined with its numbers before and its top searches.
+  const byPage = new Map<string, SearchPage>();
+  const entry = (url: string) => {
+    let page = byPage.get(url);
+    if (!page) byPage.set(url, (page = { url, clicks: 0, impressions: 0, position: null, clicksBefore: 0, impressionsBefore: 0, queries: [] }));
+    return page;
+  };
+  for (const row of pagesNow) Object.assign(entry(row.keys?.[0] ?? ""), { clicks: row.clicks ?? 0, impressions: row.impressions ?? 0, position: row.position ?? null });
+  for (const row of pagesBefore) Object.assign(entry(row.keys?.[0] ?? ""), { clicksBefore: row.clicks ?? 0, impressionsBefore: row.impressions ?? 0 });
+  for (const row of pageQueries) {
+    const page = byPage.get(row.keys?.[0] ?? "");
+    if (page) page.queries.push({ query: row.keys?.[1] ?? "", clicks: row.clicks ?? 0, impressions: row.impressions ?? 0, position: row.position ?? 0 });
+  }
+  for (const page of byPage.values()) page.queries = page.queries.sort((a, b) => b.impressions - a.impressions).slice(0, 3);
+  const searchPages = [...byPage.values()].filter((page) => page.url).sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks);
+
+  // Inspect the pages asked for first, then the rest by how often Google showed them.
+  const shownTimes = new Map(searchPages.map((page) => [page.url.replace(/\/$/, ""), page.impressions]));
+  const shown = (url: string) => shownTimes.get(url.replace(/\/$/, "")) ?? 0;
+  const toInspect = [...new Set([...pages, ...[...(options.others ?? [])].sort((a, b) => shown(b) - shown(a))])].slice(0, INSPECT_LIMIT);
   const inspections: SearchAudit["inspections"] = [];
-  for (const url of pages.slice(0, INSPECT_LIMIT)) {
+  for (const url of toInspect) {
     const result = (await post("https://searchconsole.googleapis.com/v1/urlInspection/index:inspect", { inspectionUrl: url, siteUrl: property, languageCode: "en" })) as Inspection;
     const status = result.inspectionResult?.indexStatusResult ?? {};
     inspections.push({
@@ -77,7 +123,7 @@ export async function searchAudit(property: string, pages: string[], options: { 
       lastCrawl: status.lastCrawlTime ?? null,
     });
   }
-  return { property, current, previous, inspections, losingPages, unclicked };
+  return { property, current, previous, inspections, losingPages, unclicked, pages: searchPages };
 }
 
 export function searchFindings(search: SearchAudit): AuditFinding[] {

@@ -7,6 +7,7 @@ import { crawlSite, DEFAULT_PER_SECOND, type CrawlRequests, type CrawlResult } f
 import { httpFetcher, isLocalSite, type AuditFetcher } from "./http.ts";
 import { searchAudit, searchFindings, type SearchAudit, type SearchAuditPost } from "./search.ts";
 import { crawlChanges, type CrawlChanges } from "./store.ts";
+import { BADNESS, EFFORT_WORDS, orderFindings, type AuditOrder, type OrderedItem } from "./order.ts";
 
 /**
  * `answerkit audit`: crawls the site, checks what crawlers can read and
@@ -35,6 +36,8 @@ export type AuditResult = AuditChecks & {
   changes: CrawlChanges | null;
   /** What the crawl asked of the server. */
   requests: CrawlRequests | null;
+  /** The fix list in order of what is at stake, one item per cause (older audits have none). */
+  order?: AuditOrder;
 };
 
 export type AuditOptions = {
@@ -51,6 +54,10 @@ export type AuditOptions = {
   /** Requests a second (default: 4 for a real site, 50 on this computer; none with a fake `fetch`). */
   perSecond?: number;
   timeLimitMs?: number;
+  /** Times the latest AI visibility check cited each page (aiCitations), for the order. */
+  cited?: Map<string, number> | null;
+  /** When the site is over the page limit: which pages to fetch first (from the last audit's search data). */
+  importance?: (url: string) => number;
 };
 
 /** The site's address, accepting "example.com" and local addresses such as http://localhost:3000. */
@@ -84,18 +91,23 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
     previous: options.previous,
     perSecond,
     timeLimitMs: options.timeLimitMs,
+    importance: options.importance,
   });
   const checks = runChecks(crawl);
   const previous = options.previous && new URL(options.previous.site).host.replace(/^www\./, "") === new URL(crawl.site).host.replace(/^www\./, "") ? options.previous : null;
   if (crawl.requests?.stopped === "time") checks.notes.push(`The crawl stopped at its time limit after ${crawl.pages.length} pages; the next audit carries on from what's on file.`);
   if (crawl.requests?.stopped === "server") checks.notes.push(`The site kept asking the crawl to slow down, so it stopped after ${crawl.pages.length} pages.`);
+  const changes = previous ? crawlChanges(previous, crawl) : null;
 
   let search: SearchAudit | null = null;
   let searchError: string | null = null;
   if (options.searchConsole && !target.local) {
     try {
-      const keyPages = checks.pages.filter((page) => page.status === 200 && page.kind !== "other" && page.kind !== "blog").map((page) => page.url);
-      search = await searchAudit(options.searchConsole, keyPages, { post: options.searchPost, now: options.now });
+      // Inspected first: new pages, then key pages; then the rest by how often Google showed them.
+      const live = checks.pages.filter((page) => page.status === 200 && page.words !== null);
+      const fresh = (changes?.changes ?? []).filter((change) => change.kind === "new" || change.kind === "back").map((change) => change.url);
+      const keyPages = live.filter((page) => page.kind !== "other" && page.kind !== "blog").map((page) => page.url);
+      search = await searchAudit(options.searchConsole, [...fresh, ...keyPages], { post: options.searchPost, now: options.now, others: live.map((page) => page.url) });
       checks.findings.push(...searchFindings(search));
       checks.findings.sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
     } catch (error) {
@@ -121,9 +133,10 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
     sitemaps: crawl.sitemaps,
     search,
     searchError,
-    changes: previous ? crawlChanges(previous, crawl) : null,
+    changes,
     requests: crawl.requests ?? null,
     ...checks,
+    order: orderFindings({ findings: checks.findings, pages: checks.pages, crawl, search, cited: options.cited }),
   };
   return { result, crawl };
 }
@@ -133,10 +146,31 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
    --------------------------------------------------------------- */
 
 const LIMIT = 15;
+/** The items the report opens with. */
+const TOP = 5;
 const cell = (value: string | number) => String(value).replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
 const table = (head: string[], rows: (string | number)[][]) =>
   [`| ${head.join(" | ")} |`, `|${head.map(() => "---").join("|")}|`, ...rows.map((row) => `| ${row.map(cell).join(" | ")} |`)].join("\n");
 const shortUrl = (url: string, site: string) => (url.startsWith(site) ? `/${url.slice(site.length)}` : url);
+
+/** One item of the ordered fix list: what's at stake in numbers, the exact change, how to confirm it worked, and where. */
+function itemMarkdown(item: OrderedItem, index: number, result: AuditResult, file: string) {
+  const lines = [`### ${index + 1}. ${item.title}`, ""];
+  lines.push(`**${BADNESS[item.badness].words}** · ${EFFORT_WORDS[item.effort]}${item.sure < 1 ? " · worth checking by eye first" : ""}`, "");
+  lines.push(`**At stake:** ${item.stake.text}`, "");
+  lines.push(item.why, "");
+  const split = item.fix.indexOf("\n\n");
+  if (split === -1) lines.push(`**Fix:** ${item.fix}`);
+  else lines.push(`**Fix:** ${item.fix.slice(0, split)}`, "", "```text", item.fix.slice(split + 2), "```");
+  lines.push("", `**To confirm:** ${item.confirm}`);
+  if (item.pages.length) {
+    lines.push("");
+    for (const page of item.pages.slice(0, LIMIT)) lines.push(`- ${shortUrl(page.url, result.site)}${page.detail ? `: ${page.detail}` : ""}`);
+    if (item.pages.length > LIMIT) lines.push(`- and ${item.pages.length - LIMIT} more (all in ${file})`);
+  }
+  lines.push("");
+  return lines.join("\n");
+}
 
 function findingMarkdown(finding: AuditFinding, index: number, result: AuditResult, file: string) {
   const lines = [`### ${index + 1}. ${finding.title}`, "", `**${finding.severity}** · ${finding.why}`, ""];
@@ -190,6 +224,11 @@ export function auditMarkdown(result: AuditResult, jsonFile = "the JSON file"): 
   out.push(`Audited ${result.startedAt.slice(0, 16).replace("T", " ")} UTC: ${result.pagesAudited} addresses fetched${result.local ? " from a copy running on this computer" : ""}${result.requests?.notModified ? `, ${result.requests.notModified} of them unchanged since the last crawl` : ""}.`);
   out.push("");
   if (result.changes) out.push(changesMarkdown(result.changes, result.site), "");
+  if (result.order) {
+    out.push("## What to fix first", "");
+    out.push(result.order.items.length ? result.order.explanation : "Nothing to fix.", "");
+    result.order.items.slice(0, TOP).forEach((item, index) => out.push(itemMarkdown(item, index, result, jsonFile)));
+  }
   out.push(`## Readiness: ${result.score}/100`, "");
   out.push("A readiness assessment: how ready the site is for search engines and AI assistants to read, understand and cite. It is not a prediction of rankings.");
   out.push("");
@@ -222,9 +261,15 @@ export function auditMarkdown(result: AuditResult, jsonFile = "the JSON file"): 
     );
   }
 
-  out.push("", "## Fix list", "");
-  if (!result.findings.length) out.push("Nothing to fix.");
-  result.findings.forEach((finding, index) => out.push(findingMarkdown(finding, index, result, jsonFile)));
+  if (result.order) {
+    if (result.order.items.length > TOP) out.push("", "## The rest of the fix list", "");
+    else out.push("");
+    result.order.items.slice(TOP).forEach((item, index) => out.push(itemMarkdown(item, index + TOP, result, jsonFile)));
+  } else {
+    out.push("", "## Fix list", "");
+    if (!result.findings.length) out.push("Nothing to fix.", "");
+    result.findings.forEach((finding, index) => out.push(findingMarkdown(finding, index, result, jsonFile)));
+  }
 
   out.push("## Pages", "");
   const pages = [...result.pages].sort((a, b) => Number(a.ready) - Number(b.ready) || a.url.localeCompare(b.url));

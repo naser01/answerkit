@@ -36,9 +36,17 @@ and how to explain the fixes to the owner.
    audit the copy running on this computer:
    `npx answerkit audit --site localhost:3000`. With
    `search_console` set and a Google service account, it also adds
-   Google's view: key pages not indexed, pages losing clicks.
-2. **Read the fix list** in the Markdown file. Check anything surprising
-   against the page itself before reporting it.
+   Google's view: each page's visits from Google, pages not indexed,
+   pages losing clicks.
+2. **Read "What to fix first"** in the Markdown file. The list is in
+   order of what is at stake (visits from Google, or the site's shape
+   when there is no search data; the report says which), times how bad
+   the fault is, times how sure the check is. Each item says what is at
+   stake in numbers, who can fix it, the exact change and how to confirm
+   it worked; a fault in a template is one item. Keep that order unless
+   the page itself shows the check is wrong; items marked "worth checking
+   by eye first" need that look. Check anything surprising against the
+   page itself before reporting it.
 3. **Answer check.** For each key page (home, pricing, services,
    comparisons, FAQ) and each buyer question in `questions.yaml`, decide
    whether a page answers it directly, in its first lines, in plain text.
@@ -48,8 +56,11 @@ and how to explain the fixes to the owner.
    `facts.md`. Follow [references/answer-check.md](references/answer-check.md).
 4. **Tell the owner,** in this order: the readiness assessment in one
    sentence; anything that keeps search engines or AI assistants out
-   (critical items) in plain words; the three to five fixes most worth
-   doing, each with why; then the answer check. Offer the full list.
+   (critical items) in plain words; the top three to five items from
+   "What to fix first", each with what is at stake in its numbers and
+   why; then the answer check. Offer the full list. Say what is at stake,
+   never a gain: "these pages had 900 visits from Google last month", not
+   "fixing this brings 900 visits".
 5. **Fix what's mechanical,** if the site's code is in this repository and
    the owner agrees: robots.txt and sitemap, noindex and canonical tags,
    titles and descriptions, `lang`, structured data that disagrees with
@@ -62,8 +73,8 @@ and how to explain the fixes to the owner.
 
 ## A fix a day
 
-`npx answerkit fixes` turns the latest audit into a queue, most urgent
-first, one page at a time; `npx answerkit fixes --next` makes the next
+`npx answerkit fixes` turns the latest audit into a queue in its order of
+what is at stake, one fix per page or per template; `npx answerkit fixes --next` makes the next
 one: plain steps with the exact change, or a draft pull request for
 robots.txt and sitemap.xml when the site serves files as they are. On a
 schedule (`fix: daily`) it happens by itself, and re-audits (`audit:` days)

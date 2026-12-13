@@ -342,6 +342,24 @@ describe("no false alarms", () => {
     assert.equal(result.local, true);
     assert.deepEqual(result.findings, []);
   });
+
+  test("the address typed redirects to the site's own (shop.test to www.shop.test)", async () => {
+    const W = "https://www.shop.test";
+    const result = await runAudit("shop.test", {
+      fetch: fakeWeb({
+        "https://shop.test/": { status: 308, location: `${W}/` },
+        "http://shop.test/": { location: `${W}/` },
+        "http://www.shop.test/": { location: `${W}/` },
+        [`${W}/`]: { body: page({ title: "Shop analytics", canonical: `${W}/`, head: ORG, links: ["/", "/about"] }) },
+        [`${W}/about`]: { body: page({ title: "About the shop", canonical: `${W}/about`, links: ["/"] }) },
+        [`${W}/robots.txt`]: { type: "text/plain", body: `User-agent: *\nAllow: /\nSitemap: ${W}/sitemap.xml\n` },
+        [`${W}/sitemap.xml`]: { type: "application/xml", body: `<urlset><url><loc>${W}/</loc></url><url><loc>${W}/about</loc></url></urlset>` },
+      }),
+    });
+    // The sitemap and the links name the final address: nothing redirects.
+    assert.deepEqual(result.findings, []);
+    assert.ok(result.pages.every((item) => item.ready && !item.labels.some((label) => /redirect/i.test(label))));
+  });
 });
 
 describe("robots.txt rules (RFC 9309)", () => {

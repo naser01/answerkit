@@ -66,7 +66,7 @@ export type CrawledPage = {
 export type CrawlerProbe = { token: string; status: number; challenge: boolean; words: number | null; error?: string };
 
 export type CrawlRequests = {
-  /** Requests made, and how many the server answered "not modified". */
+  /** Requests made, and how many pages the server said were as the last crawl left them ("not modified"). */
   made: number;
   notModified: number;
   bytes: number;
@@ -252,7 +252,6 @@ export async function crawlSite(start: string, options: CrawlOptions): Promise<C
     const ms = Math.round(clock.now() - started);
     requests.made += 1;
     requests.bytes += result.body.length;
-    if (result.status === 304) requests.notModified += 1;
     const tooFast = result.status === 429 || (result.status === 503 && !CHALLENGE.test(result.body));
     if (tooFast && retry && requests.stopped === null) {
       requests.slowDowns += 1;
@@ -362,6 +361,7 @@ export async function crawlSite(start: string, options: CrawlOptions): Promise<C
     const common = { depth: level, inSitemap: sitemapPages.has(url), source, fetchedAt: new Date(clock.now()).toISOString(), ms: result.ms };
     if (result.status === 304 && earlier) {
       const page: CrawledPage = { ...earlier, ...common, bytes: 0, unchanged: true };
+      requests.notModified += 1;
       pages.set(url, page);
       return page;
     }
@@ -404,9 +404,10 @@ export async function crawlSite(start: string, options: CrawlOptions): Promise<C
     }
   };
 
-  // The home page is already fetched (in full: its links are needed, and it's one page).
+  // The home page is already fetched (in full: its links are needed, and it's one page). It is filed under
+  // its final address, so the hops from the address typed (example.com to www.example.com) aren't its own.
   let frontier: string[] = [];
-  addLinks(record(homeKey, home, 0, "links"), frontier);
+  addLinks(record(homeKey, { ...home, redirects: [] }, 0, "links"), frontier);
   const earlierPages = [...before.values()].map((page) => page.url).filter((url) => onSite(url) && !ASSET.test(new URL(url).pathname));
   let source: PageSource = "links";
   while (pages.size < maxPages && !outOfTime()) {
