@@ -61,6 +61,8 @@ export type CrawledPage = {
   bytes?: number;
   /** The server said it hadn't changed since the last crawl (304): what was read then is kept. */
   unchanged?: boolean;
+  /** Key pages whose subject this page names without linking to them, found when its text was last read. */
+  mentions?: string[];
 };
 
 export type CrawlerProbe = { token: string; status: number; challenge: boolean; words: number | null; error?: string };
@@ -209,6 +211,52 @@ function retryAfter(value: string | undefined, now: number) {
   if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
   const date = Date.parse(value);
   return Number.isFinite(date) ? Math.max(0, date - now) : null;
+}
+
+/** Pages whose subject other pages may name: what's offered, compared, priced, proven. */
+const SUBJECT_KINDS = new Set(["offer", "compare", "pricing", "proof", "audience", "faq"]);
+const GENERIC = /^(?:our |the |all )?(?:services?|products?|pricing|prices|plans(?: and pricing)?|about(?: us)?|contact(?: us)?|faqs?|frequently asked questions|get started|home|blog|case studies|customers|resources|features|solutions|industries|who we help|how it works|why us)$/;
+
+/** What a key page is about, in the words other pages would use: its main heading (or title) when that is two to five words and not a generic label. */
+export function subjectOf(page: Pick<CrawledPage, "facts">): string | null {
+  const facts = page.facts;
+  if (!facts) return null;
+  for (const candidate of [facts.h1[0] ?? "", (facts.titles[0] ?? "").split(/\s[|–—-]\s|:\s/)[0]]) {
+    const clean = candidate.toLowerCase().replace(/[^\p{L}\p{N}' -]/gu, " ").replace(/\s+/g, " ").trim();
+    const words = clean.split(" ").filter(Boolean);
+    if (words.length >= 2 && words.length <= 5 && !GENERIC.test(clean)) return clean;
+  }
+  return null;
+}
+
+/**
+ * Pages that name a key page's subject in their text without linking to
+ * it. Read from the text in hand; a page unchanged since the last crawl
+ * (whose text isn't kept) keeps what was found when it was last read.
+ */
+export function findMentions(pages: CrawledPage[]) {
+  const subjects = new Map<string, string>();
+  for (const page of pages) {
+    if (page.status !== 200 || !page.facts || page.depth === 0 || !SUBJECT_KINDS.has(classify(page.finalUrl))) continue;
+    const subject = subjectOf(page);
+    if (subject && !subjects.has(subject)) subjects.set(subject, page.finalUrl);
+    if (subjects.size >= 50) break;
+  }
+  if (!subjects.size) return;
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(${[...subjects.keys()].sort((a, b) => b.length - a.length).map(escape).join("|")})(?![\\p{L}\\p{N}])`, "gu");
+  const finalOf = new Map(pages.map((page) => [page.url, page.finalUrl]));
+  for (const page of pages) {
+    if (!page.facts || page.status !== 200 || (page.unchanged && !page.facts.visibleText)) continue;
+    const linked = new Set(page.facts.links.map((link) => finalOf.get(pageKey(link)) ?? pageKey(link)));
+    const found = new Set<string>();
+    for (const match of page.facts.visibleText.matchAll(pattern)) {
+      const target = subjects.get(match[1]);
+      if (target && target !== page.finalUrl && !linked.has(target)) found.add(target);
+    }
+    if (found.size) page.mentions = [...found].slice(0, 10);
+    else delete page.mentions;
+  }
 }
 
 /** The weight of a kind of page when choosing what to fetch first. */
@@ -513,6 +561,7 @@ export async function crawlSite(start: string, options: CrawlOptions): Promise<C
   }
 
   const crawled = [...pages.values()];
+  findMentions(crawled);
 
   // Links to other sites, the ones most linked first: those that answer 404 or 410, or whose host doesn't exist.
   let outgoing: CrawlResult["outgoing"] = null;

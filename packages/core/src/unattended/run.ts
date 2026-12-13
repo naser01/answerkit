@@ -23,6 +23,7 @@ import { apiWriter, draftWithApi, pageSuggester, seedProposer, topicPicker, writ
 import { loadTopics, type TopicPicker } from "../planning/topics.ts";
 import { findTopics, topicsQuote } from "../planning/find-topics.ts";
 import { auditSite, saveAudit } from "../audit/audit.ts";
+import { factPrices } from "../audit/checks.ts";
 import { latestCrawl, saveCrawl } from "../audit/store.ts";
 import { aiCitations, importanceFrom } from "../audit/order.ts";
 import type { AuditFetcher } from "../audit/http.ts";
@@ -410,7 +411,7 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
       else {
         const cited = await aiCitations(workspace, site).catch(() => null);
         const importance = importanceFrom(latestAudit(workspace)?.result.search);
-        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, now, previous: latestCrawl(workspace)?.crawl ?? null, cited, importance });
+        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, now, previous: latestCrawl(workspace)?.crawl ?? null, cited, importance, factPrices: factPrices(loaded.facts) });
         saveCrawl(workspace, crawl, now);
         saveAudit(workspace, result, now);
         const synced = syncFixes(workspace, now);

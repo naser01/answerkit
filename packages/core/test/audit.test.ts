@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { auditMarkdown, auditTarget, runAudit, type AuditResult } from "../src/audit/audit.ts";
+import { factPrices } from "../src/audit/checks.ts";
 import type { AuditFetcher, HttpResult } from "../src/audit/http.ts";
 import { noindexOf, readPage, simhashDistance } from "../src/audit/page.ts";
 import { aiUseLines, decidingRule, isAllowed, parseRobots } from "../src/audit/robots.ts";
@@ -58,12 +59,14 @@ function page(options: {
   const canonicals = (Array.isArray(options.canonical) ? options.canonical : options.canonical ? [options.canonical] : []).map((href) => `<link rel="canonical" href="${href}">`).join("");
   const robots = options.robots ? `<meta name="robots" content="${options.robots}">` : "";
   const lang = options.lang === null ? "" : ` lang="${options.lang ?? "en"}"`;
-  const h1 = options.h1 === null ? "" : `<h1>${options.h1 ?? "Main heading"}</h1>`;
+  const h1 = options.h1 === null ? "" : `<h1>${options.h1 ?? options.title ?? "Main heading"}</h1>`;
+  // Each page's own text, from its title, so pages aren't copies of each other.
+  const seed = (options.title ?? "buyers").toLowerCase().replace(/[^a-z0-9]+/g, "") || "buyers";
   const links = (options.links ?? []).map((href) => `<a href="${href}">link</a>`).join(" ");
-  return `<!doctype html><html${lang}><head>${title}${description}${share}${canonicals}${robots}${options.head ?? ""}</head><body><nav>${links}</nav><main>${h1}<p>${options.body ?? words(options.text ?? 300)}</p></main></body></html>`;
+  return `<!doctype html><html${lang}><head>${title}${description}${share}${canonicals}${robots}${options.head ?? ""}</head><body><nav>${links}</nav><main>${h1}<p>${options.body ?? words(options.text ?? 300, seed)}</p></main></body></html>`;
 }
 const ld = (value: unknown) => `<script type="application/ld+json">${typeof value === "string" ? value : JSON.stringify(value)}</script>`;
-const ORG = ld({ "@context": "https://schema.org", "@type": "Organization", name: "Planted", url: "https://planted.test/" });
+const ORG = ld({ "@context": "https://schema.org", "@type": "Organization", name: "Planted", url: "https://planted.test/", sameAs: ["https://www.linkedin.com/company/planted"] });
 
 const S = "https://planted.test";
 const CHALLENGE: Response = { status: 403, body: "<html><title>Just a moment...</title><body>cf-chl challenge-platform</body></html>" };
@@ -141,8 +144,24 @@ const PLANTED: Record<string, Route> = {
   [`${S}/heavy`]: { body: page({ title: "A heavy page", head: `<script>window.data = "${"a".repeat(1_100_000)}";</script>` }) },
   // The comparison page is four clicks from the home page.
   [`${S}/guides`]: { body: page({ title: "Guides", links: ["/guides/one"] }) },
-  [`${S}/guides/one`]: { body: page({ title: "Guide one", links: ["/guides/two"] }) },
-  [`${S}/guides/two`]: { body: page({ title: "Guide two", links: ["/compare"] }) },
+  // Guide one opens with a preamble, has no question headings, names no sources, no author or date, and names the
+  // comparison page's subject without linking to it. Guide two is a near-copy of it, last dated 2019, with
+  // questions as headings and no FAQ markup, and an Article that leaves out its author.
+  [`${S}/guides/one`]: {
+    body: page({
+      title: "Guide one",
+      links: ["/guides/two"],
+      body: `In this article we look at the steps. ${words(700, "step")} Planted compared with the rest is worth a read.<h2>Part one</h2><h2>Part two</h2><h2>Part three</h2><h2>Part four</h2>`,
+    }),
+  },
+  [`${S}/guides/two`]: {
+    body: page({
+      title: "Guide two",
+      links: ["/compare"],
+      head: `<meta property="article:modified_time" content="2019-05-01T09:00:00Z">${ld({ "@type": "Article", headline: "Guide two", datePublished: "2019-05-01" })}`,
+      body: `${words(700, "step")}<h2>What is it?</h2><h2>Who is it for?</h2><h2>How much is it?</h2>`,
+    }),
+  },
   [`${S}/compare`]: { body: page({ title: "Planted compared with the rest" }) },
   [`${S}/private`]: { body: page({ title: "Private", robots: "noindex, follow" }) },
   [`${S}/services`]: { body: page({ title: "Services", robots: "noindex" }) },
@@ -209,6 +228,18 @@ const PLANTED_FAULTS: Record<string, string> = {
   "h1-multiple": `${S}/faq`,
   "images-no-alt": `${S}/`,
   "share-image-missing": `${S}/about`,
+  "near-copies": `${S}/guides/two`,
+  "article-undated": `${S}/guides/one`,
+  "article-old": `${S}/guides/two`,
+  "article-no-author": `${S}/guides/one`,
+  "opening-preamble": `${S}/guides/one`,
+  "headings-not-questions": `${S}/guides/one`,
+  "compare-no-table": `${S}/compare`,
+  "no-sources": `${S}/guides/one`,
+  "unlinked-mentions": `${S}/guides/one`,
+  "breadcrumbs-missing": `${S}/guides/one`,
+  "faq-markup-missing": `${S}/guides/two`,
+  "structured-data-recommended": `${S}/guides/two`,
 };
 const plantedClock = { time: 0, now: () => plantedClock.time, sleep: async (ms: number) => void (plantedClock.time += ms) };
 
@@ -561,6 +592,73 @@ describe("Search Console in the audit", () => {
     assert.equal(findings[1].pages[0].detail, "40 → 5 clicks");
     assert.equal(findings[2].pages.length, 1);
     assert.equal(requests.filter((request) => request.url.includes("urlInspection")).length, 2);
+  });
+
+  test("two pages competing for one search; the brand's own name with the home page is left out", async () => {
+    const search = await searchAudit("sc-domain:shop.test", [], {
+      now: new Date("2026-12-02T10:00:00.000Z"),
+      post: async (url, body) => {
+        if (url.includes("urlInspection")) return { inspectionResult: { indexStatusResult: { verdict: "PASS", coverageState: "Submitted and indexed" } } };
+        const dimensions = ((body as { dimensions: string[] }).dimensions ?? []).join(",");
+        if (dimensions !== "page,query") return { rows: [] };
+        return {
+          rows: [
+            { keys: ["https://shop.test/guide", "shop analytics tools"], clicks: 10, impressions: 300, position: 7.2 },
+            { keys: ["https://shop.test/tools", "shop analytics tools"], clicks: 6, impressions: 250, position: 9.8 },
+            { keys: ["https://shop.test/other", "shop analytics tools"], clicks: 0, impressions: 10, position: 40 },
+            { keys: ["https://shop.test/", "shop"], clicks: 50, impressions: 900, position: 1.2 },
+            { keys: ["https://shop.test/about", "shop"], clicks: 5, impressions: 300, position: 2 },
+          ],
+        };
+      },
+    });
+    assert.deepEqual(search.competing, [
+      {
+        query: "shop analytics tools",
+        pages: [
+          { url: "https://shop.test/guide", clicks: 10, impressions: 300, position: 7.2 },
+          { url: "https://shop.test/tools", clicks: 6, impressions: 250, position: 9.8 },
+        ],
+      },
+    ]);
+    const finding = searchFindings(search).find((item) => item.id === "competing-pages")!;
+    assert.deepEqual(finding.pages, [
+      { url: "https://shop.test/guide", detail: '"shop analytics tools" at position 7.2, against /tools (position 9.8)' },
+      { url: "https://shop.test/tools", detail: '"shop analytics tools" at position 9.8, against /guide (position 7.2)' },
+    ]);
+  });
+});
+
+describe("the site against the fact base", () => {
+  const P = "https://priced.test";
+  const site = (price: string) =>
+    fakeWeb({
+      [`${P}/`]: { body: page({ title: "Priced home", head: ORG, links: ["/pricing"] }) },
+      [`${P}/pricing`]: { body: page({ title: "Plans and prices", body: `${words(150, "plans")} Pro costs ${price} a month, billed monthly.`, links: ["/"] }) },
+      [`${P}/robots.txt`]: { type: "text/plain", body: `User-agent: *\nAllow: /\nSitemap: ${P}/sitemap.xml\n` },
+      [`${P}/sitemap.xml`]: { type: "application/xml", body: `<urlset><url><loc>${P}/</loc></url><url><loc>${P}/pricing</loc></url></urlset>` },
+      "http://priced.test/": { location: `${P}/` },
+    });
+  const facts = [
+    { text: "Pro costs $29 a month. [source: https://priced.test/pricing]", status: "sourced" },
+    { text: "Team costs $79 a month.", status: "sourced" },
+    { text: "Enterprise costs $999 a month.", status: "to-confirm" },
+  ];
+
+  test("prices on file are the sourced facts' prices", () => {
+    assert.deepEqual(factPrices(facts), ["$29", "$79"]);
+  });
+
+  test("a pricing page that shows none of the prices on file", async () => {
+    const result = await runAudit(`${P}/`, { fetch: site("$39"), factPrices: factPrices(facts) });
+    const finding = result.findings.find((item) => item.id === "price-differs")!;
+    assert.deepEqual(finding.pages, [{ url: `${P}/pricing`, detail: "the page says $39; facts.md says $29, $79" }]);
+    // The same price written another way agrees.
+    const agreeing = await runAudit(`${P}/`, { fetch: site("$29.00"), factPrices: factPrices(facts) });
+    assert.equal(agreeing.findings.find((item) => item.id === "price-differs"), undefined);
+    // With no prices on file there is nothing to compare.
+    const unknown = await runAudit(`${P}/`, { fetch: site("$39") });
+    assert.equal(unknown.findings.find((item) => item.id === "price-differs"), undefined);
   });
 });
 

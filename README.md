@@ -103,8 +103,19 @@ did (pages now hidden from search engines, broken, gone or new). It checks:
   alt text, share picture, language and hreflang, broken links inside the
   site and a sample of those going out, key pages more than three clicks
   deep, orphan and thin pages, sitemap coverage, missing prices.
+- **Content:** near-copies of the same page, articles with no date, an
+  old one or no author, two pages competing for the same search (with
+  Search Console).
+- **Ready for AI answers:** pages that open with a preamble instead of the
+  answer, articles with no question-shaped headings or no sources,
+  comparisons with no table, pages that name a key page's subject without
+  linking to it, and a pricing page whose prices aren't those in
+  `facts.md`.
 - **Structured data:** valid JSON-LD, the properties each type needs, and
-  whether prices, FAQ questions, names and headlines match the page.
+  whether prices, FAQ questions, names and headlines match the page; the
+  business named on the home page with its official profiles, articles
+  with an author and date, breadcrumbs, and FAQ markup where a page
+  answers questions under question headings.
 - **Google's view** (optional, with Search Console): every page's visits and
   showings in the last 28 days against the 28 before, pages not indexed,
   pages losing clicks, searches that show you but aren't clicked.

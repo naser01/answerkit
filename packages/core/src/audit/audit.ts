@@ -64,6 +64,8 @@ export type AuditOptions = {
   outgoing?: number;
   /** For tests: the crawl's clock. */
   clock?: CrawlClock;
+  /** Prices in the fact base (facts.md), to check the pricing page against (factPrices()). */
+  factPrices?: string[];
 };
 
 const OUTGOING_SAMPLE = 30;
@@ -103,7 +105,7 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
     outgoing: options.outgoing ?? (options.fetch ? 0 : OUTGOING_SAMPLE),
     clock: options.clock,
   });
-  const checks = runChecks(crawl);
+  const checks = runChecks(crawl, { factPrices: options.factPrices });
   const previous = options.previous && new URL(options.previous.site).host.replace(/^www\./, "") === new URL(crawl.site).host.replace(/^www\./, "") ? options.previous : null;
   if (crawl.requests?.stopped === "time") checks.notes.push(`The crawl stopped at its time limit after ${crawl.pages.length} pages; the next audit carries on from what's on file.`);
   if (crawl.requests?.stopped === "server") checks.notes.push(`The site kept asking the crawl to slow down, so it stopped after ${crawl.pages.length} pages.`);

@@ -199,7 +199,7 @@ export function readPage(html: string, url: string): PageFacts {
   const byLine = main.match(/^by\s+(\p{Lu}[\p{L}'.-]+(?:\s+\p{Lu}[\p{L}'.-]+){0,3})/mu)?.[1];
   const author = authorName(ldAuthor) ?? metaNamed("author", "article:author") ?? (byline ? textOf(byline[2]).replace(/^by\s+/i, "").slice(0, 80) || null : null) ?? byLine ?? null;
 
-  const prices = [...new Set([...main.matchAll(PRICES)].map((match) => match[0].replace(/\s+/g, " ").trim()))].slice(0, 20);
+  const prices = pricesIn(main).slice(0, 20);
   const firstHeading = h1[0] ?? "";
   const opening = main
     .split("\n")
@@ -210,7 +210,12 @@ export function readPage(html: string, url: string): PageFacts {
   return { version: FACTS_VERSION, titles, descriptions, canonicals, robotsMeta, h1, lang, hreflang, links, words, fingerprint, visibleText, jsShell, jsonLd, otherMarkup, images, shareImage, resources, headings, tables, dates, author, prices, opening, simhash: simhash(wordList) };
 }
 
-const PRICES = /(?:[$€£¥₹]\s?\d[\d,.]*(?:\s?(?:k|m))?|\b\d[\d,.]*\s?(?:usd|eur|gbp|aed|sar|€|£)\b)/gi;
+const PRICES = /(?:[$€£¥₹]\s?\d[\d,.]*(?:\s?(?:k|m)\b)?|\b\d[\d,.]*\s?(?:usd|eur|gbp|aed|sar|€|£)(?![\p{L}]))/giu;
+
+/** Prices in a text, as written ("$29", "1,299 EUR"), each once. */
+export function pricesIn(text: string): string[] {
+  return [...new Set([...text.matchAll(PRICES)].map((match) => match[0].replace(/\s+/g, " ").trim().replace(/[.,]$/, "")))];
+}
 
 /** The first value under a key, anywhere in parsed JSON-LD. */
 function findKey(value: unknown, key: string, depth = 0): unknown {

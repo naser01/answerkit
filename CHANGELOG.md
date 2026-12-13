@@ -114,6 +114,23 @@ audit's crawl kept on file, and its fix list in order of what is at stake.
   several main headings; images without alt text; pages with no share
   picture. robots.txt's Content-Signal and Content-Usage lines are
   reported, not counted as faults (`AuditResult.robots.aiUse`).
+- More checked about content and readiness for AI answers: near-copies
+  (by the similarity hash, and length within 20%); articles with no date,
+  last dated over two years ago, or with no author; pages that open with
+  a preamble instead of the answer; articles with no question-shaped
+  headings or, at 600 words or more, no links to sources; comparison
+  pages with no table; pages that name a key page's subject without
+  linking to it (kept per page in the crawl, so an unchanged page keeps
+  what was found); a pricing page whose prices aren't those of the
+  sourced facts in `facts.md` (`factPrices`, `runAudit`'s `factPrices`);
+  and, with Search Console, two pages competing for the same search
+  (`SearchAudit.competing`; the home page with the brand's own name is
+  left out). Structured data: the home page's organisation without
+  links to its profiles, articles without author or date (both under
+  `structured-data-recommended`, which doesn't mark a page as having a
+  problem), pages below the top level without breadcrumbs, question
+  headings without FAQ markup, and home page markup that names no
+  organisation.
 - A page's facts now carry its images, share picture, its own scripts and
   stylesheets, h2 and h3 headings, tables, dates, author, prices, opening
   lines and a similarity hash of its text (`simhash`, for near-copies);

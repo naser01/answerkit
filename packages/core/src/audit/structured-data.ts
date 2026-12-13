@@ -66,6 +66,14 @@ export function showsPrice(visibleText: string, price: unknown) {
   return forms.some((form) => new RegExp(`(^|[^\\d.,])${form.replace(/[.\s  ]/g, (char) => (char === "." ? "\\." : "\\s"))}(?![\\d]|[.,]\\d)`).test(visibleText));
 }
 
+const depthOf = (url: string) => {
+  try {
+    return new URL(url).pathname.split("/").filter(Boolean).length;
+  } catch {
+    return 0;
+  }
+};
+
 const ORGANIZATIONS = new Set(["Organization", "Corporation", "LocalBusiness", "ProfessionalService", "OnlineBusiness", "OnlineStore", "Store", "NGO", "EducationalOrganization", "MedicalBusiness", "Restaurant"]);
 const ARTICLES = new Set(["Article", "BlogPosting", "NewsArticle", "TechArticle", "Report"]);
 
@@ -73,13 +81,23 @@ export function checkStructuredData(pages: { url: string; kind: PageKind; facts:
   const invalid: Problem[] = [];
   const incomplete: Problem[] = [];
   const mismatch: Problem[] = [];
+  const recommended: Problem[] = [];
+  const noBreadcrumbs: Problem[] = [];
+  const noFaq: Problem[] = [];
   const affected = new Set<string>();
   let home: { url: string; facts: PageFacts } | null = null;
+  let homeOrganization = false;
 
   for (const page of pages) {
     if (page.kind === "home") home = page;
+    const allTypes = page.facts.jsonLd.flatMap((block) => (block.error ? [] : jsonLdItems(block.value).flatMap(typesOf)));
+    // Breadcrumbs show where a page sits; they matter for pages below the top level.
+    if (depthOf(page.url) >= 2 && !allTypes.includes("BreadcrumbList")) noBreadcrumbs.push({ url: page.url, detail: "" });
+    const questions = (page.facts.headings ?? []).filter((heading) => /\?\s*$/.test(heading.text));
+    if (questions.length >= 3 && !allTypes.includes("FAQPage") && !allTypes.includes("QAPage")) noFaq.push({ url: page.url, detail: `${questions.length} questions as headings` });
     const visible = page.facts.visibleText;
     const missing = (type: string, keys: string[]) => incomplete.push({ url: page.url, detail: `${type} is missing ${keys.join(" and ")}` });
+    const leavesOut = (type: string, keys: string[]) => recommended.push({ url: page.url, detail: `${type} leaves out ${keys.join(" and ")}` });
 
     const checkOffer = (offer: Item, owner: string) => {
       const types = typesOf(offer);
@@ -113,6 +131,10 @@ export function checkStructuredData(pages: { url: string; kind: PageKind; facts:
         const types = typesOf(item);
         const name = text(item.name);
         if (types.some((type) => ORGANIZATIONS.has(type)) && !name) missing(types[0], ["name"]);
+        if (page.kind === "home" && types.some((type) => ORGANIZATIONS.has(type))) {
+          homeOrganization = true;
+          if (!has(item, "sameAs")) leavesOut(types[0], ["sameAs (links to your official profiles)"]);
+        }
         if (types.includes("LocalBusiness") && !has(item, "address")) missing("LocalBusiness", ["address"]);
         if (types.includes("Product")) {
           if (!name) missing("Product", ["name"]);
@@ -140,6 +162,8 @@ export function checkStructuredData(pages: { url: string; kind: PageKind; facts:
           const headline = text(item.headline);
           if (!headline) missing(types[0], ["headline"]);
           else if (!visiblySays(visible, headline)) mismatch.push({ url: page.url, detail: `${types[0]} headline "${headline.slice(0, 80)}" isn't on the page` });
+          const lacking = ["author", "datePublished"].filter((key) => !has(item, key));
+          if (lacking.length) leavesOut(types[0], lacking);
         }
         if (types.includes("BreadcrumbList") && !asList(item.itemListElement).length) missing("BreadcrumbList", ["itemListElement"]);
         if (types.includes("Event")) {
@@ -184,6 +208,50 @@ export function checkStructuredData(pages: { url: string; kind: PageKind; facts:
       why: "Without them the markup isn't eligible for rich results and says less than it could.",
       fix: "Add the missing properties listed for each page.",
       pages: group(incomplete),
+    });
+  }
+  if (recommended.length) {
+    findings.push({
+      id: "structured-data-recommended",
+      severity: "low",
+      scope: "pages",
+      title: "Structured data leaves out properties that help.",
+      why: "These aren't required, but they are what search engines and assistants use to tell who is behind a page: the business's official profiles, an article's author and date.",
+      fix: "Add the properties listed for each page.",
+      pages: group(recommended),
+    });
+  }
+  if (noBreadcrumbs.length) {
+    findings.push({
+      id: "breadcrumbs-missing",
+      severity: "low",
+      scope: "pages",
+      title: "Pages below the top level have no breadcrumb markup.",
+      why: "Breadcrumbs (BreadcrumbList) tell search engines where a page sits in the site, and Google shows that path in results instead of a bare address.",
+      fix: "Add a BreadcrumbList JSON-LD block to the template of these pages, naming each level from the home page down.",
+      pages: group(noBreadcrumbs).map(({ url }) => ({ url })),
+    });
+  }
+  if (noFaq.length) {
+    findings.push({
+      id: "faq-markup-missing",
+      severity: "low",
+      scope: "pages",
+      title: "Pages answer questions under question headings, with no FAQ markup.",
+      why: "FAQPage markup states each question and its answer in a form machines read without guessing; assistants and search features can use it directly.",
+      fix: "Add a FAQPage JSON-LD block with each question and the answer exactly as the page shows it.",
+      pages: group(noFaq),
+    });
+  }
+  if (home && home.facts.jsonLd.length && !homeOrganization && !home.facts.otherMarkup) {
+    findings.push({
+      id: "structured-data-none",
+      severity: "low",
+      scope: "pages",
+      title: "The home page's structured data doesn't say who the business is.",
+      why: "Organization markup (your name, logo, site and profiles) helps search engines and assistants identify the business behind the site.",
+      fix: 'Add a JSON-LD block with "@type": "Organization" and your name, url, logo and sameAs links to your official profiles.',
+      pages: [{ url: home.url }],
     });
   }
   if (home && !home.facts.jsonLd.length && !home.facts.otherMarkup) {

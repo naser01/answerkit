@@ -1,6 +1,6 @@
 import { classify, type PageKind } from "../site.ts";
-import { pageKey, type CrawledPage, type CrawlResult } from "./crawl.ts";
-import { noindexOf } from "./page.ts";
+import { pageKey, subjectOf, type CrawledPage, type CrawlResult } from "./crawl.ts";
+import { noindexOf, pricesIn } from "./page.ts";
 import { CRAWLERS, decidingRule, isAllowed, type CrawlerKind } from "./robots.ts";
 import { checkStructuredData } from "./structured-data.ts";
 
@@ -65,6 +65,29 @@ const SLOW_MS = 2000;
 const HEAVY_BYTES = 1_000_000;
 const MAX_CLICKS = 3;
 const MAX_DESCRIPTION = 160;
+const NEAR_COPY_BITS = 8;
+const OLD_DAYS = 730;
+/** An article: under a blog-like folder, or marked up as one. */
+const ARTICLE_PATH = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:blog|news|articles?|guides?|insights|resources|posts?|learn|journal|stories)\/[^/]+/i;
+const ARTICLE_TYPE = /"@type"\s*:\s*(?:\[[^\]]*)?"(?:Article|BlogPosting|NewsArticle|TechArticle)"/;
+const isArticle = (page: CrawledPage, pathname: string) => ARTICLE_PATH.test(pathname) || (page.facts?.jsonLd ?? []).some((block) => ARTICLE_TYPE.test(block.raw));
+/** An opening that warms up instead of answering. */
+const PREAMBLE = /^(?:welcome to\b|in today's\b|in this (?:article|post|guide|blog)\b|are you (?:looking|wondering|struggling|tired)\b|have you ever\b|imagine\b|when it comes to\b|it's no secret\b|let's (?:face it|dive in)\b|if you're like most\b|look no further\b)/i;
+const QUESTION = /\?\s*$|^(?:how|what|why|when|where|which|who|can|does|do|is|are|should|will)\b/i;
+const bitsApart = (value: number) => {
+  let count = 0;
+  for (let rest = value >>> 0; rest; rest &= rest - 1) count++;
+  return count;
+};
+const sameHost = (a: string, b: string) => {
+  try {
+    return new URL(a).host.replace(/^www\./, "") === new URL(b).host.replace(/^www\./, "");
+  } catch {
+    return false;
+  }
+};
+/** A price as a whole number: "$29.99" → "29", "1.299,00 €" → "1299". */
+const priceNumber = (price: string) => price.replace(/[.,]\d{1,2}(?!\d)(?=\D*$)/, "").replace(/\D/g, "").replace(/^0+(?=\d)/, "");
 
 const path = (url: string) => {
   try {
@@ -84,7 +107,15 @@ const shownOn = (host: string) => (url: string) => {
   }
 };
 
-export function runChecks(crawl: CrawlResult): AuditChecks {
+/** What the checks can compare the site with: prices in the fact base (facts.md), as written there. */
+export type CheckContext = { factPrices?: string[] };
+
+/** The prices stated in the fact base's sourced facts. */
+export function factPrices(facts: { text: string; status: string }[]): string[] {
+  return [...new Set(facts.filter((fact) => fact.status === "sourced").flatMap((fact) => pricesIn(fact.text)))];
+}
+
+export function runChecks(crawl: CrawlResult, context: CheckContext = {}): AuditChecks {
   const findings: AuditFinding[] = [];
   const notes: string[] = [];
   // Findings about robots.txt, sitemaps, crawler access and https concern the whole site.
@@ -799,6 +830,146 @@ export function runChecks(crawl: CrawlResult): AuditChecks {
       fix: "Each language version should list every version, including itself, with valid codes and working addresses.",
       pages: hreflangProblems,
     });
+  }
+
+  /* ---------- Content, and readiness for AI answers ---------- */
+
+  // Near-copies: similar text (8 of 64 bits or fewer apart) and similar length (within 20%).
+  const comparable = indexablePages.filter((page) => page.facts!.simhash && page.facts!.words >= 100).sort((a, b) => a.facts!.words - b.facts!.words);
+  const halves = comparable.map((page) => [parseInt(page.facts!.simhash!.slice(0, 8), 16) >>> 0, parseInt(page.facts!.simhash!.slice(8), 16) >>> 0]);
+  const copiesOf = new Map<CrawledPage, Set<CrawledPage>>();
+  for (let first = 0; first < comparable.length; first++) {
+    for (let second = first + 1; second < comparable.length && comparable[second].facts!.words <= comparable[first].facts!.words * 1.25; second++) {
+      if (bitsApart(halves[first][0] ^ halves[second][0]) + bitsApart(halves[first][1] ^ halves[second][1]) > NEAR_COPY_BITS) continue;
+      for (const [one, other] of [[comparable[first], comparable[second]], [comparable[second], comparable[first]]]) copiesOf.set(one, (copiesOf.get(one) ?? new Set()).add(other));
+    }
+  }
+  if (copiesOf.size) {
+    add({
+      id: "near-copies",
+      severity: "medium",
+      title: "Pages that are near-copies of each other.",
+      why: "Search engines keep one of a set of near-copies and drop the rest, and assistants have nothing to tell them apart by; the pages compete instead of adding up.",
+      fix: "Make each page say what only it can (its own place, product or question), or merge the copies into one page and redirect the others to it.",
+      pages: list([...copiesOf.keys()], (page) => `near-copy of ${[...copiesOf.get(page)!].slice(0, 3).map((other) => shown(other.finalUrl)).join(", ")}`),
+    });
+  }
+
+  const startedAt = Date.parse(crawl.startedAt) || 0;
+  const articles = indexablePages.filter((page) => isArticle(page, path(page.finalUrl)));
+  const undated = articles.filter((page) => page.facts!.dates && !page.facts!.dates.published && !page.facts!.dates.modified);
+  if (undated.length) {
+    add({
+      id: "article-undated",
+      severity: "low",
+      title: "Articles don't say when they were written or updated.",
+      why: "Readers, search engines and assistants weigh how current a page is; with no date they can't tell, and fresher pages win.",
+      fix: "Show the date it was published and the date it was last updated on each article, and put them in its structured data (datePublished, dateModified).",
+      pages: list(undated),
+    });
+  }
+  const old = articles.filter((page) => {
+    const latest = page.facts!.dates?.modified ?? page.facts!.dates?.published;
+    return Boolean(latest && startedAt - Date.parse(latest) > OLD_DAYS * 86_400_000);
+  });
+  if (old.length) {
+    add({
+      id: "article-old",
+      severity: "low",
+      title: "Articles last updated more than two years ago.",
+      why: "Searchers and assistants prefer current answers; a page that looks out of date is passed over even when it's still right.",
+      fix: "Check each one: correct what has changed and show the new date. A page that needs rewriting belongs in the content plan as a refresh.",
+      pages: list(old, (page) => `last dated ${page.facts!.dates!.modified ?? page.facts!.dates!.published}`),
+    });
+  }
+  const anonymous = articles.filter((page) => page.facts!.author === null);
+  if (anonymous.length) {
+    add({
+      id: "article-no-author",
+      severity: "low",
+      title: "Articles don't say who wrote them.",
+      why: "A named author with a known background is one of the things search engines and assistants weigh when choosing what to trust and cite.",
+      fix: "Show the author's name on each article, linked to a short page about them, and add author to its structured data.",
+      pages: list(anonymous),
+    });
+  }
+  const preamble = indexablePages.filter((page) => (isArticle(page, path(page.finalUrl)) || KEY_KINDS.includes(kindOf(page))) && PREAMBLE.test(page.facts!.opening ?? ""));
+  if (preamble.length) {
+    add({
+      id: "opening-preamble",
+      severity: "low",
+      title: "Pages open with a preamble instead of the answer.",
+      why: "Assistants quote the sentences that answer the question, and they look for them first at the top; an opening that warms up says nothing they can use.",
+      fix: "Start with the answer or the offer in one or two plain sentences, then explain.",
+      pages: list(preamble, (page) => `"${(page.facts!.opening ?? "").slice(0, 60)}…"`),
+    });
+  }
+  const noQuestions = articles.filter((page) => {
+    const sections = (page.facts!.headings ?? []).filter((heading) => heading.level === 2);
+    return sections.length >= 4 && !sections.some((heading) => QUESTION.test(heading.text));
+  });
+  if (noQuestions.length) {
+    add({
+      id: "headings-not-questions",
+      severity: "low",
+      title: "Articles have no headings phrased as the questions people ask.",
+      why: "People ask assistants questions; a heading that asks the question, with the answer under it, is the easiest part of a page to find and quote.",
+      fix: "Phrase some section headings as the questions buyers ask (\"How much does X cost?\"), each answered in the first sentence below it.",
+      pages: list(noQuestions, (page) => `${(page.facts!.headings ?? []).filter((heading) => heading.level === 2).length} sections`),
+    });
+  }
+  const untabled = indexablePages.filter((page) => kindOf(page) === "compare" && page.facts!.tables === 0);
+  if (untabled.length) {
+    add({
+      id: "compare-no-table",
+      severity: "low",
+      title: "Comparison pages have no table.",
+      why: "A table is the clearest way to set options side by side, and assistants lift comparisons from tables more readily than from paragraphs.",
+      fix: "Add a table comparing the options on the points buyers decide by (price, what's included, who it suits).",
+      pages: list(untabled),
+    });
+  }
+  const unsourced = articles.filter((page) => page.facts!.words >= 600 && !page.facts!.links.some((link) => /^https?:\/\//.test(link) && !sameHost(link, page.finalUrl)));
+  if (unsourced.length) {
+    add({
+      id: "no-sources",
+      severity: "low",
+      title: "Long articles name no sources.",
+      why: "Claims with a source are easier to trust and to check; assistants favour pages that show where their facts come from.",
+      fix: "Link to the studies, data or official pages behind the article's main claims.",
+      pages: list(unsourced, (page) => `${page.facts!.words} words, no links to other sites`),
+    });
+  }
+  const mentioning = indexablePages.filter((page) => (page.mentions ?? []).some((target) => byUrl.get(target)?.status === 200));
+  if (mentioning.length) {
+    add({
+      id: "unlinked-mentions",
+      severity: "low",
+      title: "Pages name a key page's subject without linking to it.",
+      why: "A link where the subject comes up tells readers and crawlers where the full answer is, and tells search engines which page is about it.",
+      fix: "Turn the first mention on each page into a link to the page about it.",
+      pages: list(mentioning, (page) =>
+        (page.mentions ?? [])
+          .filter((target) => byUrl.get(target)?.status === 200)
+          .slice(0, 3)
+          .map((target) => `"${subjectOf(byUrl.get(target)!)}" (${shown(target)})`)
+          .join(", "),
+      ),
+    });
+  }
+  const onFile = new Set((context.factPrices ?? []).map(priceNumber).filter(Boolean));
+  if (onFile.size) {
+    const differing = indexablePages.filter((page) => kindOf(page) === "pricing" && (page.facts!.prices ?? []).length && !(page.facts!.prices ?? []).some((price) => onFile.has(priceNumber(price))));
+    if (differing.length) {
+      add({
+        id: "price-differs",
+        severity: "medium",
+        title: "The pricing page's prices aren't the prices in facts.md.",
+        why: "Assistants repeat what the page says. If the page or the fact base is out of date, buyers are quoted the wrong price, and drafts built from facts.md will disagree with the site.",
+        fix: "Find which is right. Correct the page, or correct facts.md (with its source) so drafts quote the same price.",
+        pages: list(differing, (page) => `the page says ${(page.facts!.prices ?? []).slice(0, 4).join(", ")}; facts.md says ${(context.factPrices ?? []).slice(0, 4).join(", ")}`),
+      });
+    }
   }
 
   /* ---------- Structured data ---------- */
