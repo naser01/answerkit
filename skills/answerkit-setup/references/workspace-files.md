@@ -41,6 +41,8 @@ Run it again at any time: it adds missing files and never overwrites.
 | `cache/` | Locks; on this computer, the scheduled run's script and its output, `run.log` (git-ignored) | The command |
 | `keywords/keywords.json`, `keywords.md` | Keyword data: monthly searches, cost per click, difficulty, top results | `answerkit keywords` |
 | `crawlers/<date>.md`, `.json` | An AI crawler report from access logs | `answerkit crawlers` |
+| `llms/llms.txt`, `llms-full.txt`, `robots.txt` | The site's llms.txt, its key pages in one file, and robots.txt with the owner's choice for AI crawlers; `sources.json` and `report.md` say where each line comes from | `answerkit llms` |
+| `llms/notes.md` | The owner's own notes for llms.txt, put in as written (optional) | Owner |
 | `keywords/topics.json` | Topics found for the plan, each with where its evidence comes from, the seeds, and the ideas left out and why | `answerkit topics` |
 | `fixes/fixes.json`, `fixes/<date>-<name>.md` | The fix-a-day queue, and each day's fix with its exact change | `answerkit fixes` |
 | `content/<piece>/images/` | The piece's cover and charts (SVG), with `images.json` (alt text); PNG copies are made when sending, never kept here | `answerkit images` |
@@ -78,6 +80,10 @@ bing: https://example.com/  # optional: the site in Bing Webmaster Tools
 keywords:                     # optional: where keyword data counts searches
   location: United States
   language: en
+llms:                         # llms.txt and what AI may do with the pages
+  ai_answers: yes             # asked in the interview, never guessed
+  ai_training: no
+  send: ask                   # ask: a draft pull request; auto: committed without asking; off
 ```
 
 A check stops before any call that could take spending past either cap.

@@ -13,7 +13,11 @@ import type { SearchAuditPost } from "../src/audit/search.ts";
 import { saveCrawl } from "../src/audit/store.ts";
 import { brandFromTitles, buildLlms, checkLlmsLinks, cleanOpening, llmsKind, LLMS_DIR, pageName, saveLlms, statedFacts, traceLlms } from "../src/llms/build.ts";
 import { clip, llmsLinks, parseLlms } from "../src/llms/format.ts";
-import { parseFacts } from "../src/workspace/formats.ts";
+import { buildLlmsFull, pageAsMarkdown } from "../src/llms/full.ts";
+import { robotsForAi, withoutBlock } from "../src/llms/robots.ts";
+import { markdownCopy } from "../src/publishing/publish.ts";
+import { staticPage } from "../src/publishing/static.ts";
+import { parseFacts, parseSettings } from "../src/workspace/formats.ts";
 import { initWorkspace } from "../src/workspace/init.ts";
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "answerkit-llms-"));
@@ -244,5 +248,70 @@ describe("the format and the links", () => {
     assert.equal(cleanOpening({ opening: "Last updated 2 December 2026 What Foreword does Foreword helps businesses quote.", headings: [{ level: 2, text: "What Foreword does" }] }), "Foreword helps businesses quote.");
     assert.equal(brandFromTitles(["Pricing - Foreword", "About - Foreword", "Foreword", "Blog - Foreword"]), "Foreword");
     assert.equal(brandFromTitles(["Pricing", "About us"]), null);
+  });
+});
+
+describe("llms-full.txt, Markdown copies and robots.txt", () => {
+  test("a page's main content as Markdown, without its navigation", () => {
+    const markdown = pageAsMarkdown("<html><body><nav><a href='/'>Home</a></nav><main><h1>Pricing</h1><p>Plans for teams.</p><h2>Plans</h2><ul><li>Solo: $9</li><li>Team: $29</li></ul><table><tr><th>Plan</th><th>Price</th></tr><tr><td>Solo</td><td>$9</td></tr></table></main><footer>Footer</footer></body></html>");
+    assert.equal(markdown, "# Pricing\n\nPlans for teams.\n\n## Plans\n\n- Solo: $9\n- Team: $29\n\nPlan | Price\nSolo | $9");
+  });
+
+  test("llms-full.txt holds the listed pages' own text, in the file's order, not the optional ones", async () => {
+    const dir = await workspace("full");
+    const piece = path.join(dir, "content", "p2");
+    fs.mkdirSync(piece, { recursive: true });
+    fs.writeFileSync(path.join(piece, "draft.md"), "---\ntitle: Reminders that work\ndescription: When to send them.\n---\n\n# Reminders that work\n\nSend the first reminder a day after the due date, the second a week later, and call after two weeks. Studios that do this get paid sooner.\n\n## The wording\n\nKeep it short.\n");
+    fs.writeFileSync(path.join(piece, "publish.json"), JSON.stringify({ piece: "p2", publishDate: "2026-12-14", targets: {}, baseline: [], rechecks: [], live: { url: `${S}/blog/reminders`, date: "2026-12-14", indexnow: null } }));
+    const build = await buildLlms(dir, { cited: new Map() });
+    const full = await buildLlmsFull(dir, build, { fetch: fetcher(site()) });
+    assert.match(full.text, /^# Acme\n\n> Invoicing for small design studios/);
+    assert.ok(!full.text.includes("How Acme handles your data"), "Optional pages are left out");
+    const order = [...full.text.matchAll(/^Source: (\S+)$/gm)].map((match) => match[1].replace(S, ""));
+    assert.deepEqual(order.slice(0, 2), ["/features", "/pricing"]);
+    assert.ok(order.includes("/blog/reminders"), "the published piece, from its draft");
+    assert.match(full.text, /## Reminders that work\n\nSource: https:\/\/llms\.test\/blog\/reminders\n\nSend the first reminder[^\n]*\n\n### The wording\n\nKeep it short\./);
+    assert.match(full.text, /## Pricing\n\nSource: https:\/\/llms\.test\/pricing\n\nPlans from \$29 a month\./, "the page's own heading isn't repeated");
+    assert.equal(full.pages.length, order.length);
+  });
+
+  test("robots.txt: the owner's choice for AI crawlers in a block of its own, the rest of the file as it was", () => {
+    const live = "User-agent: *\nDisallow: /admin\n\nUser-agent: GPTBot\nDisallow: /private\n\nSitemap: https://llms.test/sitemap.xml\n";
+    const none = robotsForAi(live, { answers: null, training: null }, S, { llms: true, full: false });
+    assert.ok(none.text.startsWith(live.trim()));
+    assert.doesNotMatch(none.text, /User-agent: (OAI|Claude|Perplexity|CCBot)/, "no crawler named until the owner chooses");
+    assert.match(none.text, /# A summary of the site for AI: https:\/\/llms\.test\/llms\.txt\n# End of Answerkit's lines\n$/);
+    assert.ok(none.notes.some((note) => /isn't chosen yet/.test(note)));
+
+    const chosen = robotsForAi(live, { answers: true, training: false }, S, { llms: true, full: true });
+    assert.match(chosen.text, /# AI assistants reading pages to answer people: allowed\nUser-agent: OAI-SearchBot\n(User-agent: [^\n]+\n)*Disallow: \/admin\n/, "the site's own rules for everyone, kept for them");
+    assert.match(chosen.text, /# AI makers training models: not allowed\nUser-agent: ClaudeBot\n(User-agent: [^\n]+\n)*Disallow: \/\n/);
+    assert.ok(!/# AI makers[^#]*User-agent: GPTBot/.test(chosen.text), "a crawler the file already names is left as the owner set it");
+    assert.ok(chosen.notes.some((note) => /already names GPTBot/.test(note)));
+    assert.match(chosen.text, /Content-Signal: ai-input=yes, ai-train=no/);
+    assert.doesNotMatch(chosen.text, /User-agent: (Googlebot|Bingbot)/);
+    // Again: the block is replaced, not added twice.
+    const again = robotsForAi(chosen.text, { answers: true, training: false }, S, { llms: true, full: true });
+    assert.equal(again.text, chosen.text);
+    assert.equal(again.changed, false);
+    assert.equal(withoutBlock(chosen.text).trim(), live.trim());
+    // No robots.txt at all: one that lets everyone in, then the block.
+    assert.match(robotsForAi(null, { answers: false, training: false }, S, { llms: true, full: false }).text, /^User-agent: \*\nAllow: \/\n\n# Answerkit/);
+  });
+
+  test("answerkit.yaml's llms settings", () => {
+    const base = "format: 1\nassistants: [openai-luna-web]\n";
+    assert.deepEqual(parseSettings(base).value.llms, { aiAnswers: null, aiTraining: null, send: "ask" });
+    assert.deepEqual(parseSettings(`${base}llms:\n  ai_answers: yes\n  ai_training: false\n  send: auto\n`).value.llms, { aiAnswers: true, aiTraining: false, send: "auto" });
+    const bad = parseSettings(`${base}llms:\n  ai_answers: maybe\n  send: always\n`);
+    assert.equal(bad.value.llms?.aiAnswers, null);
+    assert.equal(bad.issues.filter((issue) => issue.level === "problem").length, 2);
+  });
+
+  test("a static page the kit publishes has its Markdown copy beside it, named in its head", () => {
+    const page = staticPage({ title: "T", heading: "H", description: "D", language: "en", canonical: `${S}/h/`, schema: null, html: "<p>x</p>", home: S, brand: "Acme", markdown: "index.md" });
+    assert.match(page, /<link rel="alternate" type="text\/markdown" href="index\.md">/);
+    assert.equal(markdownCopy("How it works", "Body text.\n"), "# How it works\n\nBody text.\n");
+    assert.equal(markdownCopy("How it works", "# Its own title\n\nBody.\n"), "# Its own title\n\nBody.\n");
   });
 });

@@ -1,5 +1,5 @@
 import path from "node:path";
-import { appendLog, auditTarget, buildLlms, checkLlmsLinks, httpFetcher, latestCrawl, saveLlms } from "@answerkit/core";
+import { appendLog, auditTarget, buildLlms, buildLlmsFull, checkLlmsLinks, httpFetcher, latestCrawl, loadWorkspace, robotsForAi, saveLlms } from "@answerkit/core";
 import { CliError, workspaceFrom } from "./commands.ts";
 import type { Style } from "./terminal.ts";
 
@@ -19,8 +19,13 @@ export async function llms(options: { dir?: string; offline?: boolean; json?: bo
   } catch {
     local = false;
   }
-  const links = options.offline ? null : await checkLlmsLinks(build.text, { crawl: latestCrawl(workspace)?.crawl ?? null, fetch: httpFetcher({ allowLocal: local }) });
-  const saved = saveLlms(workspace, build, links);
+  const crawl = latestCrawl(workspace)?.crawl ?? null;
+  const fetch = httpFetcher({ allowLocal: local });
+  const links = options.offline ? null : await checkLlmsLinks(build.text, { crawl, fetch });
+  const full = options.offline ? null : await buildLlmsFull(workspace, build, { fetch });
+  const settings = loadWorkspace(workspace).settings.llms ?? { aiAnswers: null, aiTraining: null };
+  const robots = build.site ? robotsForAi(crawl?.robots.state === "present" ? crawl.robots.text : null, { answers: settings.aiAnswers, training: settings.aiTraining }, build.site, { llms: true, full: Boolean(full?.pages.length) }) : null;
+  const saved = saveLlms(workspace, build, links, new Date(), { full, robots });
   const linkCount = build.sections.reduce((sum, section) => sum + section.links.length, 0);
   const dead = (links ?? []).filter((link) => link.status !== 200);
   const problems = build.issues.filter((issue) => issue.level === "problem");
@@ -35,7 +40,9 @@ export async function llms(options: { dir?: string; offline?: boolean; json?: bo
   for (const issue of build.issues) console.log(`  ${issue.level === "problem" ? style.bold("Problem") : "Warning"}: ${issue.message}`);
   for (const link of dead.slice(0, 10)) console.log(`  ${style.bold("Doesn't answer")}: ${link.url} (${link.status || link.error || "no answer"})`);
   if (!saved.changes.first && (saved.changes.added.length || saved.changes.removed.length)) console.log(`Since the last time: ${saved.changes.added.length} added, ${saved.changes.removed.length} removed.`);
-  console.log(`Written to ${shown(saved.file)}; where each line comes from: ${shown(path.join(path.dirname(saved.file), "report.md"))}`);
+  if (full) console.log(`llms-full.txt: ${full.pages.length} page${full.pages.length === 1 ? "" : "s"} in one file (${Math.round(full.text.length / 1000)} kB).`);
+  for (const note of robots?.notes ?? []) console.log(style.dim(`robots.txt: ${note}`));
+  console.log(`Written to ${shown(path.dirname(saved.file))}${path.sep} (llms.txt${full ? ", llms-full.txt" : ""}${robots?.changed ? ", robots.txt" : ""}); where each line comes from: ${shown(path.join(path.dirname(saved.file), "report.md"))}`);
   if (build.site) console.log(style.dim(`Serve it as plain text at ${build.site}/llms.txt.`));
   return problems.length || dead.length ? 1 : 0;
 }

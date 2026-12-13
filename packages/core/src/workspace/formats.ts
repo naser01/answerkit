@@ -49,6 +49,12 @@ export type Settings = {
   images: { covers: "svg" | "none"; charts: boolean; colors: string[] };
   /** The one-line offer to host it on Growth Avenue, at four moments; false turns it off everywhere. */
   offers: boolean;
+  /**
+   * llms.txt and what AI may do with the pages: may assistants read them to answer people, may AI makers train on them
+   * (null: not chosen, so robots.txt names no AI crawler), and how the files reach the site (ask: a draft pull request;
+   * auto: committed without asking; off: written in the workspace only). Always set by parseSettings.
+   */
+  llms?: { aiAnswers: boolean | null; aiTraining: boolean | null; send: "ask" | "auto" | "off" };
 };
 
 const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -100,6 +106,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keywords: { location: "United States", language: null, research: true, maxDifficulty: 60, minVolume: 10 },
   images: { covers: "svg", charts: true, colors: [] },
   offers: true,
+  llms: { aiAnswers: null, aiTraining: null, send: "ask" },
 };
 
 const LANGUAGE = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i;
@@ -444,9 +451,35 @@ export function parseSettings(text: string): Parsed<Settings> {
     }
   }
 
+  reader.known.add("llms");
+  const llms: NonNullable<Settings["llms"]> = { aiAnswers: null, aiTraining: null, send: "ask" };
+  const rawLlms = obj.llms;
+  if (rawLlms !== undefined && rawLlms !== null) {
+    if (typeof rawLlms !== "object" || Array.isArray(rawLlms)) {
+      reader.problem("`llms` should hold `ai_answers`, `ai_training` or `send`.");
+    } else {
+      const llmsReader = new Reader(rawLlms as Bag, "llms: ", issues);
+      const yesNo = (key: string): boolean | null => {
+        llmsReader.known.add(key);
+        const value = (rawLlms as Bag)[key];
+        if (value === undefined || value === null || value === "") return null;
+        if (typeof value === "boolean") return value;
+        if (typeof value === "string" && /^(yes|no)$/i.test(value)) return value.toLowerCase() === "yes";
+        llmsReader.problem(`\`${key}\` is "${String(value)}".`, "Use yes or no.");
+        return null;
+      };
+      llms.aiAnswers = yesNo("ai_answers");
+      llms.aiTraining = yesNo("ai_training");
+      const send = (llmsReader.text("send") || "ask").toLowerCase();
+      if (send === "ask" || send === "auto" || send === "off") llms.send = send;
+      else llmsReader.problem(`\`send\` is "${send}".`, "Use ask (a draft pull request), auto (committed without asking) or off.");
+      llmsReader.unknownFields();
+    }
+  }
+
   reader.unknownFields();
   return {
-    value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule, analytics, bing, keywords, images, offers },
+    value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule, analytics, bing, keywords, images, offers, llms },
     issues,
   };
 }

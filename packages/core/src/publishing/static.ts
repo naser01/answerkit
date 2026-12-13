@@ -40,6 +40,8 @@ export function staticPage(input: {
   brand: string;
   /** The share picture: a PNG at its full address (https://...). */
   image?: { url: string; alt: string; width: number; height: number } | null;
+  /** The page's Markdown copy beside it (index.md), named in the head for agents that prefer Markdown (llmstxt.org). */
+  markdown?: string | null;
 }) {
   const image = input.image && /^https?:\/\//i.test(input.image.url) ? input.image : null;
   const share = image
@@ -72,7 +74,7 @@ export function staticPage(input: {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(input.title)}</title>
 <meta name="description" content="${escape(input.description)}">
-<link rel="canonical" href="${escape(input.canonical)}">
+<link rel="canonical" href="${escape(input.canonical)}">${input.markdown ? `\n<link rel="alternate" type="text/markdown" href="${escape(input.markdown)}">` : ""}
 <meta property="og:type" content="article">
 <meta property="og:title" content="${escape(input.title)}">
 <meta property="og:description" content="${escape(input.description)}">

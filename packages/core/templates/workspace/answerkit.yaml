@@ -61,6 +61,14 @@ caps:
 # footer). false turns it off everywhere.
 # offers: false
 
+# llms.txt, a summary of the site for AI (npx answerkit llms), and what AI
+# may do with your pages, stated in robots.txt. Asked at setup, never
+# assumed: until both are set, robots.txt names no AI crawler.
+# llms:
+#   ai_answers: yes            # may AI assistants read your pages to answer people?
+#   ai_training: no            # may AI makers train their models on them?
+#   send: ask                  # ask: a draft pull request when it changes; auto: commit it without asking; off: only here
+
 # Images for each piece: a cover drawn in the site's colours, and charts
 # from the draft's tables of numbers (npx answerkit images). Free.
 # images:

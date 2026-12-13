@@ -213,6 +213,12 @@ const placing = (body: string, figure: (image: PlacedImage) => string) => (place
   }).html;
 
 /** Sends an approved piece to one target as a draft, records it, and schedules its re-checks. */
+/** A static page's Markdown copy: the draft's text, under its heading. */
+export function markdownCopy(heading: string, body: string) {
+  const text = body.replace(/^\s+/, "");
+  return `${/^#\s/.test(text) ? text.trimEnd() : `# ${heading}\n\n${text.trimEnd()}`}\n`;
+}
+
 export async function publishPiece(workspace: string, id: string, target: Target, options: PublishOptions = {}) {
   const now = options.now ?? new Date();
   const plan = loadPlan(workspace);
@@ -281,6 +287,7 @@ export async function publishPiece(workspace: string, id: string, target: Target
               home: loaded.profile.site || "/",
               brand: loaded.profile.name,
               image: shareImage,
+              markdown: "index.md",
             }),
           }
         : undefined;
@@ -313,7 +320,8 @@ export async function publishPiece(workspace: string, id: string, target: Target
         // Sent before to this branch: reuse it (to push it, or open its pull request).
         reuse: existing?.targets.repo?.branch === `answerkit/${id}`.slice(0, 80),
         file: staticFile,
-        extra: asHtml ? [...outgoing.images.map((image) => ({ path: besidePage(image.file), text: image.svg })), ...(shareImage && pageCover?.png ? [{ path: besidePage("cover.png"), text: pageCover.png.png }] : [])] : undefined,
+        // Beside the page: its Markdown copy (the draft, which passed the editor), then its images.
+        extra: asHtml ? [{ path: besidePage("index.md"), text: markdownCopy(title, draft.body) }, ...outgoing.images.map((image) => ({ path: besidePage(image.file), text: image.svg })), ...(shareImage && pageCover?.png ? [{ path: besidePage("cover.png"), text: pageCover.png.png }] : [])] : undefined,
         images: asHtml ? undefined : withPng(outgoing.images).map((image) => ({ file: image.file, kind: image.kind, alt: image.alt, ...(image.table !== undefined ? { table: image.table } : {}), png: image.png.png, pngName: image.pngName })),
       });
       result = {

@@ -248,6 +248,24 @@ what the kit knows.
   section, "Files for AI and agents", with the live llms.txt too.
   `runAudit` takes `agentFiles` (on for a real site; off with a fake
   fetcher unless asked), `declaredDoors` and `repo`.
+- `answerkit llms` also writes `llms/llms-full.txt`: the pages llms.txt
+  lists outside "Optional", in its order, each under its name and address
+  with its main content as Markdown (navigation, scripts and forms left
+  out; nothing added), the kit's own pieces from their drafts; at most 40
+  pages and 400 kB. And `llms/robots.txt`: the site's robots.txt as it is,
+  with the kit's lines in one block at the end that a later run replaces:
+  the AI crawlers that read pages to answer people and those that gather
+  pages for training, each allowed or not as the owner chose (the site's
+  own rules for everyone kept for the allowed ones), the same choice as a
+  `Content-Signal` line, and a line pointing to the llms files. The choice
+  is `llms: ai_answers` and `ai_training` in answerkit.yaml (new), asked at
+  setup and never assumed: until both are set, no crawler is named. Search
+  engines are never touched, and a crawler the file already names is left
+  as the owner set it.
+- A static page the kit publishes has its Markdown copy beside it
+  (`index.md`, the draft that passed the editor) and names it in its head
+  (`<link rel="alternate" type="text/markdown">`), as llmstxt.org
+  suggests.
 - Fixed: an audit that stopped at its page limit no longer calls a page
   an orphan, since the pages linking to it may not have been read.
 - Fixed: Search Console is asked only about pages meant to be indexed, so

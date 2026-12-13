@@ -27,6 +27,8 @@ than anything drafted from the website.
 7. Is anything on the website out of date: prices, services, people?
 8. Can an AI agent or a developer use anything of yours: an API, an MCP
    server, an integration? Where does it answer?
+9. May AI assistants read your pages to answer people's questions? May AI
+   companies train their models on them?
 
 ## Recording the answers
 
@@ -45,3 +47,7 @@ than anything drafted from the website.
 - 8 goes under `for_agents` in `profile.yaml`: a `name`, the `url` where it
   answers and a one-line `about`. The audit checks each answers, and
   llms.txt lists it. Nothing there if the answer is no.
+- 9 goes in `answerkit.yaml` under `llms:` as `ai_answers` and
+  `ai_training`, each yes or no. Never guess these: without them,
+  robots.txt names no AI crawler. Say that saying no to answers keeps the
+  pages out of assistants' answers.

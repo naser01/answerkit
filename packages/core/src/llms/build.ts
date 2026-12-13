@@ -17,6 +17,8 @@ import { parseDraft } from "../writing/draft.ts";
 import { claimMarkers, normaliseMarker } from "../writing/editor.ts";
 import { DRAFT_FILE, pieceDir } from "../writing/pieces.ts";
 import type { Door, DoorKind } from "./doors.ts";
+import type { LlmsFull } from "./full.ts";
+import type { RobotsForAi } from "./robots.ts";
 import { clip, linkName, llmsLinks, oneLine, parseLlms } from "./format.ts";
 
 /* ---------------------------------------------------------------
@@ -29,7 +31,7 @@ import { clip, linkName, llmsLinks, oneLine, parseLlms } from "./format.ts";
    --------------------------------------------------------------- */
 
 export const LLMS_DIR = "llms";
-export const LLMS_FILES = { text: "llms.txt", sources: "sources.json", report: "report.md", notes: "notes.md" } as const;
+export const LLMS_FILES = { text: "llms.txt", full: "llms-full.txt", robots: "robots.txt", sources: "sources.json", report: "report.md", notes: "notes.md" } as const;
 
 export type LlmsSource =
   | { kind: "page"; url: string; field: "description" | "opening" | "title" | "none" }
@@ -537,7 +539,9 @@ const sourceWords = (source: LlmsSource) => {
   }
 };
 
-export function llmsReport(build: LlmsBuild, checks: { links: LinkCheck[] | null; changes: LlmsChanges }, now = new Date()) {
+export type LlmsExtras = { full?: LlmsFull | null; robots?: RobotsForAi | null };
+
+export function llmsReport(build: LlmsBuild, checks: { links: LinkCheck[] | null; changes: LlmsChanges } & LlmsExtras, now = new Date()) {
   const linkCount = build.sections.reduce((sum, section) => sum + section.links.length, 0);
   const dead = (checks.links ?? []).filter((link) => link.status !== 200);
   const problems = build.issues.filter((issue) => issue.level === "problem");
@@ -573,6 +577,17 @@ export function llmsReport(build: LlmsBuild, checks: { links: LinkCheck[] | null
         ? [...checks.changes.added.map((url) => `- Added: ${url}`), ...checks.changes.removed.map((url) => `- Removed: ${url}`)]
         : ["No link added or removed since it was last written."]),
     "",
+    ...(checks.full
+      ? ["## llms-full.txt", "", `${checks.full.pages.length} page${checks.full.pages.length === 1 ? "" : "s"} in one file (${Math.round(checks.full.text.length / 1000)} kB), each its own text as Markdown.`, ...checks.full.skipped.map((item) => `- Left out: ${item.url} (${item.reason})`), ""]
+      : ["## llms-full.txt", "", "Not written this time (it reads each page, so it needs the links checked: run without --offline).", ""]),
+    ...(checks.robots
+      ? ["## robots.txt", "", checks.robots.changed ? "A new robots.txt is in llms/robots.txt: the site's own file as it is, with the kit's lines in a block of their own at the end." : "The site's robots.txt already says this.", ...checks.robots.notes.map((note) => `- ${note}`), ""]
+      : []),
+    "## Where they go",
+    "",
+    `- llms.txt${checks.full ? " and llms-full.txt" : ""}: as plain text at the site's root (${build.site || "the site"}/llms.txt).`,
+    ...(checks.robots?.changed ? ["- robots.txt: in place of the site's own."] : []),
+    "",
     "## Where each line comes from",
     "",
     ...build.sources.map((item) => `- Line ${item.line}: ${sourceWords(item.source)}`),
@@ -582,7 +597,7 @@ export function llmsReport(build: LlmsBuild, checks: { links: LinkCheck[] | null
 }
 
 /** Saves the file, its sources and its report in the workspace (llms/); returns what changed since the last time. */
-export function saveLlms(workspace: string, build: LlmsBuild, links: LinkCheck[] | null, now = new Date()) {
+export function saveLlms(workspace: string, build: LlmsBuild, links: LinkCheck[] | null, now = new Date(), extras: LlmsExtras = {}) {
   const dir = path.join(workspace, LLMS_DIR);
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, LLMS_FILES.text);
@@ -595,6 +610,8 @@ export function saveLlms(workspace: string, build: LlmsBuild, links: LinkCheck[]
   const changes = llmsChanges(previous, build.text);
   fs.writeFileSync(file, build.text);
   fs.writeFileSync(path.join(dir, LLMS_FILES.sources), `${JSON.stringify({ writtenAt: now.toISOString(), basis: build.basis, sources: build.sources, links }, null, 2)}\n`);
-  fs.writeFileSync(path.join(dir, LLMS_FILES.report), llmsReport(build, { links, changes }, now));
+  if (extras.full) fs.writeFileSync(path.join(dir, LLMS_FILES.full), extras.full.text);
+  if (extras.robots) fs.writeFileSync(path.join(dir, LLMS_FILES.robots), extras.robots.text);
+  fs.writeFileSync(path.join(dir, LLMS_FILES.report), llmsReport(build, { links, changes, ...extras }, now));
   return { file, changes, changed: previous !== build.text };
 }
