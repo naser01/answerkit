@@ -210,6 +210,14 @@ list in order of what is at stake.
   links to check; none with a fake fetcher) and `clock`.
 - Fixed: an audit that stopped at its page limit no longer calls a page
   an orphan, since the pages linking to it may not have been read.
+- Fixed: Search Console is asked only about pages meant to be indexed, so
+  a login page the site marks noindex is no longer listed as missing from
+  Google ("Google hasn't indexed some of the site's pages", no longer "key
+  pages"). With Search Console connected but no visits yet, the order says
+  so instead of "no search data". What is at stake for a group of pages
+  counts the links among them ("are linked from 13 pages on the site"),
+  not only links from outside the group, which made a group that is most
+  of the site read "aren't linked from other pages".
 - Fixed: a site reached through a redirect from the address typed
   (example.com to www.example.com) no longer reports its sitemap and its
   links to the home page as redirecting. Finding details name the host

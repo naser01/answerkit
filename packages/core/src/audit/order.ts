@@ -267,8 +267,13 @@ export function orderFindings(inputs: OrderInputs): AuditOrder {
     if (hasSearch) {
       parts.push(impressions ? `${one ? "was" : "were"} shown ${plural(impressions, "time")} in Google Search and visited ${plural(clicks, "time")} in the last 28 days` : `${one ? "wasn't" : "weren't"} shown in Google Search in the last 28 days`);
     } else {
-      const links = new Set(urls.flatMap((url) => (crawl.linkedFrom[crawled.get(url)?.finalUrl ?? url] ?? []).filter((source) => !urls.includes(source)))).size;
-      parts.push(links ? `${one ? "is" : "are"} linked from ${plural(links, "other page")}` : `${one ? "isn't" : "aren't"} linked from other pages`);
+      // The pages linking to them, each page's links to itself left out (for a group, its own pages count: they may be most of the site).
+      const links = new Set(urls.flatMap((url) => {
+        const target = crawled.get(url)?.finalUrl ?? url;
+        return (crawl.linkedFrom[target] ?? []).filter((source) => source !== target && source !== url);
+      })).size;
+      if (one) parts.push(links ? `is linked from ${plural(links, "other page")}` : "isn't linked from other pages");
+      else parts.push(links ? `are linked from ${plural(links, "page")} on the site` : "aren't linked from any page");
     }
     if (citations) parts.push(`cited ${plural(citations, "time")} by AI answers in the last check`);
     const text = `${subject} ${parts.join(", and ")}.`;
@@ -334,9 +339,10 @@ export function orderFindings(inputs: OrderInputs): AuditOrder {
   }
   items.sort((a, b) => b.score - a.score || BADNESS[b.badness].weight - BADNESS[a.badness].weight || a.id.localeCompare(b.id));
 
+  const noVisits = Boolean(search) && !hasSearch;
   const explanation = hasSearch
     ? `Ordered by what is at stake: each page's visits from Google in the last 28 days and the times it was shown (Search Console), with its place in the site (its kind, depth and the links to it) counted at the site's own rate, so a page hidden by a fault isn't put last${cited.size ? ", and the times AI answers cited it" : ""}; then by how bad the fault is (can't be found, content hidden, weakened, polish) and how sure the check is.`
-    : `Ordered by each page's place in the site, as there is no search data: its kind (home, pricing, services and other key pages first), how deep it is and how many pages link to it${cited.size ? ", and the times AI answers cited it" : ""}; then by how bad the fault is (can't be found, content hidden, weakened, polish) and how sure the check is. With Search Console connected (search_console in answerkit.yaml), the order would follow real visits from Google.`;
+    : `Ordered by each page's place in the site, as ${noVisits ? "Search Console has no visits or showings for the site in the last 28 days" : "there is no search data"}: its kind (home, pricing, services and other key pages first), how deep it is and how many pages link to it${cited.size ? ", and the times AI answers cited it" : ""}; then by how bad the fault is (can't be found, content hidden, weakened, polish) and how sure the check is.${noVisits ? "" : " With Search Console connected (search_console in answerkit.yaml), the order would follow real visits from Google."}`;
   return { basis: hasSearch ? "search" : "site", explanation, items };
 }
 

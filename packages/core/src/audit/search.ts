@@ -162,7 +162,7 @@ export function searchFindings(search: SearchAudit): AuditFinding[] {
       id: "not-indexed",
       severity: "high",
       scope: "pages",
-      title: "Google hasn't indexed some key pages.",
+      title: "Google hasn't indexed some of the site's pages.",
       why: "A page that isn't in Google's index can't appear in Google Search or in AI answers built on it.",
       fix: "Fix what Search Console's URL Inspection reports for each page, then ask it to index the page again.",
       pages: notIndexed.map((item) => ({ url: item.url, detail: item.coverage })),

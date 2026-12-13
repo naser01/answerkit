@@ -163,9 +163,11 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
   let searchError: string | null = null;
   if (options.searchConsole && !target.local) {
     try {
-      // Inspected first: new pages, then key pages; then the rest by how often Google showed them.
-      const live = checks.pages.filter((page) => page.status === 200 && page.words !== null);
-      const fresh = (changes?.changes ?? []).filter((change) => change.kind === "new" || change.kind === "back").map((change) => change.url);
+      // Inspected first: new pages, then key pages; then the rest by how often Google showed them. Only pages meant to be indexed:
+      // a login page the site marks noindex isn't missing from Google.
+      const live = checks.pages.filter((page) => page.status === 200 && page.words !== null && !page.labels.some((label) => /^(Not indexable|Canonical points to)/.test(label)));
+      const meant = new Set(live.map((page) => page.url));
+      const fresh = (changes?.changes ?? []).filter((change) => (change.kind === "new" || change.kind === "back") && meant.has(change.url)).map((change) => change.url);
       const keyPages = live.filter((page) => page.kind !== "other" && page.kind !== "blog").map((page) => page.url);
       search = await searchAudit(options.searchConsole, [...fresh, ...keyPages], { post: options.searchPost, now: options.now, others: live.map((page) => page.url) });
       checks.findings.push(...searchFindings(search));

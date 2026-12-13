@@ -70,7 +70,7 @@ export function printAudit(result: AuditResult, style: Style) {
   console.log(`  Crawlers: ${blocked.length ? `${blocked.map((crawler) => crawler.token).join(", ")} can't read everything` : "search and AI crawlers can read the site"}`);
   if (result.order) {
     const { items, basis } = result.order;
-    if (items.length) console.log(`\nWhat to fix first, by ${basis === "search" ? "what is at stake in Google's numbers" : "each page's place in the site (no search data)"}:`);
+    if (items.length) console.log(`\nWhat to fix first, by ${basis === "search" ? "what is at stake in Google's numbers" : `each page's place in the site (${result.search ? "no visits in Search Console yet" : "no search data"})`}:`);
     items.slice(0, SHOWN).forEach((item, index) => {
       const badness = BADNESS[item.badness].words.padEnd(14);
       console.log(`  ${String(index + 1).padStart(2)}. ${item.badness === "unfindable" || item.badness === "hidden" ? style.bold(badness) : badness} ${item.title}`);

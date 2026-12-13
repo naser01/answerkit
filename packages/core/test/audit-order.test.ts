@@ -135,6 +135,20 @@ describe("the fix list in order of what is at stake", () => {
     assert.equal(order.items[0].stake.clicks, null);
   });
 
+  test("Search Console connected but no visits yet: the order says so, and a group's links count its own pages", async () => {
+    const empty: SearchAuditPost = async (url) => (url.includes("urlInspection") ? { inspectionResult: { indexStatusResult: { verdict: "NEUTRAL", coverageState: "URL is unknown to Google" } } } : { rows: [] });
+    const result = (await auditSite(S, { fetch: fetcher(site()), now: NOW, searchConsole: "sc-domain:order.test", searchPost: empty })).result;
+    assert.equal(result.order!.basis, "site");
+    assert.match(result.order!.explanation, /as Search Console has no visits or showings for the site in the last 28 days/);
+    assert.doesNotMatch(result.order!.explanation, /search_console in answerkit\.yaml/);
+    // Every page unknown to Google: the group is most of the site, and its pages link to each other.
+    const unindexed = result.order!.items.find((item) => item.finding === "not-indexed")!;
+    assert.match(unindexed.stake.text, /^These \d+ pages \(with the home, pricing, service pages\) are linked from \d+ pages on the site\.$/);
+    // Pages the site itself marks noindex aren't asked about: they aren't missing from Google.
+    const listed = result.findings.find((finding) => finding.id === "not-indexed")!.pages.map((page) => page.url);
+    assert.ok(!listed.includes(`${S}/about`) && !listed.includes(`${S}/guides/big-guide`), listed.join(" "));
+  });
+
   test("the report opens with what to fix first, the rest after", async () => {
     const result = await audit();
     const markdown = auditMarkdown(result, "audit/2026-12-10.json");
