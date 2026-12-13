@@ -133,7 +133,10 @@ not one per page. With no search data the order follows the site's shape
 (key pages, depth, links), and the report says so. The score is a readiness assessment, not a ranking
 prediction. The answerkit-audit skill adds the judgement (do key pages
 answer the buyer questions? do they agree with the fact base?) and can
-open the mechanical fixes as a pull request.
+open the mechanical fixes as a pull request. `npx answerkit fixes --next`
+makes one a day: with the site's repository set up, titles,
+descriptions, structured data, redirects, robots.txt and sitemap.xml go
+as draft pull requests; elsewhere, steps with the exact text.
 
 ### Your first check
 

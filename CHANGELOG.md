@@ -154,6 +154,24 @@ list in order of what is at stake.
   engines (not 200, noindex, a canonical elsewhere: `published-hidden`)
   or when no page links to it or the sitemap leaves it out
   (`published-unlinked`). `runAudit` takes `published`.
+- More fixes made as draft pull requests, with the site's repository set
+  up: a page's title or description in its own file (a static HTML file
+  at its address, or the Markdown file its address names, by file name or
+  by the header's slug or permalink, and only when it shows the page's
+  title; when the template adds " | Brand", the header gets the page's
+  own part, so the whole stays within 60 characters); structured data in
+  a static page's head (the organisation, breadcrumbs named by each
+  level's page, FAQ markup from the page's own questions and answers);
+  and redirects for addresses that no longer work, to the live page whose
+  address shares most of its words or else its parent, added before any
+  catch-all in the site's `_redirects`, `netlify.toml`, `vercel.json`
+  or `.htaccess` (one pull request for all of them). With no redirects
+  file, the steps give each host's lines. A file Answerkit can't be sure
+  of (two that could make the page, a value over several lines) goes as
+  steps, saying why. Fixes read the page from the crawl on file before
+  fetching it, and changes start from the repository's base branch, never
+  the owner's checkout. `sendChangesToRepo` and `repoSnapshot` are new;
+  robots.txt and sitemap.xml now replace a file already there.
 - A page's facts now carry its images, share picture, its own scripts and
   stylesheets, h2 and h3 headings, tables, dates, author, prices, opening
   lines and a similarity hash of its text (`simhash`, for near-copies);

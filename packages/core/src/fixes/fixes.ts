@@ -2,14 +2,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { AUDIT_DIR, type AuditResult } from "../audit/audit.ts";
 import { SEVERITIES } from "../audit/checks.ts";
+import type { CrawledPage } from "../audit/crawl.ts";
+import { matchKey } from "../audit/order.ts";
+import { noindexOf } from "../audit/page.ts";
+import { latestCrawl } from "../audit/store.ts";
 import { allPublished } from "../publishing/publish.ts";
-import { publishToRepo } from "../publishing/repo.ts";
+import { repoSnapshot, sendChangesToRepo, type RepoChange, type RepoSnapshot } from "../publishing/repo.ts";
 import { readablePage } from "../safe-fetch.ts";
 import type { Fetcher } from "../site.ts";
 import { localDay } from "../tracking/run.ts";
 import { appendLog } from "../workspace/files.ts";
 import { slugify } from "../workspace/sources.ts";
 import { loadWorkspace } from "../workspace/load.ts";
+import { breadcrumbJsonLd, faqFrom, faqJsonLd, markdownHeader, pageFile, redirectFor, redirectLines, redirectsChange, servedFolder, setHead, setHeader } from "./site-files.ts";
 
 /**
  * A fix a day. The latest audit's findings, most severe first and one
@@ -178,10 +183,33 @@ function sitemapXml(audit: AuditResult, extra: string[]) {
 }
 
 const fence = (language: string, text: string) => `\`\`\`${language}\n${text.trimEnd()}\n\`\`\``;
+const jsonLdBlock = (value: unknown) => `<script type="application/ld+json">\n${JSON.stringify(value, null, 2)}\n</script>`;
+const DESCRIPTION_KEYS = ["description", "excerpt", "summary", "metaDescription", "meta_description"];
+/** Most templates add the brand after the title; the page's own part without it. */
+const withoutBrand = (title: string, brand: string) => title.replace(new RegExp(`\\s*[|\\-–—:·]\\s*${brand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`, "i"), "").trim();
+const cut = (text: string, max: number) => (text.length <= max ? text : text.slice(0, max + 1).replace(/\s+\S*$/, "").trim());
+
+/**
+ * The title to put in a Markdown page's header. When the site's template
+ * adds to it (" | Brand"), the header gets the page's own part, short
+ * enough that the whole title stays within 60 characters. Null when the
+ * template's addition leaves too little room, or nothing would change.
+ */
+export function headerTitle(shown: string, current: string, suggested: string, brand: string): string | null {
+  let value = suggested.trim();
+  if (current && shown && shown !== current && shown.toLowerCase().includes(current.toLowerCase())) {
+    const room = 60 - (shown.length - current.length);
+    if (room < 20) return null;
+    value = cut(withoutBrand(value, brand), room);
+  } else {
+    value = cut(value, 60);
+  }
+  return value && value !== current ? value : null;
+}
 
 export type MakeFixOptions = {
   now?: Date;
-  /** Reads a page live, for its current title and text. */
+  /** Reads a page live, for its current title and text when the crawl on file doesn't have it. */
   fetcher?: Fetcher;
   suggest?: Suggest | null;
   /** Push the branch and open a draft pull request (the schedule's publish targets include repo). */
@@ -189,7 +217,15 @@ export type MakeFixOptions = {
   repoFetcher?: typeof fetch;
 };
 
-/** Makes the next open fix (or the one named): writes fixes/<date>-<name>.md, and a draft pull request where it can. */
+/**
+ * Makes the next open fix (or the one named): writes fixes/<date>-<name>.md
+ * with the exact change, and, when the site's repository is set up, makes
+ * the change there as a draft pull request: robots.txt and sitemap.xml in
+ * a static site's folder; a page's title or description in its own file
+ * (a static HTML file, or a Markdown file's header); structured data in a
+ * static page's head; redirects for addresses that no longer work, in the
+ * redirects file the site has.
+ */
 export async function makeFix(workspace: string, options: MakeFixOptions & { id?: string } = {}) {
   const now = options.now ?? new Date();
   const { data } = syncFixes(workspace, now);
@@ -202,16 +238,68 @@ export async function makeFix(workspace: string, options: MakeFixOptions & { id?
   const live = allPublished(workspace).flatMap((item) => (item.live ? [item.live.url] : []));
   let costUsd = 0;
   const change: string[] = [];
+  /** A whole file for a static site's folder (robots.txt, sitemap.xml). */
   let file: { path: string; text: string } | null = null;
+  /** Files in the repository, changed, and a line on each for the pull request. */
+  const edits: RepoChange[] = [];
+  const summary: string[] = [];
+  /** Other open fixes this one settles (one redirects file covers every broken address). */
+  const covers: string[] = [];
 
-  const pageFacts = async () => {
-    if (!record.url || !options.fetcher) return null;
+  const repo = loaded.settings.publish.repo;
+  let snapshot: RepoSnapshot | null = null;
+  let repoNote: string | null = null;
+  const openRepo = () => {
+    if (!snapshot && repo && !repoNote) {
+      try {
+        snapshot = repoSnapshot(path.resolve(workspace, repo.path), repo.base ?? undefined);
+      } catch (error) {
+        repoNote = `The repository couldn't be read: ${(error as Error).message}`;
+      }
+    }
+    return snapshot;
+  };
+
+  // The crawl on file has every page's title, description, headings and opening lines.
+  const crawl = latestCrawl(workspace)?.crawl ?? null;
+  const crawled = new Map<string, CrawledPage>();
+  for (const page of crawl?.pages ?? []) for (const address of [page.url, page.finalUrl]) if (!crawled.has(matchKey(address))) crawled.set(matchKey(address), page);
+  const keptPage = (url: string) => {
+    const page = crawled.get(matchKey(url));
+    return page?.status === 200 && page.facts ? page : null;
+  };
+  const pageFacts = async (url = record.url) => {
+    if (!url) return null;
+    const kept = keptPage(url)?.facts;
+    if (kept) return { url, title: kept.titles[0] ?? "", description: kept.descriptions[0] ?? "", headings: [...kept.h1, ...(kept.headings ?? []).map((heading) => heading.text)], text: kept.opening || kept.visibleText || "", h1: kept.h1[0] ?? "" };
+    if (!options.fetcher) return null;
     try {
-      const page = await options.fetcher(record.url);
-      return { url: record.url, ...readablePage(page.html, 4000) };
+      const page = await options.fetcher(url);
+      const read = readablePage(page.html, 4000);
+      return { url, ...read, h1: page.html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1]?.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() ?? "" };
     } catch {
       return null;
     }
+  };
+  const seenOf = (url: string) => {
+    const kept = keptPage(url)?.facts;
+    return kept ? { title: kept.titles[0] ?? "", h1: kept.h1[0] ?? "" } : null;
+  };
+  /** The pages a template's fix covers. */
+  const templatePages = () => audit.order?.items.find((item) => item.id === record.id)?.pages.map((page) => page.url) ?? [];
+  /** Adds a structured data block to each page's own file, on a static site. */
+  const addToHeads = (blocks: { url: string; json: unknown }[], what: string) => {
+    if (repo?.format !== "html" || !openRepo()) return;
+    for (const block of blocks.slice(0, 50)) {
+      const seen = seenOf(block.url);
+      const found = seen && pageFile(snapshot!, block.url, seen, { format: "html", contentDir: repo.contentDir });
+      const updated = found && setHead(found.text, { jsonLd: block.json });
+      if (found && updated) {
+        edits.push({ path: found.file, text: updated });
+        summary.push(`\`${found.file}\`: ${what} added to its head.`);
+      }
+    }
+    if (!edits.length) repoNote ??= "The pages' own files weren't found for sure in the repository, so this goes as steps.";
   };
 
   switch (record.finding) {
@@ -233,31 +321,159 @@ export async function makeFix(workspace: string, options: MakeFixOptions & { id?
     }
     case "structured-data-none": {
       const json = { "@context": "https://schema.org", "@type": "Organization", name: brand, url: loaded.profile.site || site, ...(loaded.profile.summary ? { description: loaded.profile.summary } : {}) };
-      change.push(`Add this to the <head> of ${record.url ?? "the home page"}; add "logo" and "sameAs" (links to the official profiles) if you have them:`, "", fence("html", `<script type="application/ld+json">\n${JSON.stringify(json, null, 2)}\n</script>`));
+      change.push(`Add this to the <head> of ${record.url ?? "the home page"}; add "logo" and "sameAs" (links to the official profiles) if you have them:`, "", fence("html", jsonLdBlock(json)));
+      addToHeads([{ url: record.url ?? `${site}/`, json }], "the organisation's structured data");
+      break;
+    }
+    case "breadcrumbs-missing": {
+      const urls = record.url ? [record.url] : templatePages();
+      const nameOf = (address: string) => {
+        const kept = keptPage(address)?.facts;
+        return kept ? kept.h1[0] || withoutBrand(kept.titles[0] ?? "", brand) || null : null;
+      };
+      const blocks = urls.flatMap((url) => {
+        const json = breadcrumbJsonLd(url, nameOf, brand);
+        return json ? [{ url, json }] : [];
+      });
+      if (!blocks.length) {
+        change.push(record.how);
+        break;
+      }
+      change.push(
+        record.url
+          ? `Add this to the <head> of ${record.url}: the path from the home page down, each level named as its page names itself:`
+          : `Add a block like this to the template of these pages (this one is for ${blocks[0].url}), each level named as its page names itself:`,
+        "",
+        fence("html", jsonLdBlock(blocks[0].json)),
+      );
+      addToHeads(blocks, "breadcrumb markup");
+      break;
+    }
+    case "faq-markup-missing": {
+      if (!record.url) {
+        change.push(record.how);
+        break;
+      }
+      // The questions and answers exactly as the page shows them: from its own file on a static site, else the live page.
+      let html: string | null = null;
+      const seen = seenOf(record.url);
+      const own = repo?.format === "html" && seen && openRepo() ? pageFile(snapshot!, record.url, seen, { format: "html", contentDir: repo.contentDir }) : null;
+      if (own) html = own.text;
+      else if (options.fetcher) {
+        try {
+          html = (await options.fetcher(record.url)).html;
+        } catch {
+          html = null;
+        }
+      }
+      const items = html ? faqFrom(html) : [];
+      if (items.length < 2) {
+        change.push(record.how);
+        break;
+      }
+      const json = faqJsonLd(items);
+      change.push(`Add this to the <head> of ${record.url}: each question and its answer as the page shows them. Change it whenever the answers on the page change.`, "", fence("html", jsonLdBlock(json)));
+      addToHeads([{ url: record.url, json }], `FAQ markup (${items.length} questions)`);
+      break;
+    }
+    case "broken-pages": {
+      const broken = ((audit.findings.find((finding) => finding.id === "broken-pages")?.pages ?? []) as { url: string; detail?: string }[]).filter((page) => {
+        try {
+          return new URL(page.url).origin === new URL(site).origin && !new URL(page.url).search;
+        } catch {
+          return false;
+        }
+      });
+      const livePaths = (crawl?.pages ?? []).filter((page) => page.status === 200 && page.facts && !noindexOf(page.facts, page.xRobotsTag)).map((page) => new URL(page.finalUrl).pathname);
+      const redirects = broken.flatMap((page) => {
+        const from = new URL(page.url).pathname;
+        const to = redirectFor(from, livePaths);
+        return to ? [{ from, to }] : [];
+      });
+      if (!redirects.length) {
+        change.push(record.how);
+        break;
+      }
+      change.push("Send each address that no longer works to the page that took its place, with a permanent (301) redirect, then change the site's own links to point to the new address:", "", ...redirects.map((item) => `- ${item.from} → ${item.to}`));
+      const left = broken.filter((page) => !redirects.some((item) => item.from === new URL(page.url).pathname));
+      if (left.length) change.push("", "No live page fits these; restore them, or remove the links to them and their sitemap entries:", "", ...left.map((page) => `- ${page.url}${page.detail ? ` (${page.detail})` : ""}`));
+      const made = repo && openRepo() ? redirectsChange(snapshot!, redirects, repo.format === "html" ? servedFolder(repo.contentDir) : null) : null;
+      if (made) {
+        edits.push({ path: made.path, text: made.text });
+        summary.push(`\`${made.path}\`: ${made.added.length} permanent redirect${made.added.length === 1 ? "" : "s"}, first, so no catch-all rule comes before them.`);
+      } else {
+        const lines = redirectLines(redirects);
+        change.push("", "As your host writes them:", "", "Netlify or Cloudflare Pages (`_redirects`):", "", fence("text", lines.netlify), "", "Vercel (`vercel.json`):", "", fence("json", lines.vercel), "", "Apache (`.htaccess`):", "", fence("apache", lines.apache), "", "Nginx:", "", fence("nginx", lines.nginx));
+        if (repo && snapshot) repoNote ??= "The repository has no redirects file (`_redirects`, `netlify.toml`, `vercel.json` or `.htaccess`), so this goes as steps.";
+      }
+      const redirected = new Set(redirects.map((item) => item.from));
+      covers.push(...data.fixes.filter((other) => other.finding === "broken-pages" && other.id !== record.id && other.url && redirected.has(new URL(other.url).pathname)).map((other) => other.id));
       break;
     }
     case "title-long":
     case "title-missing":
     case "title-duplicate":
     case "description-missing":
+    case "description-long":
+    case "description-duplicate":
     case "h1-missing": {
       const page = await pageFacts();
-      if (page) {
-        let suggestion = plainSuggestion(page, brand);
-        if (options.suggest) {
-          try {
-            const made = await options.suggest(page, brand);
-            costUsd += made.costUsd;
-            suggestion = { title: made.title || suggestion.title, description: made.description || suggestion.description };
-          } catch {}
-        }
-        const now_ = record.finding.startsWith("title") ? `Its title now: "${page.title || "(none)"}"${record.detail ? ` (${record.detail})` : ""}.` : record.finding === "description-missing" ? "It has no meta description." : "It has no <h1>.";
-        change.push(now_, "");
-        if (record.finding === "h1-missing") change.push(`Add one main heading at the top of the content, such as:`, "", fence("html", `<h1>${suggestion.title.replace(/\s*\|.*$/, "")}</h1>`));
-        else if (record.finding === "description-missing") change.push("Add to the page's <head>:", "", fence("html", `<meta name="description" content="${suggestion.description.replace(/"/g, "&quot;")}">`));
-        else change.push("Change the page's title to (about 60 characters, the main words first):", "", fence("html", `<title>${suggestion.title}</title>`));
-      } else {
+      if (!page) {
         change.push(record.how);
+        break;
+      }
+      let suggestion = plainSuggestion(page, brand);
+      if (options.suggest) {
+        try {
+          const made = await options.suggest(page, brand);
+          costUsd += made.costUsd;
+          suggestion = { title: made.title || suggestion.title, description: made.description || suggestion.description };
+        } catch {}
+      }
+      const isTitle = record.finding.startsWith("title");
+      const isDescription = record.finding.startsWith("description");
+      const detail = record.detail ? ` (${record.detail})` : "";
+      const current = isTitle
+        ? `Its title now: "${page.title || "(none)"}"${detail}.`
+        : record.finding === "description-missing"
+          ? "It has no meta description."
+          : isDescription
+            ? `Its description now: "${page.description}"${detail}.`
+            : "It has no <h1>.";
+      change.push(current, "");
+      if (record.finding === "h1-missing") change.push(`Add one main heading at the top of the content, such as:`, "", fence("html", `<h1>${suggestion.title.replace(/\s*\|.*$/, "")}</h1>`));
+      else if (record.finding === "description-missing") change.push("Add to the page's <head>:", "", fence("html", `<meta name="description" content="${suggestion.description.replace(/"/g, "&quot;")}">`));
+      else if (isDescription) change.push("Change the page's description to (about 150 characters, what this page offers in plain words):", "", fence("html", `<meta name="description" content="${suggestion.description.replace(/"/g, "&quot;")}">`));
+      else change.push("Change the page's title to (about 60 characters, the main words first):", "", fence("html", `<title>${suggestion.title}</title>`));
+      // The page's own file in the repository: its title or description changed there.
+      if (record.finding !== "h1-missing" && repo && openRepo()) {
+        const found = pageFile(snapshot!, page.url, { title: page.title, h1: page.h1 }, { format: repo.format, contentDir: repo.contentDir });
+        if (found?.kind === "html") {
+          const updated = setHead(found.text, isTitle ? { title: suggestion.title } : { description: suggestion.description });
+          if (updated && updated !== found.text) {
+            edits.push({ path: found.file, text: updated });
+            summary.push(isTitle ? `\`${found.file}\`: its title, "${page.title}" → "${suggestion.title}".` : `\`${found.file}\`: its description, now "${suggestion.description}".`);
+          }
+        } else if (found) {
+          const header = markdownHeader(found.text) ?? {};
+          if (isTitle) {
+            const was = typeof header.title === "string" ? header.title : "";
+            const value = headerTitle(page.title, was, suggestion.title, brand);
+            const updated = value ? setHeader(found.text, { title: value }) : null;
+            if (updated) {
+              edits.push({ path: found.file, text: updated });
+              summary.push(`\`${found.file}\`: the header's title, "${was}" → "${value}"${page.title !== was ? ` (the site's template adds the rest, so the page shows about ${page.title.length - was.length + value!.length} characters)` : ""}.`);
+            }
+          } else {
+            const key = DESCRIPTION_KEYS.find((name) => typeof header[name] === "string") ?? "description";
+            const updated = setHeader(found.text, { [key]: suggestion.description });
+            if (updated && updated !== found.text) {
+              edits.push({ path: found.file, text: updated });
+              summary.push(`\`${found.file}\`: the header's ${key}, now "${suggestion.description}".`);
+            }
+          }
+        }
+        if (!edits.length) repoNote ??= found ? "The page's file has it in a form Answerkit doesn't change by itself, so this goes as steps." : "The page's own file wasn't found for sure in the repository, so this goes as steps.";
       }
       break;
     }
@@ -265,28 +481,48 @@ export async function makeFix(workspace: string, options: MakeFixOptions & { id?
       change.push(record.how);
   }
 
-  // A file the site's repository serves as it is (a static folder): send it as a draft pull request.
+  // Into the site's repository, as a draft pull request.
   let delivery: NonNullable<FixRecord["delivery"]> = { kind: "steps", file: "" };
-  const repo = loaded.settings.publish.repo;
   if (file && repo?.format === "html") {
-    const folder = (repo.contentDir ?? "public").replace(/\\/g, "/").replace(/^\.?\/|\/$/g, "");
+    const target = [servedFolder(repo.contentDir), file.path].filter(Boolean).join("/");
+    const exists = openRepo()?.files.includes(target);
+    edits.push({ path: target, text: file.text });
+    summary.push(`${exists ? "Replaces" : "Adds"} \`${target}\`.`);
+  }
+  if (edits.length && repo && openRepo()) {
+    const where = record.url ? `-${slugify(new URL(record.url).pathname, "home").slice(0, 40)}` : record.id.includes(":template:") ? `-${slugify(record.id.split(":template:")[1], "pages").slice(0, 30)}` : "";
     try {
-      const sent = await publishToRepo({
-        repoPath: path.resolve(workspace, repo.path),
+      const sent = await sendChangesToRepo({
+        repoPath: snapshot!.root,
         base: repo.base ?? undefined,
-        branch: `answerkit/fix-${slugify(record.finding, "fix")}`.slice(0, 80),
-        page: { title: `${file.path} for search engines and AI crawlers`, description: record.title, slug: file.path, date: localDay(now), body: "", heading: null },
+        branch: `answerkit/fix-${slugify(record.finding, "fix")}${where}`.slice(0, 90),
+        changes: edits,
+        message: `Fix: ${record.title}`,
         push: Boolean(options.push),
-        pullRequest: { title: `Fix: ${record.title}`, body: `A fix from Answerkit's site audit.\n\n- Found: ${record.title}\n- Why it matters: ${record.why}\n\nAdds \`${folder}/${file.path}\`. Merge when it looks right.` },
+        pullRequest: {
+          title: `Fix: ${record.title}`,
+          body: [
+            "A fix from Answerkit's site audit.",
+            "",
+            `- Found: ${record.title}`,
+            `- Where: ${record.url ?? record.detail ?? "the whole site"}`,
+            `- Why it matters: ${record.why}`,
+            "",
+            ...summary.map((line) => `- ${line}`),
+            "",
+            "Merge when it looks right: the next audit checks that it worked.",
+          ].join("\n"),
+        },
         token: process.env.GITHUB_TOKEN,
         fetcher: options.repoFetcher,
-        file: { path: `${folder}/${file.path}`, text: file.text },
       });
       delivery = { kind: "pull request", file: "", pullRequest: sent.pullRequest?.url ?? sent.compareUrl ?? null, branch: sent.branch };
-      change.push("", `Sent as a draft pull request: ${sent.pullRequest?.url ?? `branch ${sent.branch}${sent.pushed ? "" : " (not pushed)"}`}.`);
+      change.push("", `Sent as a draft pull request: ${sent.pullRequest?.url ?? `branch ${sent.branch}${sent.pushed ? "" : " (not pushed)"}`}.`, "", ...summary.map((line) => `- ${line}`));
     } catch (error) {
       change.push("", `(It couldn't go to the repository as a pull request: ${(error as Error).message})`);
     }
+  } else if (repoNote) {
+    change.push("", `(${repoNote})`);
   }
 
   const day = localDay(now);
@@ -294,7 +530,7 @@ export async function makeFix(workspace: string, options: MakeFixOptions & { id?
   const text = [
     `# Fix: ${record.title}`,
     "",
-    `- Where: ${record.url ?? "the whole site"}${record.detail ? ` (${record.detail})` : ""}`,
+    `- Where: ${record.url ?? record.detail ?? "the whole site"}${record.url && record.detail ? ` (${record.detail})` : ""}`,
     `- How urgent: ${record.severity}`,
     `- From the audit of ${(data.audit ?? "").slice(0, 10)}`,
     "",
@@ -315,8 +551,12 @@ export async function makeFix(workspace: string, options: MakeFixOptions & { id?
   fs.writeFileSync(path.join(workspace, FIXES_DIR, name), text);
   delivery.file = `${FIXES_DIR}/${name}`;
   Object.assign(record, { status: "sent", sentAt: day, delivery });
+  for (const id of covers) {
+    const other = data.fixes.find((item) => item.id === id);
+    if (other?.status === "open") Object.assign(other, { status: "sent", sentAt: day, delivery: { ...delivery } });
+  }
   saveFixes(workspace, data);
-  appendLog(workspace, { command: "fix", fix: record.id, delivery: delivery.kind, ...(costUsd ? { spentUsd: Number(costUsd.toFixed(6)) } : {}) }, now);
+  appendLog(workspace, { command: "fix", fix: record.id, delivery: delivery.kind, ...(covers.length ? { covers: covers.length } : {}), ...(costUsd ? { spentUsd: Number(costUsd.toFixed(6)) } : {}) }, now);
   return { record, file: path.join(workspace, FIXES_DIR, name), costUsd };
 }
 

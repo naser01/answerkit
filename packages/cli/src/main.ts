@@ -169,7 +169,9 @@ Commands:
   fixes           The fix-a-day queue from the latest audit, most urgent
                   first; a later audit marks fixes done.
       --next          Make today's fix: plain steps with the exact change, or
-                      a draft pull request for files the repository serves
+                      a draft pull request when the site's repository is set
+                      up (titles, descriptions, structured data, redirects,
+                      robots.txt, sitemap.xml)
       --push          With --next: push its branch and open the pull request
       --done <id>     Mark one done by hand; --dismiss <id> to drop it
       --json          Print the queue as JSON

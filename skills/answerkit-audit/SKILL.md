@@ -75,8 +75,13 @@ and how to explain the fixes to the owner.
 
 `npx answerkit fixes` turns the latest audit into a queue in its order of
 what is at stake, one fix per page or per template; `npx answerkit fixes --next` makes the next
-one: plain steps with the exact change, or a draft pull request for
-robots.txt and sitemap.xml when the site serves files as they are. On a
+one: plain steps with the exact change, or, when the site's repository is
+set up (`publish: repo:`), a draft pull request: a page's title or
+description in its own file (a Markdown header or a static HTML page),
+structured data in a static page, redirects for addresses that no longer
+work in the redirects file the site has, robots.txt and sitemap.xml in a
+static site. Where it can't tell which file makes a page, it sends steps
+and says why. On a
 schedule (`fix: daily`) it happens by itself, and re-audits (`audit:` days)
 mark fixes done once the audit no longer finds them. Explain each fix to
 the owner in one sentence; never merge or publish one yourself.

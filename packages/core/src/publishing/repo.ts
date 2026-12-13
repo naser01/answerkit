@@ -23,7 +23,7 @@ import { chartsInMarkdown, imageMarkdown } from "../images/images.ts";
 
 export class RepoError extends Error {}
 
-const git = (cwd: string, args: string[]) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", windowsHide: true });
+const git = (cwd: string, args: string[]) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
 const out = (result: ReturnType<typeof git>) => result.stdout.trim();
 const realPath = (target: string) => {
   try {
@@ -322,17 +322,11 @@ export async function publishToRepo(params: {
   /** For a Markdown post: its cover and charts, put where the posts keep theirs (imageConventions). */
   images?: RepoImage[];
 }): Promise<RepoPublish> {
-  const inside = git(params.repoPath, ["rev-parse", "--show-toplevel"]);
-  if (inside.status !== 0) throw new RepoError(`${params.repoPath} isn't in a git repository.`);
-  const root = realPath(out(inside));
-  const base =
-    params.base ??
-    (out(git(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])).replace(/^origin\//, "") || out(git(root, ["branch", "--show-current"])) || "main");
+  const { root, base, startPoint } = resolveRepo(params.repoPath, params.base);
   const branchExists = git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${params.branch}`]).status === 0;
   if (branchExists && !params.reuse) {
     throw new RepoError(`The branch ${params.branch} already exists in ${root}. Delete it, or publish under another name.`);
   }
-  const startPoint = git(root, ["rev-parse", "--verify", "--quiet", `origin/${base}`]).status === 0 ? `origin/${base}` : base;
   const conventions = repoConventions(root, params.contentDir);
   // A Markdown post's images: where the posts keep theirs, the cover in the header, each chart after its table.
   let extra = params.extra ?? [];
@@ -382,37 +376,60 @@ export async function publishToRepo(params: {
     }
   }
   if (!branchExists) {
-    const worktree = fs.mkdtempSync(path.join(os.tmpdir(), "answerkit-publish-"));
-    fs.rmSync(worktree, { recursive: true, force: true });
-    const added = git(root, ["worktree", "add", "-q", "-b", params.branch, worktree, startPoint]);
-    if (added.status !== 0) throw new RepoError(`Couldn't make a worktree: ${added.stderr.trim().split("\n")[0]}`);
-    try {
-    fs.mkdirSync(path.dirname(path.join(worktree, file)), { recursive: true });
-    fs.writeFileSync(path.join(worktree, file), text);
-    for (const more of extra) {
-      fs.mkdirSync(path.dirname(path.join(worktree, more.path)), { recursive: true });
-      fs.writeFileSync(path.join(worktree, more.path), more.text);
+    ({ commit, pushed } = commitOnBranch(root, params.branch, startPoint, [{ path: file, text }, ...extra], [`Add "${params.page.title}" (draft from Answerkit)`, "Not for merging until the owner approves it."], params.push));
+  }
+  const { opened, compareUrl, note } = await openPullRequest(root, base, params.branch, pushed, pullRequest, params.token, params.fetcher);
+  return { root, base, branch: params.branch, file, commit, pushed, pullRequest: opened, compareUrl, note, conventions, ...(images ? { images, imageNote } : {}) };
+}
+
+/* ---------- Shared by posts and fixes ---------- */
+
+/** The repository's root, the branch changes go on top of, and the commit to start from (origin's copy when there is one). */
+function resolveRepo(repoPath: string, base?: string) {
+  const inside = git(repoPath, ["rev-parse", "--show-toplevel"]);
+  if (inside.status !== 0) throw new RepoError(`${repoPath} isn't in a git repository.`);
+  const root = realPath(out(inside));
+  const name = base ?? (out(git(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])).replace(/^origin\//, "") || out(git(root, ["branch", "--show-current"])) || "main");
+  const startPoint = git(root, ["rev-parse", "--verify", "--quiet", `origin/${name}`]).status === 0 ? `origin/${name}` : name;
+  return { root, base: name, startPoint };
+}
+
+/** Writes the files on a new branch in a temporary worktree (the owner's checkout is never touched), commits, and pushes if asked. */
+function commitOnBranch(root: string, branch: string, startPoint: string, files: { path: string; text: string | Buffer }[], message: string[], push: boolean) {
+  const worktree = fs.mkdtempSync(path.join(os.tmpdir(), "answerkit-publish-"));
+  fs.rmSync(worktree, { recursive: true, force: true });
+  const added = git(root, ["worktree", "add", "-q", "-b", branch, worktree, startPoint]);
+  if (added.status !== 0) throw new RepoError(`Couldn't make a worktree: ${added.stderr.trim().split("\n")[0]}`);
+  try {
+    for (const item of files) {
+      fs.mkdirSync(path.dirname(path.join(worktree, item.path)), { recursive: true });
+      fs.writeFileSync(path.join(worktree, item.path), item.text);
     }
     const steps: string[][] = [
-      ["add", "--", file, ...extra.map((more) => more.path)],
-      ["commit", "-q", "-m", `Add "${params.page.title}" (draft from Answerkit)`, "-m", "Not for merging until the owner approves it."],
+      ["add", "--", ...files.map((item) => item.path)],
+      ["commit", "-q", ...message.flatMap((part) => ["-m", part])],
     ];
     for (const step of steps) {
       const result = git(worktree, step);
       if (result.status !== 0) throw new RepoError(`git ${step[0]} failed: ${(result.stderr || result.stdout).trim().split("\n")[0]}`);
     }
-    commit = out(git(worktree, ["rev-parse", "HEAD"]));
-    if (params.push) {
-      const result = git(worktree, ["push", "-u", "origin", params.branch]);
+    const commit = out(git(worktree, ["rev-parse", "HEAD"]));
+    let pushed = false;
+    if (push) {
+      const result = git(worktree, ["push", "-u", "origin", branch]);
       if (result.status !== 0) throw new RepoError(`git push failed: ${(result.stderr || result.stdout).trim().split("\n").slice(-1)[0]}`);
       pushed = true;
     }
-    } finally {
-      git(root, ["worktree", "remove", "--force", worktree]);
-      fs.rmSync(worktree, { recursive: true, force: true });
-    }
+    return { commit, pushed };
+  } finally {
+    git(root, ["worktree", "remove", "--force", worktree]);
+    fs.rmSync(worktree, { recursive: true, force: true });
   }
+}
 
+/** Opens the draft pull request for a pushed branch: through GitHub's API with a token, else GitHub's gh, else a link to open it. */
+async function openPullRequest(root: string, base: string, branch: string, pushed: boolean, pullRequest: { title: string; body: string }, token?: string, fetcher?: typeof fetch) {
+  const params = { branch, token, fetcher };
   let opened: RepoPublish["pullRequest"] = null;
   let compareUrl: string | null = null;
   let note: string | null = null;
@@ -463,5 +480,62 @@ export async function publishToRepo(params: {
   } else {
     note = `Committed on ${params.branch}, not pushed. Push it with --push, or: git -C "${root}" push -u origin ${params.branch}`;
   }
-  return { root, base, branch: params.branch, file, commit, pushed, pullRequest: opened, compareUrl, note, conventions, ...(images ? { images, imageNote } : {}) };
+  return { opened, compareUrl, note };
+}
+
+/** The repository as its base branch has it: its files, and each file's text there (not the owner's checkout, which may differ). */
+export type RepoSnapshot = {
+  root: string;
+  base: string;
+  startPoint: string;
+  files: string[];
+  read(file: string): string | null;
+  /** Files whose text contains this, among those matching the patterns (such as *.md). */
+  grep(text: string, patterns: string[]): string[];
+};
+
+export function repoSnapshot(repoPath: string, base?: string): RepoSnapshot {
+  const { root, base: name, startPoint } = resolveRepo(repoPath, base);
+  const listed = git(root, ["ls-tree", "-r", "--name-only", startPoint]);
+  if (listed.status !== 0) throw new RepoError(`Couldn't read ${startPoint} in ${root}: ${listed.stderr.trim().split("\n")[0]}`);
+  return {
+    root,
+    base: name,
+    startPoint,
+    files: out(listed).split("\n").filter(Boolean),
+    read: (file) => {
+      const shown = git(root, ["show", `${startPoint}:${file}`]);
+      return shown.status === 0 ? shown.stdout : null;
+    },
+    grep: (text, patterns) => {
+      const found = git(root, ["grep", "-l", "-F", "-i", "-e", text, startPoint, "--", ...patterns]);
+      return found.status === 0 ? out(found).split("\n").filter(Boolean).map((line) => line.slice(startPoint.length + 1)) : [];
+    },
+  };
+}
+
+export type RepoChange = { path: string; text: string };
+
+/**
+ * Changes files in the site's repository on a branch of their own, with a
+ * draft pull request: for fixes, which may change files already there.
+ */
+export async function sendChangesToRepo(params: {
+  repoPath: string;
+  base?: string;
+  branch: string;
+  changes: RepoChange[];
+  message: string;
+  push: boolean;
+  pullRequest: { title: string; body: string };
+  token?: string;
+  fetcher?: typeof fetch;
+}) {
+  const { root, base, startPoint } = resolveRepo(params.repoPath, params.base);
+  if (git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${params.branch}`]).status === 0) {
+    throw new RepoError(`The branch ${params.branch} already exists in ${root}: this was sent before. Delete the branch to send it again.`);
+  }
+  const { commit, pushed } = commitOnBranch(root, params.branch, startPoint, params.changes, [params.message, "From Answerkit's site audit. Not for merging until the owner approves it."], params.push);
+  const { opened, compareUrl, note } = await openPullRequest(root, base, params.branch, pushed, params.pullRequest, params.token, params.fetcher);
+  return { root, base, branch: params.branch, files: params.changes.map((change) => change.path), commit, pushed, pullRequest: opened, compareUrl, note };
 }
