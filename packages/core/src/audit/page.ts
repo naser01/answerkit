@@ -7,7 +7,11 @@ import { mainText } from "../site.ts";
  */
 export type JsonLdBlock = { raw: string; value?: unknown; error?: string };
 
+/** Bumped when readPage reads more: a page kept from a crawl with older facts is fetched in full again. */
+export const FACTS_VERSION = 2;
+
 export type PageFacts = {
+  version?: number;
   titles: string[];
   descriptions: string[];
   /** Absolute canonical addresses (normally one). */
@@ -30,6 +34,25 @@ export type PageFacts = {
   jsonLd: JsonLdBlock[];
   /** Microdata or RDFa markup is present (not checked further). */
   otherMarkup: boolean;
+  /** Images in the page, those with no alt attribute at all (alt="" is a decorative image, and fine), and a few of those. */
+  images?: { count: number; noAlt: number; examples: string[] };
+  /** The picture shown when the page is shared or cited (og:image, twitter:image). */
+  shareImage?: string | null;
+  /** The page's own scripts and stylesheets on the same host, as paths (for robots.txt). */
+  resources?: string[];
+  /** Second- and third-level headings, in order. */
+  headings?: { level: number; text: string }[];
+  tables?: number;
+  /** Dates the page states (structured data, meta tags, <time>), as YYYY-MM-DD. */
+  dates?: { published: string | null; modified: string | null };
+  /** Who wrote it, where the page says so. */
+  author?: string | null;
+  /** Prices in the main text, as written ("$29", "1,299 EUR"). */
+  prices?: string[];
+  /** The main text's opening, after the main heading. */
+  opening?: string;
+  /** A similarity hash of the main text (64 bits as hex): near-copies differ in few bits. */
+  simhash?: string;
 };
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
@@ -127,7 +150,121 @@ export function readPage(html: string, url: string): PageFacts {
   });
   const otherMarkup = /\bitemscope\b|\bitemtype\s*=|\btypeof\s*=\s*["'][a-z]/i.test(withoutCode);
 
-  return { titles, descriptions, canonicals, robotsMeta, h1, lang, hreflang, links, words, fingerprint, visibleText, jsShell, jsonLd, otherMarkup };
+  const imageTags = tags(withoutCode, "img").filter((tag) => !(tag.width === "1" && tag.height === "1"));
+  const noAlt = imageTags.filter((tag) => !("alt" in tag));
+  const images = { count: imageTags.length, noAlt: noAlt.length, examples: noAlt.slice(0, 3).map((tag) => resolve(tag.src ?? tag["data-src"] ?? "", base) ?? "").filter(Boolean) };
+  const metaNamed = (...names: string[]) => metas.find((tag) => names.includes((tag.property ?? tag.name ?? "").toLowerCase()) && tag.content?.trim())?.content.trim() ?? null;
+  const share = metaNamed("og:image", "og:image:url", "og:image:secure_url", "twitter:image", "twitter:image:src");
+  const shareImage = share ? resolve(share, base) : null;
+
+  const own = new URL(url).host;
+  const resources = [
+    ...new Set(
+      [...tags(html, "script").map((tag) => tag.src), ...tags(html, "link").filter((tag) => (tag.rel ?? "").toLowerCase().split(/\s+/).includes("stylesheet")).map((tag) => tag.href)]
+        .filter(Boolean)
+        .map((href) => resolve(href, base))
+        .filter((href): href is string => Boolean(href) && new URL(href!).host === own)
+        .map((href) => { const parsed = new URL(href); return `${parsed.pathname}${parsed.search}`; }),
+    ),
+  ].slice(0, 40);
+
+  const headings = [...withoutCode.matchAll(/<h([23])\b[^>]*>([\s\S]*?)<\/h\1>/gi)].map((match) => ({ level: Number(match[1]), text: textOf(match[2]).slice(0, 150) })).filter((heading) => heading.text).slice(0, 40);
+  const tables = (withoutCode.match(/<table\b/gi) ?? []).length;
+
+  const fromLd = (key: string) => {
+    for (const block of jsonLd) {
+      const found = findKey(block.value, key);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
+  const day = (value: unknown) => {
+    if (typeof value !== "string" || !/\d{4}/.test(value)) return null;
+    const time = Date.parse(value);
+    return Number.isNaN(time) ? null : new Date(time).toISOString().slice(0, 10);
+  };
+  const timeTag = tags(withoutCode, "time").find((tag) => tag.datetime)?.datetime;
+  const dates = {
+    published: day(fromLd("datePublished")) ?? day(metaNamed("article:published_time", "date", "dc.date", "publish-date")) ?? day(timeTag),
+    modified: day(fromLd("dateModified")) ?? day(metaNamed("article:modified_time", "og:updated_time", "last-modified")),
+  };
+  const ldAuthor = fromLd("author");
+  const authorName = (value: unknown): string | null => {
+    if (typeof value === "string") return value.trim() || null;
+    if (Array.isArray(value)) return authorName(value[0]);
+    if (value && typeof value === "object" && typeof (value as { name?: unknown }).name === "string") return ((value as { name: string }).name).trim() || null;
+    return null;
+  };
+  const byline = withoutCode.match(/<(\w+)\b[^>]*\b(?:class=["'][^"']*\b(?:author|byline)\b[^"']*["']|rel=["']author["']|itemprop=["']author["'])[^>]*>([\s\S]*?)<\/\1>/i);
+  const byLine = main.match(/^by\s+(\p{Lu}[\p{L}'.-]+(?:\s+\p{Lu}[\p{L}'.-]+){0,3})/mu)?.[1];
+  const author = authorName(ldAuthor) ?? metaNamed("author", "article:author") ?? (byline ? textOf(byline[2]).replace(/^by\s+/i, "").slice(0, 80) || null : null) ?? byLine ?? null;
+
+  const prices = [...new Set([...main.matchAll(PRICES)].map((match) => match[0].replace(/\s+/g, " ").trim()))].slice(0, 20);
+  const firstHeading = h1[0] ?? "";
+  const opening = main
+    .split("\n")
+    .filter((line) => line !== firstHeading)
+    .join(" ")
+    .slice(0, 500);
+
+  return { version: FACTS_VERSION, titles, descriptions, canonicals, robotsMeta, h1, lang, hreflang, links, words, fingerprint, visibleText, jsShell, jsonLd, otherMarkup, images, shareImage, resources, headings, tables, dates, author, prices, opening, simhash: simhash(wordList) };
+}
+
+const PRICES = /(?:[$€£¥₹]\s?\d[\d,.]*(?:\s?(?:k|m))?|\b\d[\d,.]*\s?(?:usd|eur|gbp|aed|sar|€|£)\b)/gi;
+
+/** The first value under a key, anywhere in parsed JSON-LD. */
+function findKey(value: unknown, key: string, depth = 0): unknown {
+  if (!value || typeof value !== "object" || depth > 6) return undefined;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findKey(item, key, depth + 1);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  if (key in record) return record[key];
+  for (const item of Object.values(record)) {
+    const found = findKey(item, key, depth + 1);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/**
+ * A 64-bit similarity hash (SimHash) of the text's three-word runs: two
+ * pages with mostly the same text differ in a few bits, unrelated pages
+ * in about half. Empty for under 50 words.
+ */
+export function simhash(words: string[]): string {
+  if (words.length < 50) return "";
+  const counts = new Array<number>(64).fill(0);
+  const lower = words.map((word) => word.toLowerCase());
+  for (let index = 0; index + 2 < lower.length; index++) {
+    const digest = createHash("md5").update(`${lower[index]} ${lower[index + 1]} ${lower[index + 2]}`).digest();
+    for (let bit = 0; bit < 64; bit++) counts[bit] += (digest[bit >> 3] >> (bit & 7)) & 1 ? 1 : -1;
+  }
+  let hex = "";
+  for (let nibble = 0; nibble < 16; nibble++) {
+    let value = 0;
+    for (let bit = 0; bit < 4; bit++) if (counts[nibble * 4 + bit] > 0) value |= 1 << bit;
+    hex += value.toString(16);
+  }
+  return hex;
+}
+
+/** How many of the 64 bits two similarity hashes differ in (64 when either is empty). */
+export function simhashDistance(a: string, b: string) {
+  if (!a || !b || a.length !== b.length) return 64;
+  let distance = 0;
+  for (let index = 0; index < a.length; index++) {
+    let x = parseInt(a[index], 16) ^ parseInt(b[index], 16);
+    while (x) {
+      distance += x & 1;
+      x >>= 1;
+    }
+  }
+  return distance;
 }
 
 /** noindex from meta robots (for all crawlers or Google) or the X-Robots-Tag header. */

@@ -1,7 +1,7 @@
 import { classify } from "../site.ts";
 import { sitemapUrls } from "../site.ts";
 import { BROWSER_UA, type AuditFetcher, type HttpOptions, type HttpResult } from "./http.ts";
-import { readPage, type PageFacts } from "./page.ts";
+import { FACTS_VERSION, readPage, type PageFacts } from "./page.ts";
 import { CRAWLERS, parseRobots, type Robots } from "./robots.ts";
 
 /**
@@ -56,7 +56,7 @@ export type CrawledPage = {
   etag?: string;
   lastModified?: string;
   fetchedAt?: string;
-  /** How long the server took, in milliseconds, and how many bytes came back. */
+  /** How long the server took, in milliseconds, and the page's size in bytes (as last read, when unchanged). */
   ms?: number;
   bytes?: number;
   /** The server said it hadn't changed since the last crawl (304): what was read then is kept. */
@@ -97,6 +97,10 @@ export type CrawlResult = {
   /** For an https site: what plain http:// gives. */
   httpRedirect: { status: number; to: string | null } | null;
   requests?: CrawlRequests;
+  /** A made-up address on the site and what it answered: a missing page should say 404. */
+  missing?: { url: string; status: number; finalUrl: string } | null;
+  /** A sample of the links to other sites, checked: how many, and those that lead nowhere. */
+  outgoing?: { checked: number; broken: { url: string; status: number; error?: string; from: string[] }[] } | null;
 };
 
 /** What the crawler takes from the last crawl. */
@@ -118,6 +122,8 @@ export type CrawlOptions = {
   /** When the site is over the limit: higher means fetched sooner (from search data, say). */
   importance?: (url: string) => number;
   clock?: CrawlClock;
+  /** How many links to other sites to check (the ones most linked first); none unless asked. */
+  outgoing?: number;
 };
 
 export const DEFAULT_AUDIT_PAGES = 500;
@@ -209,7 +215,8 @@ function retryAfter(value: string | undefined, now: number) {
 const KIND_WEIGHT: Record<string, number> = { home: 100, pricing: 60, offer: 50, compare: 40, about: 30, proof: 30, faq: 25, audience: 25, contact: 15, blog: 5, other: 10 };
 
 const conditional = (page: CrawledPage | undefined): Record<string, string> | null => {
-  if (!page || page.status !== 200 || page.redirects.length || !page.facts) return null;
+  // A page read by an older version is read again, so every page has the same facts.
+  if (!page || page.status !== 200 || page.redirects.length || !page.facts || page.facts.version !== FACTS_VERSION) return null;
   const headers: Record<string, string> = {};
   if (page.etag) headers["if-none-match"] = page.etag;
   if (page.lastModified) headers["if-modified-since"] = page.lastModified;
@@ -360,7 +367,7 @@ export async function crawlSite(start: string, options: CrawlOptions): Promise<C
     const earlier = before.get(url);
     const common = { depth: level, inSitemap: sitemapPages.has(url), source, fetchedAt: new Date(clock.now()).toISOString(), ms: result.ms };
     if (result.status === 304 && earlier) {
-      const page: CrawledPage = { ...earlier, ...common, bytes: 0, unchanged: true };
+      const page: CrawledPage = { ...earlier, ...common, unchanged: true };
       requests.notModified += 1;
       pages.set(url, page);
       return page;
@@ -497,7 +504,37 @@ export async function crawlSite(start: string, options: CrawlOptions): Promise<C
     httpRedirect = { status: plain.redirects[0]?.status ?? plain.status, to: plain.redirects.length ? plain.finalUrl : null };
   }
 
+  // A made-up address: a site that answers it with a page tells crawlers that missing pages exist.
+  let missing: CrawlResult["missing"] = null;
+  if (!refused) {
+    const made = `${origin.origin}/answerkit-check-${Math.random().toString(36).slice(2, 10)}`;
+    const result = await get(made, {}, false);
+    missing = { url: made, status: result.status, finalUrl: pageKey(result.finalUrl) };
+  }
+
   const crawled = [...pages.values()];
+
+  // Links to other sites, the ones most linked first: those that answer 404 or 410, or whose host doesn't exist.
+  let outgoing: CrawlResult["outgoing"] = null;
+  if (options.outgoing && !outOfTime()) {
+    const from = new Map<string, string[]>();
+    for (const page of crawled) {
+      for (const link of page.facts?.links ?? []) {
+        if (!/^https?:\/\//i.test(link) || onSite(link)) continue;
+        from.set(link, [...(from.get(link) ?? []), page.url]);
+      }
+    }
+    const sample = [...from.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])).slice(0, options.outgoing);
+    const broken: NonNullable<CrawlResult["outgoing"]>["broken"] = [];
+    await pool(sample, 4, async ([url, sources]) => {
+      const result = await options.fetch(url, { userAgent: BROWSER_UA });
+      if (result.status === 404 || result.status === 410 || (result.status === 0 && /ENOTFOUND|EAI_AGAIN/.test(result.error ?? ""))) {
+        broken.push({ url, status: result.status, ...(result.error ? { error: result.error } : {}), from: sources.slice(0, 5) });
+      }
+    });
+    outgoing = { checked: sample.length, broken: broken.sort((a, b) => a.url.localeCompare(b.url)) };
+  }
+
   requests.seconds = Math.round((clock.now() - began) / 100) / 10;
   return {
     site,
@@ -512,5 +549,7 @@ export async function crawlSite(start: string, options: CrawlOptions): Promise<C
     probes: { browser, crawlers },
     httpRedirect,
     requests,
+    missing,
+    outgoing,
   };
 }

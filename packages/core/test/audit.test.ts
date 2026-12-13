@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { auditMarkdown, auditTarget, runAudit, type AuditResult } from "../src/audit/audit.ts";
 import type { AuditFetcher, HttpResult } from "../src/audit/http.ts";
-import { noindexOf, readPage } from "../src/audit/page.ts";
-import { decidingRule, isAllowed, parseRobots } from "../src/audit/robots.ts";
+import { noindexOf, readPage, simhashDistance } from "../src/audit/page.ts";
+import { aiUseLines, decidingRule, isAllowed, parseRobots } from "../src/audit/robots.ts";
 import { searchAudit, searchFindings } from "../src/audit/search.ts";
 import { showsPrice } from "../src/audit/structured-data.ts";
 
@@ -22,7 +22,7 @@ function fakeWeb(routes: Record<string, Route>): AuditFetcher & { requests: stri
     const redirects: HttpResult["redirects"] = [];
     let url = input;
     for (let hop = 0; hop < 6; hop++) {
-      const route = routes[url];
+      const route = routes[url] ?? routes["*"];
       const response: Response = typeof route === "function" ? route(options.userAgent ?? "") : (route ?? { status: 404, body: "<html><title>Not found</title></html>" });
       const status = response.status ?? (response.location ? 301 : 200);
       const headers = { "content-type": response.type ?? "text/html; charset=utf-8", ...(response.headers ?? {}) };
@@ -50,15 +50,17 @@ function page(options: {
   head?: string;
   links?: string[];
   text?: number;
+  share?: string | null;
 }) {
   const title = options.title === null ? "" : `<title>${options.title ?? "A page"}</title>`;
-  const description = options.description === null ? "" : `<meta name="description" content="${options.description ?? "What this page offers."}">`;
+  const description = options.description === null ? "" : `<meta name="description" content="${options.description ?? `What ${options.title ?? "this page"} offers.`}">`;
+  const share = options.share === null ? "" : `<meta property="og:image" content="${options.share ?? "https://cdn.example/share.png"}">`;
   const canonicals = (Array.isArray(options.canonical) ? options.canonical : options.canonical ? [options.canonical] : []).map((href) => `<link rel="canonical" href="${href}">`).join("");
   const robots = options.robots ? `<meta name="robots" content="${options.robots}">` : "";
   const lang = options.lang === null ? "" : ` lang="${options.lang ?? "en"}"`;
   const h1 = options.h1 === null ? "" : `<h1>${options.h1 ?? "Main heading"}</h1>`;
   const links = (options.links ?? []).map((href) => `<a href="${href}">link</a>`).join(" ");
-  return `<!doctype html><html${lang}><head>${title}${description}${canonicals}${robots}${options.head ?? ""}</head><body><nav>${links}</nav><main>${h1}<p>${options.body ?? words(options.text ?? 300)}</p></main></body></html>`;
+  return `<!doctype html><html${lang}><head>${title}${description}${share}${canonicals}${robots}${options.head ?? ""}</head><body><nav>${links}</nav><main>${h1}<p>${options.body ?? words(options.text ?? 300)}</p></main></body></html>`;
 }
 const ld = (value: unknown) => `<script type="application/ld+json">${typeof value === "string" ? value : JSON.stringify(value)}</script>`;
 const ORG = ld({ "@context": "https://schema.org", "@type": "Organization", name: "Planted", url: "https://planted.test/" });
@@ -74,8 +76,9 @@ const PLANTED: Record<string, Route> = {
       : {
           body: page({
             title: "Planted analytics for shops",
-            head: `${ORG}<link rel="alternate" hreflang="en" href="${S}/"><link rel="alternate" hreflang="es" href="${S}/es/"><link rel="alternate" hreflang="english" href="${S}/en/">`,
-            links: ["/about", "/pricing", "/blog/post", "/features", "/old-page", "/missing-link", "/app", "/contact", "/faq", "/services", "/brochure.pdf"],
+            head: `${ORG}<link rel="alternate" hreflang="en" href="${S}/"><link rel="alternate" hreflang="es" href="${S}/es/"><link rel="alternate" hreflang="english" href="${S}/en/"><script src="/assets/app.js"></script>`,
+            body: `${words(300)} <img src="/hero.png">`,
+            links: ["/about", "/pricing", "/blog/post", "/features", "/old-page", "/missing-link", "/app", "/contact", "/faq", "/services", "/brochure.pdf", "/server-error", "/old-offer", "/slow", "/heavy", "/guides", "https://gone.elsewhere.test/study"],
           }),
         },
   "http://planted.test/": { body: page({ title: "Planted analytics for shops" }) },
@@ -84,6 +87,8 @@ const PLANTED: Record<string, Route> = {
     body: [
       "User-agent: *",
       "Disallow: /cart",
+      "Disallow: /assets/",
+      "Content-Signal: search=yes, ai-train=no",
       "",
       "User-agent: OAI-SearchBot",
       "Disallow: /",
@@ -104,10 +109,11 @@ const PLANTED: Record<string, Route> = {
     type: "application/xml",
     body: `<?xml version="1.0"?><urlset>${["/", "/about", "/pricing", "/old-page", "/gone", "/orphan", "/private", "/features", "/app", "/faq", "/contact"].map((path) => `<url><loc>${S}${path}</loc></url>`).join("")}</urlset>`,
   },
-  [`${S}/about`]: { body: page({ title: null, h1: null, head: ld({ "@type": "Organization", url: S }), links: ["/"] }) },
+  [`${S}/about`]: { body: page({ title: null, h1: null, share: null, head: ld({ "@type": "Organization", url: S }), links: ["/"] }) },
   [`${S}/pricing`]: {
     body: page({
       title: "Pricing",
+      description: "Plans and answers.",
       body: `${words(200)} Talk to us about plans.`,
       head: ld({ "@type": "Product", name: "Planted Pro", offers: { "@type": "Offer", price: 49, priceCurrency: "USD" } }),
     }).replace("<main>", "<main><p>Planted Pro</p>"),
@@ -125,7 +131,19 @@ const PLANTED: Record<string, Route> = {
   [`${S}/old-page`]: { location: "/interim" },
   [`${S}/interim`]: { location: "/about" },
   [`${S}/gone`]: { status: 404, body: "<html><title>Not found</title></html>" },
-  [`${S}/orphan`]: { body: page({ title: "An orphan", text: 60 }) },
+  [`${S}/orphan`]: { body: page({ title: "An orphan", text: 60, description: `${words(40, "long")} and more.` }) },
+  [`${S}/server-error`]: { status: 500, body: "<html><title>Error</title></html>" },
+  [`${S}/old-offer`]: { body: page({ title: "Page not found", text: 20 }) },
+  [`${S}/slow`]: () => {
+    plantedClock.time += 2500;
+    return { body: page({ title: "A slow page" }) };
+  },
+  [`${S}/heavy`]: { body: page({ title: "A heavy page", head: `<script>window.data = "${"a".repeat(1_100_000)}";</script>` }) },
+  // The comparison page is four clicks from the home page.
+  [`${S}/guides`]: { body: page({ title: "Guides", links: ["/guides/one"] }) },
+  [`${S}/guides/one`]: { body: page({ title: "Guide one", links: ["/guides/two"] }) },
+  [`${S}/guides/two`]: { body: page({ title: "Guide two", links: ["/compare"] }) },
+  [`${S}/compare`]: { body: page({ title: "Planted compared with the rest" }) },
   [`${S}/private`]: { body: page({ title: "Private", robots: "noindex, follow" }) },
   [`${S}/services`]: { body: page({ title: "Services", robots: "noindex" }) },
   [`${S}/app`]: {
@@ -135,7 +153,8 @@ const PLANTED: Record<string, Route> = {
   [`${S}/faq`]: {
     body: page({
       title: "Questions",
-      body: `${words(200)} Can I cancel anytime? Yes, from your account.`,
+      description: "Plans and answers.",
+      body: `${words(200)} Can I cancel anytime? Yes, from your account.<h1>More questions</h1>`,
       head: ld({
         "@type": "FAQPage",
         mainEntity: [
@@ -178,11 +197,24 @@ const PLANTED_FAULTS: Record<string, string> = {
   "structured-data-invalid": `${S}/blog/post`,
   "structured-data-mismatch": `${S}/pricing`,
   "structured-data-incomplete": `${S}/about`,
+  "server-errors": `${S}/server-error`,
+  "soft-404-pages": `${S}/old-offer`,
+  "slow-pages": `${S}/slow`,
+  "heavy-pages": `${S}/heavy`,
+  "robots-blocks-resources": "site",
+  "broken-links-out": `${S}/`,
+  "deep-key-pages": `${S}/compare`,
+  "description-duplicate": `${S}/faq`,
+  "description-long": `${S}/orphan`,
+  "h1-multiple": `${S}/faq`,
+  "images-no-alt": `${S}/`,
+  "share-image-missing": `${S}/about`,
 };
+const plantedClock = { time: 0, now: () => plantedClock.time, sleep: async (ms: number) => void (plantedClock.time += ms) };
 
 describe("the audit finds every planted fault", async () => {
   const web = fakeWeb(PLANTED);
-  const result = await runAudit(`${S}/`, { fetch: web, now: new Date("2026-12-02T10:00:00.000Z") });
+  const result = await runAudit(`${S}/`, { fetch: web, now: new Date("2026-12-02T10:00:00.000Z"), outgoing: 10, clock: plantedClock });
   const byId = new Map(result.findings.map((finding) => [finding.id, finding]));
 
   for (const [id, where] of Object.entries(PLANTED_FAULTS)) {
@@ -237,8 +269,19 @@ describe("the audit finds every planted fault", async () => {
     assert.match(markdown, /### 1\. robots\.txt keeps AI search crawlers out/);
   });
 
+  test("robots.txt's lines on AI use are reported, not counted as faults", () => {
+    assert.deepEqual(result.robots.aiUse, ["Content-Signal: search=yes, ai-train=no"]);
+    assert.ok(auditMarkdown(result, "audit/x.json").includes("robots.txt says how AI may use the content (a signal, which crawlers may or may not honour): `Content-Signal: search=yes, ai-train=no`."));
+    assert.deepEqual(aiUseLines("User-agent: *\ncontent-usage: train-ai=n # the draft\nDisallow:"), ["content-usage: train-ai=n"]);
+  });
+
   test("only the site's own pages are fetched, and files aren't parsed as pages", () => {
-    assert.ok(web.requests.every((url) => url.startsWith(S) || url.startsWith("http://planted.test")));
+    // Off the site, only the sample of outgoing links asked for is checked, and none becomes a page.
+    assert.deepEqual(
+      web.requests.filter((url) => !url.startsWith(S) && !url.startsWith("http://planted.test")),
+      ["https://gone.elsewhere.test/study"],
+    );
+    assert.ok(!result.pages.some((item) => item.url.startsWith("https://gone.elsewhere.test")));
     assert.ok(!web.requests.includes(`${S}/cart`));
     const pdf = result.pages.find((item) => item.url === `${S}/brochure.pdf`);
     assert.equal(pdf, undefined, "file links aren't crawled");
@@ -246,6 +289,23 @@ describe("the audit finds every planted fault", async () => {
 });
 
 describe("site-wide faults", () => {
+  test("addresses that don't exist answer with a page, or go to the home page", async () => {
+    const C = "https://catch.test";
+    const base = {
+      [`${C}/`]: { body: page({ title: "Catch-all", head: ORG }) },
+      [`${C}/robots.txt`]: { type: "text/plain", body: `User-agent: *\nAllow: /\nSitemap: ${C}/sitemap.xml\n` },
+      [`${C}/sitemap.xml`]: { type: "application/xml", body: `<urlset><url><loc>${C}/</loc></url></urlset>` },
+      "http://catch.test/": { location: `${C}/` },
+    };
+    const toHome = await runAudit(`${C}/`, { fetch: fakeWeb({ ...base, "*": { location: `${C}/` } }) });
+    const finding = toHome.findings.find((item) => item.id === "soft-404-site")!;
+    assert.equal(finding.title, "Addresses that don't exist redirect to the home page.");
+    assert.equal(finding.scope, "site");
+    assert.match(finding.pages[0].url, /^https:\/\/catch\.test\/answerkit-check-[a-z0-9]+$/);
+    const page200 = await runAudit(`${C}/`, { fetch: fakeWeb({ ...base, "*": { body: page({ title: "Oops", text: 20 }) } }) });
+    assert.equal(page200.findings.find((item) => item.id === "soft-404-site")!.title, "Addresses that don't exist answer with a page (status 200), not 404.");
+  });
+
   test("no robots.txt and no sitemap", async () => {
     const result = await runAudit("https://bare.test/", { fetch: fakeWeb({ "https://bare.test/": { body: page({ title: "Bare", head: ORG }) } }) });
     assert.deepEqual(
@@ -343,6 +403,24 @@ describe("no false alarms", () => {
     assert.deepEqual(result.findings, []);
   });
 
+  test("a long description several pages share is one fix, not two", async () => {
+    const D = "https://same.test";
+    const long = words(40, "shared");
+    const result = await runAudit(`${D}/`, {
+      fetch: fakeWeb({
+        [`${D}/`]: { body: page({ title: "Same home", head: ORG, description: long, links: ["/a", "/b"] }) },
+        [`${D}/a`]: { body: page({ title: "Page A", description: long, links: ["/"] }) },
+        [`${D}/b`]: { body: page({ title: "Page B", description: `${words(40, "own")} too.`, links: ["/"] }) },
+        [`${D}/robots.txt`]: { type: "text/plain", body: `User-agent: *\nAllow: /\nSitemap: ${D}/sitemap.xml\n` },
+        [`${D}/sitemap.xml`]: { type: "application/xml", body: `<urlset>${["/", "/a", "/b"].map((path) => `<url><loc>${D}${path}</loc></url>`).join("")}</urlset>` },
+        "http://same.test/": { location: `${D}/` },
+      }),
+    });
+    const shared = result.findings.find((item) => item.id === "description-duplicate")!;
+    assert.deepEqual(shared.pages.map((item) => item.detail), [`${long.length} characters, the same as 1 other page`, `${long.length} characters, the same as 1 other page`]);
+    assert.deepEqual(result.findings.find((item) => item.id === "description-long")!.pages.map((item) => item.url), [`${D}/b`]);
+  });
+
   test("the address typed redirects to the site's own (shop.test to www.shop.test)", async () => {
     const W = "https://www.shop.test";
     const result = await runAudit("shop.test", {
@@ -391,6 +469,43 @@ describe("reading pages", () => {
     assert.equal(noindexOf(plain, "otherbot: noindex"), false);
     assert.equal(noindexOf(plain, "googlebot: noindex"), true);
     assert.equal(noindexOf(plain, "max-snippet: 50"), false);
+  });
+
+  test("what else a page says: images, share picture, files, headings, dates, author, prices, opening", () => {
+    const html = `<!doctype html><html><head><title>Guide</title><meta property="og:image" content="/share.png"><meta name="author" content="Dana Reyes">
+      <meta property="article:modified_time" content="2025-03-04T10:00:00Z"><link rel="stylesheet" href="/css/site.css"><script src="https://cdn.other.test/x.js"></script><script src="/js/app.js?v=2"></script>
+      ${ld({ "@type": "Article", headline: "Guide", datePublished: "2024-01-15" })}</head>
+      <body><main><h1>Guide</h1><p>Plans start at $29 a month, or 1,299 EUR a year.</p><h2>What does it cost?</h2><h3>Next steps</h3>
+      <img src="/a.png" alt="A chart"><img src="/b.png" alt=""><img src="/c.png"><img src="/pixel.gif" width="1" height="1"><table><tr><td>1</td></tr></table></main></body></html>`;
+    const facts = readPage(html, "https://x.test/guide");
+    assert.deepEqual(facts.images, { count: 3, noAlt: 1, examples: ["https://x.test/c.png"] });
+    assert.equal(facts.shareImage, "https://x.test/share.png");
+    // The site's own scripts, then its stylesheets; another host's files aren't for this robots.txt.
+    assert.deepEqual(facts.resources, ["/js/app.js?v=2", "/css/site.css"]);
+    assert.deepEqual(facts.headings, [{ level: 2, text: "What does it cost?" }, { level: 3, text: "Next steps" }]);
+    assert.equal(facts.tables, 1);
+    assert.deepEqual(facts.dates, { published: "2024-01-15", modified: "2025-03-04" });
+    assert.equal(facts.author, "Dana Reyes");
+    assert.deepEqual(facts.prices, ["$29", "1,299 EUR"]);
+    assert.match(facts.opening!, /^Plans start at \$29 a month/);
+    assert.equal(facts.version, 2);
+  });
+
+  test("near-copies have close similarity hashes, other pages don't", () => {
+    // Words drawn at random from a vocabulary of 300: the same seed, the same text.
+    const vocabulary = Array.from({ length: 300 }, (_, index) => `w${index.toString(36)}x`);
+    const text = (seed: number) => {
+      let state = seed;
+      return Array.from({ length: 600 }, () => vocabulary[(state = (state * 1103515245 + 12345) % 2147483648) % 300]);
+    };
+    const read = (list: string[]) => readPage(`<html><body><main><p>${list.join(" ")}</p></main></body></html>`, "https://x.test/");
+    const one = read(text(7));
+    const copy = read(text(7).map((word, index) => (index % 100 === 7 ? "changed" : word)));
+    const other = read(text(99));
+    // One word in a hundred changed: a few bits apart. Different text: about half of the 64.
+    assert.equal(simhashDistance(one.simhash!, copy.simhash!), 5);
+    assert.equal(simhashDistance(one.simhash!, other.simhash!), 34);
+    assert.equal(readPage("<html><body><p>too short</p></body></html>", "https://x.test/d").simhash, "");
   });
 
   test("links resolve against <base>, skip mail and scripts", () => {

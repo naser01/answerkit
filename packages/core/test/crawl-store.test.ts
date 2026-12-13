@@ -15,6 +15,7 @@ import { after, describe, test } from "node:test";
 import { auditMarkdown, auditSite } from "../src/audit/audit.ts";
 import { crawlSite, type CrawlClock } from "../src/audit/crawl.ts";
 import { httpFetcher, type AuditFetcher, type HttpResult } from "../src/audit/http.ts";
+import { FACTS_VERSION } from "../src/audit/page.ts";
 import { crawlChanges, crawlLines, latestCrawl, parseCrawl, saveCrawl } from "../src/audit/store.ts";
 import { bundleFiles } from "../src/hosted/bundle.ts";
 
@@ -110,6 +111,21 @@ describe("a crawl kept on file", () => {
       }
       assert.deepEqual(second.linkedFrom, first.linkedFrom);
       assert.deepEqual(crawlChanges(first, second).changes, []);
+    } finally {
+      await site.close();
+    }
+  });
+
+  test("pages read by an older version of the kit are read again in full", async () => {
+    const site = await testSite(manyPages(10));
+    try {
+      const first = await crawlSite(site.address, { fetch: real, local: true });
+      const older = parseCrawl(crawlLines(first).join("\n"));
+      for (const page of older.pages) if (page.facts) page.facts.version = FACTS_VERSION - 1;
+      const second = await crawlSite(site.address, { fetch: real, local: true, previous: older });
+      assert.equal(second.pages.filter((page) => page.unchanged).length, 0);
+      assert.equal(second.requests!.notModified, 0);
+      assert.ok(second.pages.every((page) => !page.facts || page.facts.version === FACTS_VERSION));
     } finally {
       await site.close();
     }

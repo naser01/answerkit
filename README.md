@@ -92,12 +92,17 @@ did (pages now hidden from search engines, broken, gone or new). It checks:
 - **Can they read you?** robots.txt rules for Googlebot, Bingbot and the AI
   crawlers (search, on-request and training, reported separately), and a
   live fetch of the home page as each one, which catches a firewall or CDN
-  that turns crawlers away.
+  that turns crawlers away. Scripts and stylesheets Google needs that
+  robots.txt blocks, and what robots.txt says about AI use (Content-Signal).
 - **Is the content in the page?** Pages whose text only appears after
   JavaScript runs, which most AI crawlers never see.
-- **Basics per page:** status, redirects, canonical address, noindex,
-  title, description, main heading, language and hreflang, broken links,
-  orphan and thin pages, sitemap coverage, missing prices.
+- **Basics per page:** status, server errors, "not found" pages that
+  answer 200 (and whether a made-up address does), slow and heavy pages,
+  redirects, canonical address, noindex, title, description (missing,
+  shared or too long), main heading (missing or several), images without
+  alt text, share picture, language and hreflang, broken links inside the
+  site and a sample of those going out, key pages more than three clicks
+  deep, orphan and thin pages, sitemap coverage, missing prices.
 - **Structured data:** valid JSON-LD, the properties each type needs, and
   whether prices, FAQ questions, names and headlines match the page.
 - **Google's view** (optional, with Search Console): every page's visits and

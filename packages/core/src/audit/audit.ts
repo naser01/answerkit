@@ -3,8 +3,9 @@ import path from "node:path";
 import { BRAND } from "../brand.ts";
 import { localDay } from "../tracking/run.ts";
 import { readinessScore, runChecks, SEVERITIES, type AuditChecks, type AuditFinding, type Severity } from "./checks.ts";
-import { crawlSite, DEFAULT_PER_SECOND, type CrawlRequests, type CrawlResult } from "./crawl.ts";
+import { crawlSite, DEFAULT_PER_SECOND, type CrawlClock, type CrawlRequests, type CrawlResult } from "./crawl.ts";
 import { httpFetcher, isLocalSite, type AuditFetcher } from "./http.ts";
+import { aiUseLines } from "./robots.ts";
 import { searchAudit, searchFindings, type SearchAudit, type SearchAuditPost } from "./search.ts";
 import { crawlChanges, type CrawlChanges } from "./store.ts";
 import { BADNESS, EFFORT_WORDS, orderFindings, type AuditOrder, type OrderedItem } from "./order.ts";
@@ -28,7 +29,8 @@ export type AuditResult = AuditChecks & {
   score: number;
   counts: Record<Severity, number>;
   pagesAudited: number;
-  robots: { state: string; status: number; sitemaps: string[] };
+  /** aiUse: what robots.txt says about AI use of the content (Content-Signal, Content-Usage lines), as written. */
+  robots: { state: string; status: number; sitemaps: string[]; aiUse?: string[] };
   sitemaps: CrawlResult["sitemaps"];
   search: SearchAudit | null;
   searchError: string | null;
@@ -58,7 +60,13 @@ export type AuditOptions = {
   cited?: Map<string, number> | null;
   /** When the site is over the page limit: which pages to fetch first (from the last audit's search data). */
   importance?: (url: string) => number;
+  /** How many links to other sites to check (default 30; none with a fake `fetch`). */
+  outgoing?: number;
+  /** For tests: the crawl's clock. */
+  clock?: CrawlClock;
 };
+
+const OUTGOING_SAMPLE = 30;
 
 /** The site's address, accepting "example.com" and local addresses such as http://localhost:3000. */
 export function auditTarget(input: string): { url: string; local: boolean } {
@@ -92,6 +100,8 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
     perSecond,
     timeLimitMs: options.timeLimitMs,
     importance: options.importance,
+    outgoing: options.outgoing ?? (options.fetch ? 0 : OUTGOING_SAMPLE),
+    clock: options.clock,
   });
   const checks = runChecks(crawl);
   const previous = options.previous && new URL(options.previous.site).host.replace(/^www\./, "") === new URL(crawl.site).host.replace(/^www\./, "") ? options.previous : null;
@@ -129,6 +139,7 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
       state: crawl.robots.state,
       status: crawl.robots.status,
       sitemaps: crawl.robots.state === "present" ? crawl.robots.robots.sitemaps : [],
+      aiUse: crawl.robots.state === "present" ? aiUseLines(crawl.robots.text) : [],
     },
     sitemaps: crawl.sitemaps,
     search,
@@ -239,6 +250,7 @@ export function auditMarkdown(result: AuditResult, jsonFile = "the JSON file"): 
     `robots.txt: ${{ present: "present", missing: "missing", error: `error (${result.robots.status})`, html: "returns a web page" }[result.robots.state] ?? result.robots.state}. ` +
       `Sitemap: ${result.sitemaps.filter((file) => file.kind === "urlset" || file.kind === "index").map((file) => `${shortUrl(file.url, result.site)} (${file.urls} ${file.kind === "index" ? "sitemaps" : "pages"})`).join(", ") || "none found"}.`,
   );
+  if (result.robots.aiUse?.length) out.push("", `robots.txt says how AI may use the content (a signal, which crawlers may or may not honour): ${result.robots.aiUse.map((line) => `\`${line}\``).join("; ")}.`);
   const groups: [string, string][] = [
     ["search", "Search engines and AI search: decide whether you can be found and cited"],
     ["user", "Assistants reading a page because a person asked"],

@@ -10,6 +10,23 @@ export type RobotsRule = { allow: boolean; pattern: string };
 export type RobotsGroup = { agents: string[]; rules: RobotsRule[] };
 export type Robots = { groups: RobotsGroup[]; sitemaps: string[] };
 
+/**
+ * The lines in robots.txt that say how AI may use the content rather
+ * than what may be crawled: Content-Signal (search, ai-input, ai-train)
+ * and the IETF draft's Content-Usage. Reported as written; not rules.
+ */
+export function aiUseLines(text: string): string[] {
+  return [
+    ...new Set(
+      text
+        .split(/\r?\n|\r/)
+        .map((line) => line.replace(/#.*$/, "").trim())
+        .filter((line) => /^(content-signal|content-usage)\s*:/i.test(line))
+        .map((line) => line.replace(/\s+/g, " ").slice(0, 200)),
+    ),
+  ].slice(0, 10);
+}
+
 export function parseRobots(text: string): Robots {
   const groups: RobotsGroup[] = [];
   const sitemaps: string[] = [];

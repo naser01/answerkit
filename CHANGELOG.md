@@ -103,6 +103,23 @@ audit's crawl kept on file, and its fix list in order of what is at stake.
   fix is the one with the most at stake. A fix is marked done only when
   its fault is gone, not when it moved (one page's fix now part of a
   template's); an open page fix gives way to its template's.
+- More checked, by rules and free: server errors apart from pages that
+  are gone; pages that say "not found" while answering 200, and a
+  made-up address on the site to see whether missing pages answer 404;
+  pages over two seconds (on a live site) or over 1 MB of HTML; scripts
+  and stylesheets Google needs that robots.txt blocks; a sample of 30
+  links to other sites (the most linked first) for ones that lead
+  nowhere; key pages more than three clicks from the home page; shared
+  and overlong descriptions (a long one several pages share is one fix);
+  several main headings; images without alt text; pages with no share
+  picture. robots.txt's Content-Signal and Content-Usage lines are
+  reported, not counted as faults (`AuditResult.robots.aiUse`).
+- A page's facts now carry its images, share picture, its own scripts and
+  stylesheets, h2 and h3 headings, tables, dates, author, prices, opening
+  lines and a similarity hash of its text (`simhash`, for near-copies);
+  pages kept from a crawl by an earlier version are read again in full
+  (`FACTS_VERSION`). `runAudit` takes `outgoing` (how many outside
+  links to check; none with a fake fetcher) and `clock`.
 - Fixed: a site reached through a redirect from the address typed
   (example.com to www.example.com) no longer reports its sitemap and its
   links to the home page as redirecting. Finding details name the host

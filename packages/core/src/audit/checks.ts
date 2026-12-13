@@ -59,6 +59,12 @@ export type AuditChecks = {
 const KEY_KINDS: PageKind[] = ["home", "about", "pricing", "offer", "compare", "faq", "proof", "audience"];
 const PRICE = /([$€£¥₹₩₺₦₱]|\b(usd|eur|gbp|aed|sar|inr|cad|aud|chf|jpy|sek|nok|dkk|egp|qar|kwd|bhd|omr)\b)\s?\d|\d[\d,.]*\s?([$€£]|\b(usd|eur|gbp|aed|sar|inr|cad|aud|dollars?|euros?|pounds?|dirhams?|riyals?)\b)|\bfree\b|\/\s?(mo|month|yr|year)\b|per (month|year|user|seat)|\bcustom pricing\b|\bcontact (us|sales) for (a )?(quote|pricing)\b/i;
 const LANG_CODE = /^([a-z]{2,3}(-[a-z0-9]{2,8})*|x-default)$/i;
+/** A title or main heading that says the page isn't there. */
+const NOT_FOUND = /\b404\b|\bpage not found\b|\bnot found\b|\bpage (?:does not|doesn't|could not|couldn't|can't|cannot) (?:exist|be found)\b|\bno longer (?:exists|available)\b|\bnothing (?:was )?found\b/i;
+const SLOW_MS = 2000;
+const HEAVY_BYTES = 1_000_000;
+const MAX_CLICKS = 3;
+const MAX_DESCRIPTION = 160;
 
 const path = (url: string) => {
   try {
@@ -89,7 +95,7 @@ export function runChecks(crawl: CrawlResult): AuditChecks {
       return "";
     }
   })());
-  const SITE_WIDE = /^(robots-|sitemap-missing|sitemap-undeclared|blocked-|firewall-|http-)/;
+  const SITE_WIDE = /^(robots-|sitemap-missing|sitemap-undeclared|blocked-|firewall-|http-|soft-404-site)/;
   const add = (finding: Omit<AuditFinding, "scope">) => findings.push({ ...finding, scope: SITE_WIDE.test(finding.id) ? "site" : "pages" });
 
   const byUrl = new Map<string, CrawledPage>();
@@ -98,6 +104,7 @@ export function runChecks(crawl: CrawlResult): AuditChecks {
     if (!byUrl.has(page.finalUrl)) byUrl.set(page.finalUrl, page);
   }
   const sitemapSet = new Set(crawl.sitemapPages);
+  const home = crawl.pages.find((page) => page.depth === 0);
   const languages = { main: crawl.pages[0]?.facts?.lang?.split("-")[0] ?? null, others: [] as string[] };
   const kindOf = (page: CrawledPage) => (page.depth === 0 ? "home" : classify(page.finalUrl, languages));
   // Local audits compare addresses by path: canonicals there name the live domain.
@@ -298,9 +305,51 @@ export function runChecks(crawl: CrawlResult): AuditChecks {
     });
   }
 
+  if (robots.state === "present") {
+    const blockedFiles = new Map<string, { rule: string; pages: number }>();
+    for (const page of html) {
+      for (const resource of page.facts!.resources ?? []) {
+        if (isAllowed(robots.robots, "Googlebot", resource)) continue;
+        const rule = decidingRule(robots.robots, "Googlebot", resource);
+        const entry = blockedFiles.get(resource) ?? { rule: rule ? `Disallow: ${rule.pattern}` : "disallowed", pages: 0 };
+        entry.pages++;
+        blockedFiles.set(resource, entry);
+      }
+    }
+    if (blockedFiles.size) {
+      const origin = new URL(home?.finalUrl ?? crawl.site).origin;
+      add({
+        id: "robots-blocks-resources",
+        severity: "medium",
+        title: "robots.txt blocks scripts or stylesheets Google needs to draw the pages.",
+        why: "Google draws each page with its scripts and stylesheets; with them blocked it may see a broken or empty page and judge the page by that.",
+        fix: "Let Googlebot fetch these files: remove the Disallow lines that cover them, or add Allow lines for them.",
+        pages: [...blockedFiles.entries()]
+          .sort((a, b) => b[1].pages - a[1].pages)
+          .slice(0, 20)
+          .map(([resource, entry]) => ({ url: `${origin}${resource}`, detail: `${entry.rule}; used by ${entry.pages} page${entry.pages === 1 ? "" : "s"}` })),
+      });
+    }
+  }
+
   /* ---------- Pages ---------- */
 
-  const brokenPages = crawl.pages.filter((page) => page.status === 0 || page.status >= 400);
+  const whereBroken = (page: CrawledPage) => {
+    const sources = linkedBy(page.url);
+    return `${page.status ? `status ${page.status}` : (page.error ?? "no answer")}${sources.length ? `; linked from ${sources.slice(0, 3).map(path).join(", ")}${sources.length > 3 ? ` and ${sources.length - 3} more` : ""}` : ""}${page.inSitemap ? "; in the sitemap" : ""}`;
+  };
+  const serverErrors = crawl.pages.filter((page) => page.status === 0 || page.status >= 500);
+  if (serverErrors.length) {
+    add({
+      id: "server-errors",
+      severity: "high",
+      title: `${serverErrors.length} page${serverErrors.length === 1 ? "" : "s"} answered with a server error or not at all.`,
+      why: "A crawler that gets a server error tries again later, then drops the page; a visitor sees an error.",
+      fix: "Find the cause in the server's or host's error log (a crash, a timeout, a database that didn't answer) and fix it. If a page is gone for good, answer 404 or redirect it (301).",
+      pages: list(serverErrors, whereBroken),
+    });
+  }
+  const brokenPages = crawl.pages.filter((page) => page.status >= 400 && page.status < 500);
   if (brokenPages.length) {
     add({
       id: "broken-pages",
@@ -308,10 +357,69 @@ export function runChecks(crawl: CrawlResult): AuditChecks {
       title: `${brokenPages.length} page${brokenPages.length === 1 ? "" : "s"} on the site ${brokenPages.length === 1 ? "is" : "are"} broken.`,
       why: "Links and sitemap entries that lead nowhere waste crawls and lose the visitor.",
       fix: "Restore each page, redirect it (301) to the closest live page, or remove the links to it and its sitemap entry.",
-      pages: list(brokenPages, (page) => {
-        const sources = linkedBy(page.url);
-        return `${page.status ? `status ${page.status}` : (page.error ?? "no answer")}${sources.length ? `; linked from ${sources.slice(0, 3).map(path).join(", ")}${sources.length > 3 ? ` and ${sources.length - 3} more` : ""}` : ""}${page.inSitemap ? "; in the sitemap" : ""}`;
-      }),
+      pages: list(brokenPages, whereBroken),
+    });
+  }
+
+  // A page that says it isn't there while answering 200: crawlers keep it as a page, and Google calls it a "soft 404".
+  const softMissing = html.filter((page) => page.depth > 0 && page.facts!.words < 300 && [page.facts!.titles[0] ?? "", page.facts!.h1[0] ?? ""].some((text) => NOT_FOUND.test(text)));
+  if (softMissing.length) {
+    add({
+      id: "soft-404-pages",
+      severity: "high",
+      title: "Pages say they can't be found, yet answer as if they were there (status 200).",
+      why: "Links and sitemap entries lead to a \"not found\" page; search engines treat it as missing (a soft 404) after wasting a crawl, and visitors are lost.",
+      fix: "Restore each page, or redirect it (301) to the closest live page, and update the links to it. The site should answer status 404 for an address that doesn't exist.",
+      pages: list(softMissing, (page) => `"${page.facts!.titles[0] || page.facts!.h1[0]}"${linkedBy(page.url).length ? `; linked from ${linkedBy(page.url).slice(0, 3).map(path).join(", ")}` : ""}`),
+    });
+  }
+  if (crawl.missing && crawl.missing.status === 200) {
+    const toHome = Boolean(home && crawl.missing.finalUrl === home.finalUrl);
+    add({
+      id: "soft-404-site",
+      severity: "medium",
+      title: toHome ? "Addresses that don't exist redirect to the home page." : "Addresses that don't exist answer with a page (status 200), not 404.",
+      why: "Crawlers can't tell a missing page from a real one: removed pages stay in search results, and every mistyped link looks like a page. Google treats these as soft 404s.",
+      fix: "Answer status 404 (or 410 for pages removed for good) for any address with no page, with a helpful \"not found\" page; redirect only addresses that moved, each to its new page.",
+      pages: [{ url: crawl.missing.url, detail: toHome ? "a made-up address redirected to the home page" : "a made-up address answered 200" }],
+    });
+  }
+  if (!crawl.local) {
+    const slow = html.filter((page) => (page.ms ?? 0) >= SLOW_MS);
+    if (slow.length) {
+      add({
+        id: "slow-pages",
+        severity: "medium",
+        title: "Pages take more than two seconds to arrive.",
+        why: "A slow answer costs visitors before anything shows, and crawlers fetch fewer pages from a slow site. (Measured once, from here: worth confirming.)",
+        fix: "Find what makes the server slow on these pages: caching rendered pages, a faster host or database, a CDN in front of the site.",
+        pages: list(slow, (page) => `${((page.ms ?? 0) / 1000).toFixed(1)} s`),
+      });
+    }
+  }
+  const heavy = html.filter((page) => (page.bytes ?? 0) >= HEAVY_BYTES);
+  if (heavy.length) {
+    add({
+      id: "heavy-pages",
+      severity: "low",
+      title: "Pages send more than 1 MB of HTML.",
+      why: "Big HTML is slow to arrive and read; some AI crawlers stop reading long before the end, and what's past that point isn't seen.",
+      fix: "Move inline data, styles and scripts out of the HTML, and stop sending what the page doesn't show.",
+      pages: list(heavy, (page) => `${((page.bytes ?? 0) / 1_000_000).toFixed(1)} MB of HTML`),
+    });
+  }
+  if (crawl.outgoing?.broken.length) {
+    const byPage = new Map<string, string[]>();
+    for (const link of crawl.outgoing.broken) {
+      for (const source of link.from) byPage.set(source, [...(byPage.get(source) ?? []), `${link.url} (${link.status ? link.status : "no such site"})`]);
+    }
+    add({
+      id: "broken-links-out",
+      severity: "low",
+      title: "Links to other sites lead nowhere.",
+      why: "A link that ends in \"not found\" lets the reader down and makes the page look neglected to people and to the systems that weigh sources.",
+      fix: "Link to the page's new address, or to another source that says the same, or remove the link.",
+      pages: [...byPage.entries()].map(([url, links]) => ({ url, detail: `→ ${links.slice(0, 3).join(", ")}${links.length > 3 ? ` and ${links.length - 3} more` : ""}` })),
     });
   }
 
@@ -473,6 +581,71 @@ export function runChecks(crawl: CrawlResult): AuditChecks {
       pages: list(noDescription),
     });
   }
+  const descriptionGroups = new Map<string, CrawledPage[]>();
+  for (const page of indexablePages) {
+    const description = (page.facts!.descriptions[0] ?? "").trim().toLowerCase();
+    if (description) descriptionGroups.set(description, [...(descriptionGroups.get(description) ?? []), page]);
+  }
+  const sameDescriptions = [...descriptionGroups.values()].filter((group) => group.length > 1);
+  if (sameDescriptions.length) {
+    add({
+      id: "description-duplicate",
+      severity: "low",
+      title: "Different pages share the same description.",
+      why: "Search engines then write their own snippet, and nothing in the results tells the pages apart.",
+      fix: "Write a description for each page that says what that page offers.",
+      pages: sameDescriptions.flatMap((group) => {
+        const length = (group[0].facts!.descriptions[0] ?? "").trim().length;
+        return list(group, () => `${length > MAX_DESCRIPTION ? `${length} characters, ` : ""}the same as ${group.length - 1} other page${group.length === 2 ? "" : "s"}`);
+      }),
+    });
+  }
+  // A long description that several pages share is one fix, listed with the shared ones.
+  const shared = new Set(sameDescriptions.flat());
+  const longDescriptions = indexablePages.filter((page) => !shared.has(page) && (page.facts!.descriptions[0] ?? "").trim().length > MAX_DESCRIPTION);
+  if (longDescriptions.length) {
+    add({
+      id: "description-long",
+      severity: "low",
+      title: "Some descriptions are longer than about 160 characters.",
+      why: "Search results cut long descriptions short, often before the point that makes people click.",
+      fix: "Shorten them to about 150 characters, the point first.",
+      pages: list(longDescriptions, (page) => `${page.facts!.descriptions[0].trim().length} characters`),
+    });
+  }
+  const severalH1 = indexablePages.filter((page) => new Set(page.facts!.h1.map((text) => text.trim().toLowerCase()).filter(Boolean)).size > 1);
+  if (severalH1.length) {
+    add({
+      id: "h1-multiple",
+      severity: "low",
+      title: "Pages have more than one main heading (h1).",
+      why: "It's allowed, but one main heading says most clearly what the page is about.",
+      fix: "Keep one <h1> that states the page's subject and make the others <h2>.",
+      pages: list(severalH1, (page) => `${page.facts!.h1.length} h1 headings`),
+    });
+  }
+  const noAlt = indexablePages.filter((page) => (page.facts!.images?.noAlt ?? 0) > 0);
+  if (noAlt.length) {
+    add({
+      id: "images-no-alt",
+      severity: "low",
+      title: "Images have no alt text.",
+      why: "Alt text is how screen readers, image search and AI crawlers know what an image shows; without it the image says nothing.",
+      fix: "Give each image an alt text that says what it shows; give decorative images an empty one (alt=\"\").",
+      pages: list(noAlt, (page) => `${page.facts!.images!.noAlt} of ${page.facts!.images!.count} images`),
+    });
+  }
+  const noShare = indexablePages.filter((page) => page.facts!.shareImage === null);
+  if (noShare.length) {
+    add({
+      id: "share-image-missing",
+      severity: "low",
+      title: "Pages have no share picture (og:image).",
+      why: "When a page is shared, or shown by an assistant or a search feature with a picture, the page has none to offer.",
+      fix: "Add <meta property=\"og:image\" content=\"https://…\"> with a picture of about 1200×630 to each page (or to the template).",
+      pages: list(noShare),
+    });
+  }
   const noH1 = indexablePages.filter((page) => !page.facts!.jsShell && !page.facts!.h1.some(Boolean));
   if (noH1.length) {
     add({
@@ -519,6 +692,38 @@ export function runChecks(crawl: CrawlResult): AuditChecks {
       why: "Buyers ask assistants what things cost; with no price on the page, assistants guess or quote someone else's.",
       fix: "State prices (or a clear starting price, or how pricing works) in the page text, not only in images or a form.",
       pages: list(priceless),
+    });
+  }
+
+  // How many clicks from the home page, following the site's links.
+  const clicks = new Map<string, number>();
+  if (home) {
+    const out = new Map<string, string[]>();
+    for (const [target, sources] of Object.entries(crawl.linkedFrom)) for (const source of sources) out.set(source, [...(out.get(source) ?? []), target]);
+    let level = [home.finalUrl];
+    clicks.set(home.finalUrl, 0);
+    for (let depth = 1; level.length && depth < 50; depth++) {
+      const next: string[] = [];
+      for (const url of level) {
+        for (const target of out.get(url) ?? []) {
+          const final = byUrl.get(target)?.finalUrl ?? target;
+          if (clicks.has(final)) continue;
+          clicks.set(final, depth);
+          next.push(final);
+        }
+      }
+      level = next;
+    }
+  }
+  const deepKey = keyPages.filter((page) => indexable(page) && (clicks.get(page.finalUrl) ?? 0) > MAX_CLICKS);
+  if (deepKey.length) {
+    add({
+      id: "deep-key-pages",
+      severity: "medium",
+      title: "Key pages are more than three clicks from the home page.",
+      why: "The further a page is from the home page, the less crawlers and readers take it to matter, and the less often it's crawled.",
+      fix: "Link to these pages from the home page, the main navigation or a hub page one click away.",
+      pages: list(deepKey, (page) => `${clicks.get(page.finalUrl)} clicks from the home page`),
     });
   }
 
@@ -625,6 +830,7 @@ export function runChecks(crawl: CrawlResult): AuditChecks {
       if (priceless.includes(page)) labels.push("Missing price");
       if (structured.pages.has(page.url)) labels.push("Structured data problem");
       if (thin.includes(page)) labels.push(`Thin (${page.facts.words} words)`);
+      if (softMissing.includes(page)) labels.push("Says not found (status 200)");
     }
     return {
       url: page.url,
