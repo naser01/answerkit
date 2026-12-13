@@ -48,10 +48,10 @@ whether it's on npm with `npm view answerkit version`.
   npx --yes answerkit@latest <command>
   ```
 
-- **Not on npm yet** (the command reports 404). Run release 0.10.0 from its GitHub release:
+- **Not on npm yet** (the command reports 404). Run release 0.11.0 from its GitHub release:
 
   ```sh
-  npx --yes --package https://github.com/naser01/answerkit/releases/download/v0.10.0/answerkit-core-0.10.0.tgz --package https://github.com/naser01/answerkit/releases/download/v0.10.0/answerkit-0.10.0.tgz answerkit <command>
+  npx --yes --package https://github.com/naser01/answerkit/releases/download/v0.11.0/answerkit-core-0.11.0.tgz --package https://github.com/naser01/answerkit/releases/download/v0.11.0/answerkit-0.11.0.tgz answerkit <command>
   ```
 
 Below, and in the kit's skills, `npx answerkit <command>` means whichever

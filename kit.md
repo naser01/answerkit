@@ -3,7 +3,7 @@ kit: 1
 name: answerkit
 title: Answerkit
 summary: GEO and SEO for your coding agent. Find out what AI assistants and Google say about your business, fix what blocks you, write the pages most worth publishing, and track what moved.
-release: 0.10.0
+release: 0.11.0
 license: MIT
 entry: answerkit-setup
 workflows:

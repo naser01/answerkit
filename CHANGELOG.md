@@ -4,7 +4,10 @@ Answerkit's releases. Each one is a git tag (`v<version>`) with a GitHub
 release; both packages, `answerkit` and `@answerkit/core`, share the
 version, and so does the kit (`kit.md`).
 
-## Unreleased
+## 0.11.0
+
+A page and a fix a day, Google's AI answers, the proof of what changed,
+and moving a workspace to a hosted account.
 
 - `answerkit connect` sends to `/api/kit/connect` at the hosted site's
   root, whatever path the hosted address has, and says the connect code is
