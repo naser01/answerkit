@@ -10,6 +10,7 @@ import { comment, diff, draft, edit, refresh, revise } from "./writing.ts";
 import { publish, published, rechecks, type PublishCliOptions } from "./publishing.ts";
 import { run, schedule, status, type ScheduleOptions } from "./unattended.ts";
 import { crawlers, fixes, images, keywords, proof, topics } from "./addons.ts";
+import { llms } from "./llms.ts";
 import { connect, pack, unpack } from "./hosted.ts";
 import { mcp } from "./mcp.ts";
 import { kit } from "./kit.ts";
@@ -175,6 +176,13 @@ Commands:
       --push          With --next: push its branch and open the pull request
       --done <id>     Mark one done by hand; --dismiss <id> to drop it
       --json          Print the queue as JSON
+  llms            The site's llms.txt, written from what the kit knows: the
+                  profile, facts.md (what AI got wrong first) and every page
+                  of the latest crawl, by what it's for, most visited first.
+                  Checks the format, that every link answers and that every
+                  number traces to its page or facts.md. Writes llms/. Free.
+      --offline       Don't check the links
+      --json          Print it as JSON
   topics          Topics that keep the content plan supplied: Google's
                   suggestions for your seed terms, searches Search Console
                   shows you for, and the competitors AI recommends (all
@@ -489,6 +497,11 @@ export async function main(argv: string[]): Promise<number> {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, next: { type: "boolean" }, push: { type: "boolean" }, done: { type: "string" }, dismiss: { type: "string" }, json: { type: "boolean" } });
         if (positionals.length) throw new UsageError("fixes takes no other arguments.");
         return await fixes(values as { dir?: string; next?: boolean; push?: boolean; done?: string; dismiss?: string; json?: boolean }, style);
+      }
+      case "llms": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, offline: { type: "boolean" }, json: { type: "boolean" } });
+        if (positionals.length) throw new UsageError("llms takes no arguments.");
+        return await llms(values as { dir?: string; offline?: boolean; json?: boolean }, style);
       }
       case "topics": {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, seeds: { type: "string" }, count: { type: "string" }, yes: { type: "boolean" }, json: { type: "boolean" } });

@@ -7,8 +7,9 @@ version, and so does the kit (`kit.md`).
 ## Unreleased
 
 Images that reach every site, the kit in full Kit Standard v1, the
-audit's crawl kept on file and read by the rest of the kit, and its fix
-list in order of what is at stake.
+audit's crawl kept on file and read by the rest of the kit, its fix
+list in order of what is at stake, and the site's llms.txt written from
+what the kit knows.
 
 - A piece's cover and charts go with its draft to every target. WordPress
   gets them in the media library with their alt text, the cover as the
@@ -208,6 +209,25 @@ list in order of what is at stake.
   pages kept from a crawl by an earlier version are read again in full
   (`FACTS_VERSION`). `runAudit` takes `outgoing` (how many outside
   links to check; none with a fake fetcher) and `clock`.
+- `answerkit llms` writes the site's llms.txt (llmstxt.org) from what the
+  kit knows and nothing else: the name and summary from profile.yaml; the
+  sourced facts in facts.md, those the latest reviewed check found AI
+  getting wrong first (never the rules, nor anything unknown or to
+  confirm); then every page of the latest crawl that is meant for a
+  reader, in sections by what it is for (products and services, pricing,
+  who it's for, customers, comparisons, questions, about, help, articles,
+  a folder of three or more pages, more pages), most visited first (Search
+  Console's visits and AI citations, else links in), each described by its
+  own description, or its opening when several pages share one. Policies
+  and the long tail go under "Optional"; sign-in, cart, search, tag and
+  noindex pages are left out. A page the kit published is listed from its
+  draft before any crawl reads it. `llms/notes.md` holds the owner's own
+  words, put in as written. It checks the format's rules, that every link
+  answers (pages the crawl read count; the rest are asked) and that every
+  number, price and year traces to its page or facts.md, and writes
+  `llms/llms.txt`, `llms/sources.json` and `llms/report.md` (where each
+  line comes from, and what changed since last time). Free; `--offline`
+  skips the links.
 - Fixed: an audit that stopped at its page limit no longer calls a page
   an orphan, since the pages linking to it may not have been read.
 - Fixed: Search Console is asked only about pages meant to be indexed, so

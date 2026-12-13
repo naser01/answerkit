@@ -158,6 +158,13 @@ Commands:
       --push          With --next: push its branch and open the pull request
       --done <id>     Mark one done by hand; --dismiss <id> to drop it
       --json          Print the queue as JSON
+  llms            The site's llms.txt, written from what the kit knows: the
+                  profile, facts.md (what AI got wrong first) and every page
+                  of the latest crawl, by what it's for, most visited first.
+                  Checks the format, that every link answers and that every
+                  number traces to its page or facts.md. Writes llms/. Free.
+      --offline       Don't check the links
+      --json          Print it as JSON
   topics          Topics that keep the content plan supplied: Google's
                   suggestions for your seed terms, searches Search Console
                   shows you for, and the competitors AI recommends (all
