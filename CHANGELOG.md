@@ -9,7 +9,7 @@ version, and so does the kit (`kit.md`).
 Images that reach every site, the kit in full Kit Standard v1, the
 audit's crawl kept on file and read by the rest of the kit, its fix
 list in order of what is at stake, and the site's llms.txt written from
-what the kit knows.
+what the kit knows and kept current.
 
 - A piece's cover and charts go with its draft to every target. WordPress
   gets them in the media library with their alt text, the cover as the
@@ -266,6 +266,35 @@ what the kit knows.
   (`index.md`, the draft that passed the editor) and names it in its head
   (`<link rel="alternate" type="text/markdown">`), as llmstxt.org
   suggests.
+- llms.txt keeps itself current. The daily run rebuilds it when there's a
+  crawl and no file yet, after a newer crawl, and once a published piece
+  is live that it doesn't list (a new `llms` step, free).
+  `answerkit llms --send` (and the run, when `publish: repo:` is set)
+  sends llms.txt, llms-full.txt and the kit's robots.txt lines to the
+  site's repository, in the folder it serves at its root (`public/`,
+  `static/`, the root for Jekyll, the static site's folder). They go as a
+  draft pull request on `answerkit/llms`. The kit rebuilds that branch
+  from the base each time, so it holds one commit, and leaves it alone
+  once someone else commits to it. With `llms: send: auto` they're
+  committed onto the base branch and pushed instead, falling back to the
+  pull request if the push is refused. `send: off` keeps them in the
+  workspace. Nothing is sent when the site makes its own llms.txt (a
+  Next.js, Astro, SvelteKit, Remix or Nuxt route, or a plugin), when the
+  file breaks the format's rules or a link doesn't answer, or when the
+  repository already has it as written. robots.txt is sent only where the
+  repository keeps it as a file. Without a repository, `llms/report.md`
+  says where to put the file: a host's file manager, Webflow's SEO
+  settings, or a Shopify theme template.
+- The audit checks the live llms.txt. `llms-missing` is a suggestion,
+  with no effect on the score. `llms-format` covers the format's rules.
+  `llms-dead-links` lists the site's own links that don't answer (those
+  the crawl didn't read are fetched, at most 20). `llms-stale` lists
+  links to addresses that moved, are noindex or name another canonical,
+  and the key pages it leaves out: the home page, the best three of each
+  kind a buyer lands on, and pieces published with the kit.
+  `llms-disagrees` lists prices in the file that facts.md doesn't have.
+  Their fix is to run `answerkit llms`, shown with the file as it would
+  be today.
 - Fixed: an audit that stopped at its page limit no longer calls a page
   an orphan, since the pages linking to it may not have been read.
 - Fixed: Search Console is asked only about pages meant to be indexed, so

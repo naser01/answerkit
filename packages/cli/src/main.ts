@@ -181,7 +181,14 @@ Commands:
                   of the latest crawl, by what it's for, most visited first.
                   Checks the format, that every link answers and that every
                   number traces to its page or facts.md. Writes llms/. Free.
-      --offline       Don't check the links
+                  The daily run rebuilds it after each crawl and once a
+                  published piece is live.
+      --send          Send it to the site's repository (publish: repo:): a
+                      draft pull request the kit keeps current, or a
+                      commit with send: auto under llms: in answerkit.yaml;
+                      not if the site makes its own llms.txt
+      --push          With --send: push and open the pull request
+      --offline       Don't check the links (nothing is sent)
       --json          Print it as JSON
   topics          Topics that keep the content plan supplied: Google's
                   suggestions for your seed terms, searches Search Console
@@ -499,9 +506,10 @@ export async function main(argv: string[]): Promise<number> {
         return await fixes(values as { dir?: string; next?: boolean; push?: boolean; done?: string; dismiss?: string; json?: boolean }, style);
       }
       case "llms": {
-        const { values, positionals } = parse(rest, { dir: { type: "string" }, offline: { type: "boolean" }, json: { type: "boolean" } });
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, offline: { type: "boolean" }, send: { type: "boolean" }, push: { type: "boolean" }, json: { type: "boolean" } });
         if (positionals.length) throw new UsageError("llms takes no arguments.");
-        return await llms(values as { dir?: string; offline?: boolean; json?: boolean }, style);
+        if (values.push && !values.send) throw new UsageError("--push goes with --send.");
+        return await llms(values as { dir?: string; offline?: boolean; send?: boolean; push?: boolean; json?: boolean }, style);
       }
       case "topics": {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, seeds: { type: "string" }, count: { type: "string" }, yes: { type: "boolean" }, json: { type: "boolean" } });

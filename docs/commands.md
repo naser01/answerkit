@@ -163,7 +163,14 @@ Commands:
                   of the latest crawl, by what it's for, most visited first.
                   Checks the format, that every link answers and that every
                   number traces to its page or facts.md. Writes llms/. Free.
-      --offline       Don't check the links
+                  The daily run rebuilds it after each crawl and once a
+                  published piece is live.
+      --send          Send it to the site's repository (publish: repo:): a
+                      draft pull request the kit keeps current, or a
+                      commit with send: auto under llms: in answerkit.yaml;
+                      not if the site makes its own llms.txt
+      --push          With --send: push and open the pull request
+      --offline       Don't check the links (nothing is sent)
       --json          Print it as JSON
   topics          Topics that keep the content plan supplied: Google's
                   suggestions for your seed terms, searches Search Console

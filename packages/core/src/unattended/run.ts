@@ -29,6 +29,7 @@ import { aiCitations, importanceFrom } from "../audit/order.ts";
 import type { AuditFetcher } from "../audit/http.ts";
 import { latestAudit } from "../audit/audit.ts";
 import { siteRepository } from "../llms/build.ts";
+import { llmsDue, refreshLlms } from "../llms/send.ts";
 import { makeFix, syncFixes, type Suggest } from "../fixes/fixes.ts";
 import { fetchPage } from "../safe-fetch.ts";
 import { offerLine } from "../hosted/offers.ts";
@@ -55,7 +56,7 @@ import { loggedSpend } from "./spending.ts";
    logged with what it did and what it spent.
    --------------------------------------------------------------- */
 
-export type RunStep = { job: "check" | "plan" | "topics" | "research" | "draft" | "revise" | "publish" | "fix" | "audit"; piece?: string; outcome: "done" | "skipped" | "stopped" | "failed"; detail: string; spentUsd: number };
+export type RunStep = { job: "check" | "plan" | "topics" | "research" | "draft" | "revise" | "publish" | "fix" | "audit" | "llms"; piece?: string; outcome: "done" | "skipped" | "stopped" | "failed"; detail: string; spentUsd: number };
 export type RunReport = { day: string; weekday: string; steps: RunStep[]; spentUsd: number; waiting: string[] };
 
 export type RunOptions = {
@@ -444,6 +445,29 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
       }
     } catch (error) {
       steps.push(failed("fix", error));
+    }
+  }
+
+  // llms.txt, kept current (free): rebuilt after a crawl or once a published piece is live, and sent to the site's repository.
+  const due = loaded.profile.site ? llmsDue(workspace) : null;
+  if (due) {
+    try {
+      const refreshed = await refreshLlms(workspace, { fetch: options.auditFetch, now, send: Boolean(loaded.settings.publish.repo), push: schedule.publish.includes("repo"), repoFetcher: options.publishFetcher });
+      const links = refreshed.build.sections.reduce((sum, section) => sum + section.links.length, 0);
+      const what = refreshed.changes.first ? "written" : refreshed.changes.added.length || refreshed.changes.removed.length ? `${refreshed.changes.added.length} added, ${refreshed.changes.removed.length} removed` : "no link changed";
+      const sent = refreshed.sent
+        ? refreshed.sent.mode === "base"
+          ? `; committed to ${refreshed.sent.base}`
+          : refreshed.sent.mode === "branch"
+            ? `; ${refreshed.sent.pullRequest ? `pull request ${refreshed.sent.pullRequest.url}` : `branch ${refreshed.sent.branch}${refreshed.sent.pushed ? "" : " (not pushed)"}`}`
+            : `; ${refreshed.sent.note ?? "the repository already has it"}`
+        : refreshed.held
+          ? `; not sent: ${refreshed.held}`
+          : "";
+      steps.push({ job: "llms", outcome: "done", detail: `${due}: ${links} link(s), ${what}${sent}`, spentUsd: 0 });
+      jobs.push("llms");
+    } catch (error) {
+      steps.push(failed("llms", error));
     }
   }
 

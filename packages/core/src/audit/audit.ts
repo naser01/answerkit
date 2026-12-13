@@ -12,6 +12,7 @@ import { speedAudit, speedFindings, type SpeedAudit, type SpeedPost } from "./sp
 import { crawlChanges, type CrawlChanges } from "./store.ts";
 import { BADNESS, EFFORT_WORDS, orderFindings, type AuditOrder, type OrderedItem } from "./order.ts";
 import { agentFilesMarkdown, agentFindings, findAgentFiles, type AgentFiles, type DeclaredDoor } from "../llms/doors.ts";
+import { liveLlmsFindings } from "../llms/live.ts";
 
 /**
  * `answerkit audit`: crawls the site, checks what crawlers can read and
@@ -174,6 +175,7 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
     try {
       agents = await findAgentFiles(crawl, { fetch, declared: options.declaredDoors, repo: options.repo });
       checks.findings.push(...agentFindings(agents, crawl.pages.find((page) => page.depth === 0)?.finalUrl ?? crawl.site));
+      checks.findings.push(...(await liveLlmsFindings(agents, crawl, { fetch, factPrices: options.factPrices, published: options.published, importance: options.importance })));
       checks.findings.sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
     } catch (error) {
       checks.notes.push(`The files for AI and agents were left out: ${(error as Error).message.slice(0, 200)}`);

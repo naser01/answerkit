@@ -95,7 +95,7 @@ const sameHost = (a: string, b: string) => {
   }
 };
 /** A price as a whole number: "$29.99" → "29", "1.299,00 €" → "1299". */
-const priceNumber = (price: string) => price.replace(/[.,]\d{1,2}(?!\d)(?=\D*$)/, "").replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+export const priceNumber = (price: string) => price.replace(/[.,]\d{1,2}(?!\d)(?=\D*$)/, "").replace(/\D/g, "").replace(/^0+(?=\d)/, "");
 
 const path = (url: string) => {
   try {
@@ -1075,8 +1075,12 @@ export function runChecks(crawl: CrawlResult, context: CheckContext = {}): Audit
 
 /** How much each search crawler counts towards access: Google most, then the AI search engines and Bing. */
 const ACCESS_WEIGHTS: Record<string, number> = { Googlebot: 0.35, Bingbot: 0.15, "OAI-SearchBot": 0.2, PerplexityBot: 0.15, "Claude-SearchBot": 0.15 };
-/** Findings already counted in access or visibility. */
-const COUNTED_ELSEWHERE = new Set(["blocked-search-engines", "blocked-ai-search", "firewall-ai", "robots-error", "noindex-key-pages"]);
+/**
+ * Findings already counted in access or visibility; and a missing or malformed
+ * llms.txt, which isn't counted at all: nothing shows yet that assistants
+ * answer differently with one (the crawler report shows who fetches it).
+ */
+const COUNTED_ELSEWHERE = new Set(["blocked-search-engines", "blocked-ai-search", "firewall-ai", "robots-error", "noindex-key-pages", "llms-missing", "llms-format"]);
 
 /**
  * A readiness assessment out of 100: how ready the site is for search

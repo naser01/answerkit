@@ -469,7 +469,8 @@ async function openPullRequest(root: string, base: string, branch: string, pushe
       }
     } else if (spawnSync("gh", ["--version"], { windowsHide: true }).status === 0) {
       const created = spawnSync("gh", ["pr", "create", "--draft", "--base", base, "--head", params.branch, "--title", pullRequest.title, "--body", pullRequest.body], { cwd: root, encoding: "utf8", windowsHide: true });
-      const url = created.stdout.match(/https:\/\/github\.com\/\S+\/pull\/\d+/)?.[0];
+      // Opened before (a branch the kit keeps current): gh names the pull request that's open.
+      const url = created.stdout.match(/https:\/\/github\.com\/\S+\/pull\/\d+/)?.[0] ?? (/already exists/i.test(created.stderr) ? created.stderr.match(/https:\/\/github\.com\/\S+\/pull\/\d+/)?.[0] : undefined);
       if (created.status === 0 && url) opened = { url, draft: true };
       else note = `gh couldn't open the pull request (${(created.stderr || created.stdout).trim().split("\n")[0]}). Open it from ${compareUrl}`;
     } else {
@@ -538,4 +539,142 @@ export async function sendChangesToRepo(params: {
   const { commit, pushed } = commitOnBranch(root, params.branch, startPoint, params.changes, [params.message, "From Answerkit's site audit. Not for merging until the owner approves it."], params.push);
   const { opened, compareUrl, note } = await openPullRequest(root, base, params.branch, pushed, params.pullRequest, params.token, params.fetcher);
   return { root, base, branch: params.branch, files: params.changes.map((change) => change.path), commit, pushed, pullRequest: opened, compareUrl, note };
+}
+
+/* ---------- Files the kit keeps current (llms.txt) ---------- */
+
+/** In the message of each commit the kit makes on a branch it keeps current: a branch holding only these can be rebuilt. */
+export const KEPT_CURRENT = "Kept current by Answerkit.";
+
+export type RepoUpdate = {
+  root: string;
+  base: string;
+  /** "base": committed onto the base branch and pushed; "branch": on its own branch, for a pull request; "none": nothing to send; "held": someone else committed to the branch, so it was left alone. */
+  mode: "base" | "branch" | "none" | "held";
+  branch: string | null;
+  /** The files this sent, and those the repository already had as written. */
+  files: string[];
+  unchanged: string[];
+  commit: string | null;
+  pushed: boolean;
+  pullRequest: RepoPublish["pullRequest"];
+  compareUrl: string | null;
+  note: string | null;
+};
+
+/** Commits the files on top of `start` in a temporary detached worktree; returns the commit (no branch moves). */
+function commitDetached(root: string, start: string, files: RepoChange[], message: string[]) {
+  const worktree = fs.mkdtempSync(path.join(os.tmpdir(), "answerkit-keep-"));
+  fs.rmSync(worktree, { recursive: true, force: true });
+  const added = git(root, ["worktree", "add", "-q", "--detach", worktree, start]);
+  if (added.status !== 0) throw new RepoError(`Couldn't make a worktree: ${added.stderr.trim().split("\n")[0]}`);
+  try {
+    for (const item of files) {
+      fs.mkdirSync(path.dirname(path.join(worktree, item.path)), { recursive: true });
+      fs.writeFileSync(path.join(worktree, item.path), item.text);
+    }
+    for (const step of [["add", "--", ...files.map((item) => item.path)], ["commit", "-q", ...message.flatMap((part) => ["-m", part])]]) {
+      const result = git(worktree, step);
+      if (result.status !== 0) throw new RepoError(`git ${step[0]} failed: ${(result.stderr || result.stdout).trim().split("\n")[0]}`);
+    }
+    return out(git(worktree, ["rev-parse", "HEAD"]));
+  } finally {
+    git(root, ["worktree", "remove", "--force", worktree]);
+    fs.rmSync(worktree, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Keeps files in the site's repository as the kit writes them (llms.txt
+ * and its companions). Files the base branch already has as written are
+ * left alone. By default they go on a branch of their own with a draft
+ * pull request, rebuilt from the base each time so it holds one commit,
+ * the latest version. Once someone else commits to that branch it's left
+ * alone, so their work is never overwritten. With `direct` (the
+ * owner's `send: auto`) they're committed straight onto the base branch
+ * and pushed, when pushing is allowed and the push goes through; else
+ * they go as a pull request after all. The owner's checkout is never
+ * touched.
+ */
+export async function updateFilesInRepo(params: {
+  repoPath: string;
+  base?: string;
+  branch: string;
+  files: RepoChange[];
+  message: string;
+  direct?: boolean;
+  push: boolean;
+  pullRequest: { title: string; body: string };
+  token?: string;
+  fetcher?: typeof fetch;
+}): Promise<RepoUpdate> {
+  const first = resolveRepo(params.repoPath, params.base);
+  const { root, base } = first;
+  const hasOrigin = git(root, ["remote", "get-url", "origin"]).status === 0;
+  // Pushing: start from what the remote has now (a fetch that fails, offline say, leaves what's known).
+  if (params.push && hasOrigin) git(root, ["fetch", "-q", "--prune", "origin"]);
+  const { startPoint } = resolveRepo(params.repoPath, params.base);
+  const blob = (ref: string, file: string) => {
+    const shown = git(root, ["show", `${ref}:${file}`]);
+    return shown.status === 0 ? shown.stdout : null;
+  };
+  const changed = params.files.filter((file) => blob(startPoint, file.path) !== file.text);
+  const unchanged = params.files.filter((file) => !changed.includes(file)).map((file) => file.path);
+  const result = (fields: Partial<RepoUpdate>): RepoUpdate => ({ root, base, mode: "none", branch: null, files: [], unchanged, commit: null, pushed: false, pullRequest: null, compareUrl: null, note: null, ...fields });
+  if (!changed.length) return result({ note: `${base} already has ${unchanged.join(", ")} as written.` });
+  const message = [params.message, KEPT_CURRENT];
+
+  let fallback: string | null = null;
+  if (params.direct) {
+    if (params.push && hasOrigin && startPoint === `origin/${base}`) {
+      const commit = commitDetached(root, startPoint, changed, message);
+      const pushed = git(root, ["push", "-q", "origin", `${commit}:refs/heads/${base}`]);
+      if (pushed.status === 0) return result({ mode: "base", files: changed.map((file) => file.path), commit, pushed: true, note: `Committed to ${base} and pushed.` });
+      fallback = `It couldn't go straight onto ${base} (${(pushed.stderr || pushed.stdout).trim().split("\n").slice(-1)[0]}), so it went on a branch of its own.`;
+    } else {
+      fallback = `It goes straight onto ${base} only when it can be pushed${hasOrigin ? "" : " (the repository has no remote called origin)"}, so it went on a branch of its own.`;
+    }
+  }
+
+  const branchRef = `refs/heads/${params.branch}`;
+  const sha = (ref: string) => {
+    const found = git(root, ["rev-parse", "--verify", "--quiet", ref]);
+    return found.status === 0 ? out(found) : null;
+  };
+  const checkedOut = out(git(root, ["worktree", "list", "--porcelain"]))
+    .split(/\n\n/)
+    .find((block) => block.split("\n").includes(`branch ${branchRef}`));
+  if (checkedOut) throw new RepoError(`The branch ${params.branch} is checked out in ${checkedOut.split("\n")[0].replace(/^worktree /, "")}. Switch that checkout to another branch, and run it again.`);
+  const pushing = params.push && hasOrigin;
+  const local = sha(branchRef);
+  const remote = pushing ? sha(`refs/remotes/origin/${params.branch}`) : null;
+  // The branch as it is: the remote's copy when pushing (one deleted there after its merge starts again), else the local one.
+  const head = pushing ? remote : local;
+  const othersOn = (ref: string) =>
+    out(git(root, ["rev-list", `${startPoint}..${ref}`]))
+      .split("\n")
+      .filter(Boolean)
+      .some((commit) => !out(git(root, ["log", "-1", "--format=%B", commit])).includes(KEPT_CURRENT));
+  // Someone else committed to it: their work isn't overwritten.
+  if ((head && othersOn(head)) || (local && local !== head && othersOn(local))) {
+    return result({ mode: "held", branch: params.branch, note: `Someone else has committed to the branch ${params.branch}, so the kit leaves it as it is. Merge or close its pull request and delete the branch; the kit sends the next version after that.` });
+  }
+  if (head && changed.every((file) => blob(head, file.path) === file.text)) {
+    return result({ mode: "branch", branch: params.branch, files: changed.map((file) => file.path), commit: head, pushed: pushing, note: `The branch ${params.branch} already has this version.${fallback ? ` ${fallback}` : ""}` });
+  }
+  // Built again from the base each time: the branch holds one commit, the latest version.
+  const commit = commitDetached(root, startPoint, changed, message);
+  const moved = git(root, ["update-ref", branchRef, commit]);
+  if (moved.status !== 0) throw new RepoError(`Couldn't move the branch ${params.branch}: ${moved.stderr.trim().split("\n")[0]}`);
+  let pushed = false;
+  if (pushing) {
+    // It replaces the kit's own commit there, and only if the remote still has what was read.
+    const lease = remote ? [`--force-with-lease=${branchRef}:${remote}`] : [];
+    const sent = git(root, ["push", "-q", ...lease, "origin", `${commit}:${branchRef}`]);
+    if (sent.status !== 0) throw new RepoError(`git push failed: ${(sent.stderr || sent.stdout).trim().split("\n").slice(-1)[0]}`);
+    pushed = true;
+  }
+  if (params.push && !hasOrigin) fallback = [fallback, "The repository has no remote called origin, so it's committed, not pushed."].filter(Boolean).join(" ");
+  const { opened, compareUrl, note } = await openPullRequest(root, base, params.branch, pushed, params.pullRequest, params.token, params.fetcher);
+  return result({ mode: "branch", branch: params.branch, files: changed.map((file) => file.path), commit, pushed, pullRequest: opened, compareUrl, note: [fallback, note].filter(Boolean).join(" ") || null });
 }

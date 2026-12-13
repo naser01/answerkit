@@ -539,7 +539,7 @@ const sourceWords = (source: LlmsSource) => {
   }
 };
 
-export type LlmsExtras = { full?: LlmsFull | null; robots?: RobotsForAi | null };
+export type LlmsExtras = { full?: LlmsFull | null; robots?: RobotsForAi | null; /** The report's "Where they go": where the files belong, and what was sent. */ where?: string[] };
 
 export function llmsReport(build: LlmsBuild, checks: { links: LinkCheck[] | null; changes: LlmsChanges } & LlmsExtras, now = new Date()) {
   const linkCount = build.sections.reduce((sum, section) => sum + section.links.length, 0);
@@ -585,8 +585,7 @@ export function llmsReport(build: LlmsBuild, checks: { links: LinkCheck[] | null
       : []),
     "## Where they go",
     "",
-    `- llms.txt${checks.full ? " and llms-full.txt" : ""}: as plain text at the site's root (${build.site || "the site"}/llms.txt).`,
-    ...(checks.robots?.changed ? ["- robots.txt: in place of the site's own."] : []),
+    ...(checks.where ?? [`- llms.txt${checks.full ? " and llms-full.txt" : ""}: as plain text at the site's root (${build.site || "the site"}/llms.txt).`, ...(checks.robots?.changed ? ["- robots.txt: in place of the site's own."] : [])]),
     "",
     "## Where each line comes from",
     "",

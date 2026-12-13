@@ -55,6 +55,11 @@ schedule:
   page at a time: plain steps with the exact change (a suggested title or
   description, the structured data to paste), or a draft pull request
   for robots.txt and sitemap.xml on a static site (`format: html`).
+- **llms.txt kept current.** After each crawl, and once a published
+  piece is live, the run rebuilds llms.txt; with `publish: repo:` set it
+  goes to the site's repository as one draft pull request the kit keeps
+  up to date (`llms: send: auto` commits it instead, `off` keeps it in
+  the workspace). A site that makes its own llms.txt is left to it. Free.
 - **Cost.** Writing a page is about $0.04 to $0.10, a fix's suggestion a
   fraction of a cent, a round of topics a few cents, images nothing;
   checks are the expensive part.

@@ -6,6 +6,7 @@ import type { CrawledPage } from "../audit/crawl.ts";
 import { matchKey, RULES } from "../audit/order.ts";
 import { noindexOf } from "../audit/page.ts";
 import { latestCrawl } from "../audit/store.ts";
+import { buildLlms } from "../llms/build.ts";
 import { allPublished } from "../publishing/publish.ts";
 import { repoSnapshot, sendChangesToRepo, type RepoChange, type RepoSnapshot } from "../publishing/repo.ts";
 import { readablePage } from "../safe-fetch.ts";
@@ -299,6 +300,20 @@ export async function makeFix(workspace: string, options: MakeFixOptions & { id?
       const text = `User-agent: *\nAllow: /\n\nSitemap: ${site}/sitemap.xml\n`;
       change.push("Serve this as a plain-text file at /robots.txt:", "", fence("text", text));
       file = { path: "robots.txt", text };
+      break;
+    }
+    case "llms-missing":
+    case "llms-format":
+    case "llms-dead-links":
+    case "llms-stale":
+    case "llms-disagrees": {
+      // One file, kept current by its own step (and its own pull request), so the fix is to run it.
+      const built = await buildLlms(workspace);
+      change.push(
+        "Run `npx answerkit llms`: it writes llms.txt from the latest crawl and facts.md, checks every link, and says where each line comes from (llms/report.md). With `publish: repo:` set, `npx answerkit llms --send` sends it to the site's repository as a draft pull request, and the daily run keeps it current. As it would be today:",
+        "",
+        fence("markdown", built.text),
+      );
       break;
     }
     case "sitemap-missing":
