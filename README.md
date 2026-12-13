@@ -255,8 +255,10 @@ Setup for each: [skills/answerkit-addons/references/setup.md](skills/answerkit-a
 ### With your coding agent
 
 Point the agent at this repository's [`kit.md`](kit.md). The kit follows
-[Kit Standard v1](https://docs.o11.ai/kit-standard/): `kit.md` plus Agent
-Skills under [`skills/`](skills/).
+[Kit Standard v1](https://docs.o11.ai/kit-standard/) in full: `kit.md`,
+Agent Skills under [`skills/`](skills/), and artwork for catalogues under
+[`visuals/`](visuals/). `node scripts/kit-check.mjs` checks it against the
+standard.
 
 ## The workspace
 
@@ -344,12 +346,14 @@ The formats are described in
 ```text
 kit.md                 the kit's header and guide (Kit Standard v1)
 skills/                Agent Skills
+visuals/               the kit's artwork for catalogues (scripts/visuals.mjs draws it)
 setup.md               what the one-prompt setup sends an agent to
 docs/                  getting started, costs, commands, troubleshooting
 examples/plausible/    a real workspace, made by following setup.md
 packages/core/         @answerkit/core: the engine, with no database, and the Growth Avenue look
 packages/cli/          answerkit: the command
 scripts/smoke.mjs      the clean-machine check
+scripts/kit-check.mjs  the kit against Kit Standard v1
 scripts/release-check.mjs  versions, changelog and setup file in step before a release
 test/                  checks on the kit itself
 ```

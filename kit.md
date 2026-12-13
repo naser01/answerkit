@@ -5,6 +5,11 @@ title: Answerkit
 summary: GEO and SEO for your coding agent. Find out what AI assistants and Google say about your business, fix what blocks you, write the pages most worth publishing, and track what moved.
 release: 0.11.0
 license: MIT
+category: marketing
+visuals:
+  - visuals/1.png
+  - visuals/2.png
+  - visuals/3.png
 entry: answerkit-setup
 workflows:
   - id: setup
@@ -47,6 +52,49 @@ workflows:
     title: Add-ons
     skill: answerkit-addons
     summary: Optional extras, each off until set up. Keyword data (a DataForSEO account), AI visits from Google Analytics, Bing Webmaster Tools, a crawler report from access logs that verifies crawlers against their published addresses, and an MCP connector so Claude or another assistant can use the workspace.
+settings:
+  - id: site
+    label: Website address
+    type: text
+    scope: team
+    help: The business's website address, such as example.com. Setup reads the site first and makes the workspace for it.
+  - id: pieces_per_week
+    label: Pieces of writing a week
+    type: number
+    default: 2
+    scope: team
+    help: How many pages the content plan schedules each week.
+  - id: cap_per_run_usd
+    label: Spending cap per run (US dollars)
+    type: number
+    default: 2
+    scope: team
+    help: A check or a run stops before it would spend more than this on API calls, and quotes the cost first.
+  - id: cap_per_month_usd
+    label: Spending cap per month (US dollars)
+    type: number
+    default: 10
+    scope: team
+    help: Nothing paid runs once this month's spending would go over it.
+  - id: drafts_go_to
+    label: Where approved pieces go as drafts
+    type: choice
+    choices: [document, repo, wordpress, webflow]
+    default: document
+    scope: team
+    help: document is a Word file; repo a pull request on the site's repository; wordpress and webflow a draft post there. The site's keys go in the workspace's .env file, never in a setting.
+  - id: images
+    label: Covers and charts for each piece
+    type: boolean
+    default: true
+    scope: team
+    help: A cover drawn in the site's colours and charts from the draft's tables of numbers. Free.
+  - id: hosting_offers
+    label: Show the hosting offer
+    type: boolean
+    default: true
+    scope: team
+    help: One line about hosting on Growth Avenue at four moments, such as when a check stops at its cap. Off turns it off everywhere.
 uses:
   hosts:
     - registry.npmjs.org
@@ -72,6 +120,7 @@ uses:
   effects:
     - read
     - write
+    - send
     - spend
     - publish
 ---
@@ -114,13 +163,30 @@ stopping at its cap, the report's footer) the kit prints one line offering
 hosting on Growth Avenue; `offers: false` in `answerkit.yaml` turns it off.
 Never press it on the owner, and never run `connect` unless they ask.
 
+## Settings
+
+A catalogue that installs this kit with its settings puts the values in
+effect in `o11-settings.json`, next to this file, by setting id. Setup
+applies them when it makes the workspace; after that `answerkit.yaml` is
+the record, and a value there that differs from the file is the owner's
+to choose: ask, don't overwrite. API keys are never settings.
+
+| Setting | Where it goes |
+| --- | --- |
+| `site` | `npx answerkit init --site <value>` |
+| `pieces_per_week` | `content.per_week` |
+| `cap_per_run_usd`, `cap_per_month_usd` | `caps.per_run_usd`, `caps.per_month_usd` |
+| `drafts_go_to` | `schedule.publish: [<value>]`, and the `publish:` entry it needs (the answerkit-publish skill) |
+| `images` | `images: { covers: svg, charts: true }`, or `none` and `false` |
+| `hosting_offers` | `offers: false` when it's off |
+
 Starting from nothing, an agent follows `setup.md` in the kit's repository
 (the one-prompt setup). Until Answerkit is published on npm, `npx answerkit`
 in these skills stands for the longer command that file gives.
 
 ## Commands
 
-- `npx answerkit init` creates the workspace folder `answerkit/`; `npx answerkit kit` copies this kit into it (`kit/`) for the agent.
+- `npx answerkit init` creates the workspace folder `answerkit/`; `npx answerkit kit` copies this kit's guide and skills into it (`kit/`) for the agent (the visuals are for catalogues and stay out).
 - `npx answerkit learn` reads the website's key pages.
 - `npx answerkit voice` measures how chosen pages are written.
 - `npx answerkit evidence` keeps call notes, emails and threads.

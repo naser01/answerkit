@@ -6,7 +6,7 @@ version, and so does the kit (`kit.md`).
 
 ## Unreleased
 
-Images that reach every site.
+Images that reach every site, and the kit in full Kit Standard v1.
 
 - A piece's cover and charts go with its draft to every target. WordPress
   gets them in the media library with their alt text, the cover as the
@@ -44,6 +44,23 @@ Images that reach every site.
   with a divider, never inside code), and `markdownToHtml` takes
   `afterTable` to place something after each one. `withImages` is gone:
   use `figureHtml` with `afterTable`, or `chartsInMarkdown`.
+- The kit meets [Kit Standard v1](https://docs.o11.ai/kit-standard/) in
+  full. `kit.md` lists its visuals (`visuals/1.png` to `3.png`, 1600 by
+  900, artwork drawn by `scripts/visuals.mjs` with the kit's own
+  renderer), its category (marketing), seven settings for the team
+  (website address, pieces a week, the two spending caps, where drafts go,
+  images, the hosting offer) and `send` among its effects: the buyer
+  questions go to the assistants it asks, `connect` sends a workspace and
+  IndexNow is told when a page goes live. A catalogue that installs the kit
+  with settings puts their values in `o11-settings.json`; setup applies
+  them to `answerkit.yaml` as kit.md's new Settings section says.
+- `scripts/kit-check.mjs` checks a kit folder against the standard's
+  page, rule by rule: what blocks a kit and what goes to a reviewer.
+  `npm test` runs it on the kit as it ships and on broken copies, packing
+  stops on a problem, and the smoke check runs it on the kit inside the
+  installed package. The package's `kit/` now has `visuals/` (about
+  590 KB); `answerkit kit` still copies only kit.md and the skills into
+  the workspace.
 
 ## 0.11.0
 

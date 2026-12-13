@@ -7,7 +7,8 @@ import type { Style } from "./terminal.ts";
 /**
  * `answerkit kit`: copies the kit (kit.md and its skills) that matches
  * this version into the workspace's kit/ folder, so any coding agent can
- * read it there. --claude also puts the skills where Claude Code finds
+ * read it there. Its visuals/ are for catalogues, not agents, and stay out
+ * of the workspace (often the site's repository). --claude also puts the skills where Claude Code finds
  * them (.claude/skills/ in the project). The kit's files are ours: they're
  * replaced each time, and nothing else in the workspace is touched.
  */

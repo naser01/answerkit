@@ -5,6 +5,7 @@
 //   npx answerkit doctor      (workspace found, files valid, exit 0)
 //   npx answerkit check       (says what to fill in first, exit 1, spends nothing)
 //   npx answerkit schedule, status, kit, and audit of a tiny local site
+// and checks the kit inside the installed package against Kit Standard v1.
 //
 //   node scripts/smoke.mjs                    pack from this checkout, then run
 //   node scripts/smoke.mjs --tarballs <dir>   run against tarballs packed earlier
@@ -16,6 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { checkKit } from "./kit-check.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const { values } = parseArgs({ options: { tarballs: { type: "string" }, keep: { type: "boolean" } } });
@@ -134,6 +136,22 @@ step("npx answerkit kit: the skills of this release, for the agent", ["kit"], (r
   if (!new RegExp(`^release: ${version.replace(/\./g, "\\.")}$`, "m").test(fs.readFileSync(kitFile, "utf8"))) return `kit.md isn't release ${version}`;
   return fs.existsSync(path.join(project, "answerkit", "kit", "skills", "answerkit-setup", "SKILL.md")) ? null : "no setup skill";
 });
+
+// The kit inside the installed command is a whole Kit Standard v1 kit (kit.md, skills/, visuals/), as a catalogue would read it.
+{
+  const npx = path.join(cache, "_npx");
+  const installed = (fs.existsSync(npx) ? fs.readdirSync(npx) : []).map((name) => path.join(npx, name, "node_modules", "answerkit", "kit")).find((dir) => fs.existsSync(path.join(dir, "kit.md")));
+  let problem = installed ? null : `no node_modules/answerkit/kit/kit.md under ${npx}`;
+  if (installed) {
+    const { problems, warnings } = checkKit(installed);
+    if (problems.length || warnings.length) problem = [...problems, ...warnings].join("; ");
+  }
+  console.log(`${problem ? "FAIL" : "ok  "}  the packaged kit meets Kit Standard v1 (scripts/kit-check.mjs)`);
+  if (problem) {
+    failures++;
+    console.log(`      ${problem}`);
+  }
+}
 
 // A tiny site on this machine, in its own process (the steps above block this one).
 const site = spawn(

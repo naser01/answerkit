@@ -40,7 +40,11 @@ couldn't find.** The owner's time is the scarce thing.
 3. **Create the workspace:** `npx answerkit@latest init --site <address>`
    (before Answerkit is on npm, the command `setup.md` gives), then
    `npx answerkit kit` to copy these skills into `answerkit/kit/`
-   (`--claude` also installs them for Claude Code).
+   (`--claude` also installs them for Claude Code). If an
+   `o11-settings.json` file is next to the kit's `kit.md` (a catalogue
+   installed the kit with settings), take `--site` from its `site` and,
+   after `init`, write the other values into `answerkit.yaml` as kit.md's
+   Settings section says.
 4. **Keys.** Tell the owner, in plain words, to copy
    `answerkit/.env.example` to `answerkit/.env` and add an OpenAI key (for
    ChatGPT), an OpenRouter key (for Perplexity, Gemini, Claude and Grok), or
