@@ -235,7 +235,7 @@ export function imageConventions(root: string, conventions: RepoConventions, pos
     const has = (folder: string) => [...tracked].some((file) => file.startsWith(`${folder}/`));
     const served = has("public") ? "public" : has("static") ? "static" : conventions.jekyll || tracked.has("_config.yml") ? "" : null;
     place = served === null
-      ? { base: `${conventions.dir}/images`, perPost: true, served: null, lead: "", dot: false, count: 0 }
+      ? { base: `${conventions.dir}/images`, perPost: true, served: null, lead: "", dot: true, count: 0 }
       : { base: served ? `${served}/images` : "assets/images", perPost: true, served, lead: "/", dot: false, count: 0 };
   }
   const folder = place.perPost ? `${place.base}/${slugName}` : place.base;

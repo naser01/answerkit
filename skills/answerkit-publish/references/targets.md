@@ -108,7 +108,7 @@ going, with a note; the draft goes anyway.
   repository, the images go in `public/images/<slug>/` (or
   `static/images/<slug>/`, or `assets/images/<slug>/` for Jekyll), linked
   from the site's root; with none of those folders, in
-  `images/<slug>/` beside the posts, linked from the post. The cover is
+  `images/<slug>/` beside the posts, linked from the post (`./images/<slug>/`). The cover is
   named `image:`. The pull request says so, as a guess to check.
 - **Sending again** updates the same draft. Images already on the site,
   unchanged, aren't uploaded again: `publish.json` keeps each one's id on

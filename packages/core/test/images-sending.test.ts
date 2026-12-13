@@ -441,7 +441,7 @@ describe("Markdown blogs", { skip: !hasGit }, () => {
     // No public folder either: beside the posts, from the post.
     const { repo: plain } = gitRepo("plain", { "content/blog/one.md": post });
     const conventions = repoConventions(plain);
-    assert.deepEqual(imageConventions(plain, conventions, "content/blog/what-it-costs.md", "what-it-costs"), { folder: "content/blog/images/what-it-costs", link: "images/what-it-costs", prefix: "", coverKey: ["image"], coverList: false, altKey: null, found: "fallback", keyFound: false });
+    assert.deepEqual(imageConventions(plain, conventions, "content/blog/what-it-costs.md", "what-it-costs"), { folder: "content/blog/images/what-it-costs", link: "./images/what-it-costs", prefix: "", coverKey: ["image"], coverList: false, altKey: null, found: "fallback", keyFound: false });
   });
 
   test("without images, the post is the same as before", async () => {
