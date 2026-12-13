@@ -21,7 +21,7 @@ import type { SearchAudit } from "./search.ts";
  */
 
 export type Badness = "unfindable" | "hidden" | "weakened" | "polish";
-export type Effort = "pull request" | "site editor" | "developer";
+export type Effort = "pull request" | "site editor" | "developer" | "rewrite";
 export const BADNESS: Record<Badness, { weight: number; words: string }> = {
   unfindable: { weight: 100, words: "can't be found" },
   hidden: { weight: 30, words: "content hidden" },
@@ -32,6 +32,7 @@ export const EFFORT_WORDS: Record<Effort, string> = {
   "pull request": "a file the kit can change in a pull request",
   "site editor": "text or a setting in the site's editor",
   developer: "a developer's job",
+  rewrite: "a rewrite of the page's text: it goes to the content plan as a refresh",
 };
 
 /**
@@ -76,14 +77,14 @@ export const RULES: Record<string, Rule> = {
   "slow-for-visitors": { badness: "weakened", effort: "developer", confirm: "PageSpeed Insights' field data (the top of its report) shows the address passing. It covers 28 days of visits, so give it a month." },
   "near-copies": { badness: "weakened", effort: "site editor", sure: 0.8 },
   "article-undated": { badness: "polish", effort: "site editor" },
-  "article-old": { badness: "polish", effort: "site editor", sure: 0.6 },
+  "article-old": { badness: "polish", effort: "rewrite", sure: 0.6 },
   "article-no-author": { badness: "polish", effort: "site editor", sure: 0.8 },
-  "opening-preamble": { badness: "polish", effort: "site editor", sure: 0.6 },
-  "headings-not-questions": { badness: "polish", effort: "site editor", sure: 0.5 },
-  "compare-no-table": { badness: "weakened", effort: "site editor", sure: 0.7 },
-  "no-sources": { badness: "polish", effort: "site editor", sure: 0.6 },
+  "opening-preamble": { badness: "polish", effort: "rewrite", sure: 0.6 },
+  "headings-not-questions": { badness: "polish", effort: "rewrite", sure: 0.5 },
+  "compare-no-table": { badness: "weakened", effort: "rewrite", sure: 0.7 },
+  "no-sources": { badness: "polish", effort: "rewrite", sure: 0.6 },
   "unlinked-mentions": { badness: "polish", effort: "site editor", sure: 0.6 },
-  "price-differs": { badness: "weakened", effort: "site editor", sure: 0.7, confirm: "Open the pricing page beside facts.md: they state the same prices, and the next audit no longer lists this." },
+  "price-differs": { badness: "weakened", effort: "rewrite", sure: 0.7, confirm: "Open the pricing page beside facts.md: they state the same prices, and the next audit no longer lists this." },
   "competing-pages": { badness: "weakened", effort: "site editor", sure: 0.6, confirm: "Search Console's Performance report, filtered to each search, shows one of your pages taking most of its showings within a few weeks." },
   "breadcrumbs-missing": { badness: "polish", effort: "developer" },
   "faq-markup-missing": { badness: "polish", effort: "developer", sure: 0.8 },
@@ -102,8 +103,8 @@ export const RULES: Record<string, Rule> = {
   "description-missing": { badness: "weakened", effort: "site editor", sure: 0.9 },
   "h1-missing": { badness: "weakened", effort: "site editor" },
   "needs-javascript": { badness: "hidden", effort: "developer", sure: 0.8 },
-  "thin-pages": { badness: "weakened", effort: "site editor", sure: 0.6 },
-  "missing-price": { badness: "weakened", effort: "site editor", sure: 0.6 },
+  "thin-pages": { badness: "weakened", effort: "rewrite", sure: 0.6 },
+  "missing-price": { badness: "weakened", effort: "rewrite", sure: 0.6 },
   "orphan-pages": { badness: "hidden", effort: "site editor", sure: 0.7 },
   "not-in-sitemap": { badness: "polish", effort: "pull request", sure: 0.8, pageShare: 0.2 },
   "sitemap-bad-urls": { badness: "weakened", effort: "pull request", pageShare: 0.1 },

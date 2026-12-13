@@ -1,3 +1,5 @@
+import type { AuditResult } from "../audit/audit.ts";
+import { matchKey } from "../audit/order.ts";
 import { nameKey } from "../tracking/mentions.ts";
 import type { Report } from "../tracking/report.ts";
 import type { SearchConsoleData } from "../tracking/search-console.ts";
@@ -213,6 +215,50 @@ export type SearchOpportunity = {
   page?: string;
   evidence: { range: string; clicks: number; impressions: number; position?: number; before?: number };
 };
+
+/* ---------------------------------------------------------------
+   Pages the site audit says need rewriting: too little on them, an
+   opening that isn't the answer, headings that don't ask the buyer's
+   questions, no sources, a comparison with no table, an old article,
+   prices missing or not those in facts.md. The audit lists them in its
+   order; they come here as refreshes (never to the fix list), the pages
+   with the most at stake first, one piece per page.
+   --------------------------------------------------------------- */
+
+export type AuditRefresh = { url: string; findings: { id: string; title: string; detail: string | null }[]; score: number; audit: string };
+
+/** What each rewrite asks for, in a few words, for the piece's title. */
+const REWRITE_WORDS: Record<string, string> = {
+  "thin-pages": "too little on it to answer anything",
+  "opening-preamble": "it opens with a preamble, not the answer",
+  "headings-not-questions": "its headings don't ask the buyer's questions",
+  "no-sources": "no links to its sources",
+  "compare-no-table": "a comparison with no table",
+  "article-old": "last dated over two years ago",
+  "price-differs": "its prices aren't those in facts.md",
+  "missing-price": "it shows no price",
+};
+/** At most this many pages a plan takes from one audit, so rewrites don't crowd out new pages. */
+export const AUDIT_REFRESHES = 8;
+
+export function auditRefreshes(audit: Pick<AuditResult, "order" | "startedAt"> | null): AuditRefresh[] {
+  const items = (audit?.order?.items ?? []).filter((item) => item.effort === "rewrite");
+  const pages = new Map<string, AuditRefresh>();
+  items.forEach((item, rank) => {
+    for (const page of item.pages) {
+      const key = matchKey(page.url);
+      const entry = pages.get(key) ?? { url: page.url, findings: [], score: 0, audit: (audit?.startedAt ?? "").slice(0, 10) };
+      if (!entry.findings.some((finding) => finding.id === item.finding)) entry.findings.push({ id: item.finding, title: item.title, detail: page.detail ?? null });
+      // Wrong prices on the site are what assistants repeat: first. The rest by their place in the audit's order.
+      entry.score = Math.max(entry.score, item.finding === "price-differs" ? 85 : Math.max(30, 65 - rank * 4));
+      pages.set(key, entry);
+    }
+  });
+  return [...pages.values()].sort((a, b) => b.score - a.score).slice(0, AUDIT_REFRESHES);
+}
+
+/** The words a refresh's title uses for what the audit found. */
+export const rewriteWords = (id: string) => REWRITE_WORDS[id] ?? id;
 
 /**
  * Google Search, from the checks' Search Console data: searches just off

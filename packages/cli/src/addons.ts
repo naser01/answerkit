@@ -7,6 +7,7 @@ import {
   makeImages,
   fetchPage,
   latestAudit,
+  fixWatches,
   makeFix,
   pageSuggester,
   setFixStatus,
@@ -295,6 +296,10 @@ export async function fixes(options: { dir?: string; next?: boolean; push?: bool
   console.log(`From the audit of ${(data.audit ?? "").slice(0, 10)}: ${count("open")} to do, ${count("sent")} sent, ${count("done")} done${done ? ` (${done} just now, since the latest audit no longer finds them)` : ""}, ${count("dismissed")} dismissed.`);
   for (const item of data.fixes.filter((record) => record.status === "open").slice(0, 10)) console.log(`  ${item.severity.padEnd(8)} ${item.title}${item.url ? ` ${item.url}` : ""}`);
   for (const item of data.fixes.filter((record) => record.status === "sent")) console.log(style.dim(`  sent ${item.sentAt}: ${item.title}${item.url ? ` ${item.url}` : ""} → ${item.delivery?.pullRequest ?? item.delivery?.file}`));
+  const watches = fixWatches(workspace);
+  const watching = watches.filter((watch) => watch.state === "watching").length;
+  const read = watches.filter((watch) => watch.state === "done").length;
+  if (watching || read) console.log(style.dim(`Done fixes followed in the search data for 28 days: ${watching} watching, ${read} with their numbers in npx answerkit proof.`));
   console.log(style.dim("Today's: npx answerkit fixes --next · by hand: --done <id> or --dismiss <id> (ids: --json)"));
   return 0;
 }

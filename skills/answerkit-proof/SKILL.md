@@ -8,8 +8,10 @@ compatibility: Needs Node.js 22 or newer and an Answerkit workspace with at leas
 
 `npx answerkit proof` writes `proof/<date>.md` (and `.json`). It holds the
 numbers since the baseline (the first counted check), each published
-page's re-checks, the audit then and now, the spending, and a list of what
-didn't work. Everything in a case study comes from these files.
+page's re-checks, the audit then and now, each fix marked done with its
+pages' visits from Google in the 28 days before and after, the spending,
+and a list of what didn't work. A fix's numbers say what moved after it,
+not what it caused: say it that way. Everything in a case study comes from these files.
 
 ## Rules
 

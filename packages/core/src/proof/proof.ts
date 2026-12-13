@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { AUDIT_DIR } from "../audit/audit.ts";
+import { fixWatches, watchLine, type FixWatch } from "../fixes/watch.ts";
 import { loadPlan } from "../planning/plan.ts";
 import { allPublished, recheckStatus } from "../publishing/publish.ts";
 import { FileCheckStore } from "../tracking/file-store.ts";
@@ -17,7 +18,9 @@ import { loadWorkspace } from "../workspace/load.ts";
  * check against the latest, each published page's questions before and at
  * its re-checks, the audit then and now, what it all cost, and every
  * honest negative (no movement, changes within the usual variation, pieces
- * that never went out, wrong statements still repeated).
+ * that never went out, wrong statements still repeated). Each fix marked
+ * done is followed in the search data: its pages' visits in the 28 days
+ * before and after.
  */
 
 type Rate = { named: number; answers: number };
@@ -46,6 +49,8 @@ export type Proof = {
   rivals: { name: string; before: number | null; after: number }[];
   published: ProofPiece[];
   audit: { first: ProofAudit; latest: ProofAudit; fixed: string[]; stillOpen: string[]; added: string[] } | null;
+  /** Fixes marked done, and what moved in the search data for their pages. */
+  fixes: FixWatch[];
   pieces: Record<string, number>;
   spentUsd: { checks: number; writing: number; keywords: number; total: number };
   didntWork: string[];
@@ -176,6 +181,12 @@ export async function buildProof(workspace: string, now = new Date()): Promise<P
     if (files.length > 1 && audit.stillOpen.length) didntWork.push(`${audit.stillOpen.length} audit finding${audit.stillOpen.length === 1 ? " is" : "s are"} still open since ${audit.first.date}.`);
   }
 
+  // Fixes marked done: what moved in the search data for their pages.
+  const fixes = fixWatches(workspace);
+  for (const watch of fixes.filter((item) => item.change?.clear && item.change.clicks < 0)) {
+    didntWork.push(`After "${watch.title.replace(/\.$/, "")}" was fixed (${watch.where}), its visits from Google fell from ${watch.before!.clicks} to ${watch.after!.clicks} in the 28 days after; the fix may not be the cause.`);
+  }
+
   const overallOf = (entry: { report: Report; date: string } | null) => (entry ? { id: entry.report.check.id, date: entry.date, overall: rate(entry.report.totals.named, entry.report.totals.answers) } : null);
   return {
     brand: loaded.profile.name || "the business",
@@ -191,6 +202,7 @@ export async function buildProof(workspace: string, now = new Date()): Promise<P
     rivals: comparison ? comparison.leaderboard.filter((entry) => !entry.isSelf).slice(0, 5).map((entry) => ({ name: entry.name, before: entry.before, after: entry.now })) : [],
     published,
     audit,
+    fixes,
     pieces,
     spentUsd,
     didntWork,
@@ -243,6 +255,14 @@ export function proofMarkdown(proof: Proof) {
       out.push("", `Fixed: ${proof.audit.fixed.join("; ") || "nothing yet"}.`, `Still open: ${proof.audit.stillOpen.join("; ") || "nothing"}.`);
       if (proof.audit.added.length) out.push(`New since: ${proof.audit.added.join("; ")}.`);
     }
+  }
+
+  out.push("", "## Fixes and what moved", "");
+  const fixes = proof.fixes ?? [];
+  if (!fixes.length) out.push("No fix marked done yet.");
+  else {
+    out.push(...fixes.map((watch) => `- ${watchLine(watch)}`));
+    out.push("", "_Visits move with the season, Google's updates and everything else on the site: this is what moved after each fix, not what the fix caused._");
   }
 
   const statuses = Object.entries(proof.pieces).map(([status, count]) => `${count} ${status}`).join(", ");

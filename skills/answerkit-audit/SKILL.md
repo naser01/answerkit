@@ -67,7 +67,9 @@ and how to explain the fixes to the owner.
    the page, broken links and redirects. Follow
    [references/fixing.md](references/fixing.md): one branch, one commit
    per kind of fix, a pull request listing what changed and why. Content
-   changes (new answers, new pages) belong to the content plan, not here.
+   changes (new answers, new pages, and the rewrites the audit marks "it
+   goes to the content plan as a refresh") belong to the content plan, not
+   here: `npx answerkit plan` adds them.
 6. **Check again** after fixes are live: `npx answerkit audit` and compare
    the fix list with the previous one.
 

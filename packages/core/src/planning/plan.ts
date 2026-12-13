@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { localDay } from "../tracking/run.ts";
 import { slugify } from "../workspace/sources.ts";
-import type { ChangedFact, Gap, SearchOpportunity } from "./gaps.ts";
+import { matchKey } from "../audit/order.ts";
+import { rewriteWords, type AuditRefresh, type ChangedFact, type Gap, type SearchOpportunity } from "./gaps.ts";
 import { sameTopicAs, topicScore, type Topic } from "./topics.ts";
 
 /* ---------------------------------------------------------------
@@ -24,7 +25,7 @@ export const PLAN_FORMAT = 1;
 export type PieceKind = "new_page" | "refresh" | "placement";
 export const PIECE_STATUSES = ["planned", "researched", "writing", "review", "approved", "published", "dismissed"] as const;
 export type PieceStatus = (typeof PIECE_STATUSES)[number];
-export type PieceSource = "ai-gap" | "ai-source" | "search" | "fact" | "keyword";
+export type PieceSource = "ai-gap" | "ai-source" | "search" | "fact" | "keyword" | "audit";
 
 export type Piece = {
   /** A short name, also the folder under content/. */
@@ -91,6 +92,8 @@ export type PlanInputs = {
   facts: { change: ChangedFact; pages: { url: string; marker: string }[] }[];
   /** From keyword research (keywords/topics.json): topics people search for, checked against live results. */
   topics?: Topic[];
+  /** Pages the latest site audit says need rewriting (auditRefreshes). */
+  audit?: AuditRefresh[];
 };
 
 type Candidate = Omit<Piece, "id" | "status" | "date" | "pinned" | "addedAt" | "updatedAt" | "research">;
@@ -174,6 +177,35 @@ export function candidates(inputs: PlanInputs): Candidate[] {
         serp: topic.serp.slice(0, 5),
         checkedAt: topic.foundAt,
       },
+    });
+  }
+  // A page the audit says needs rewriting: one refresh, joined to one the search data asks for on the same page.
+  for (const item of inputs.audit ?? []) {
+    const found = item.findings.map((finding) => `${finding.title.replace(/\.$/, "")}${finding.detail ? ` (${finding.detail})` : ""}`).join("; ");
+    const reason = `The site audit of ${item.audit} found: ${found}.`;
+    const same = out.find((candidate) => candidate.kind === "refresh" && candidate.page && matchKey(candidate.page) === matchKey(item.url));
+    if (same) {
+      same.reason = `${same.reason} ${reason}`;
+      same.score = Math.max(same.score, item.score);
+      same.evidence = { ...same.evidence, audit: { date: item.audit, findings: item.findings } };
+      continue;
+    }
+    let where = item.url;
+    try {
+      where = new URL(item.url).pathname;
+    } catch {}
+    out.push({
+      fingerprint: `page:${item.url}`,
+      kind: "refresh",
+      source: "audit",
+      title: `Refresh ${where}: ${item.findings.map((finding) => rewriteWords(finding.id)).join("; ")}`,
+      targetQuestions: [],
+      format: "Refresh",
+      reason,
+      score: item.score,
+      intent: null,
+      page: item.url,
+      evidence: { audit: { date: item.audit, findings: item.findings } },
     });
   }
   for (const { change, pages } of inputs.facts) {

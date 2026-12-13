@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { AUDIT_DIR, type AuditResult } from "../audit/audit.ts";
+import { latestAudit, type AuditResult } from "../audit/audit.ts";
 import { SEVERITIES } from "../audit/checks.ts";
 import type { CrawledPage } from "../audit/crawl.ts";
-import { matchKey } from "../audit/order.ts";
+import { matchKey, RULES } from "../audit/order.ts";
 import { noindexOf } from "../audit/page.ts";
 import { latestCrawl } from "../audit/store.ts";
 import { allPublished } from "../publishing/publish.ts";
@@ -54,17 +54,6 @@ function saveFixes(workspace: string, data: FixesFile) {
 }
 
 /** The latest audit's file name (YYYY-MM-DD.json) and contents, or null. */
-export function latestAudit(workspace: string): { name: string; result: AuditResult } | null {
-  const dir = path.join(workspace, AUDIT_DIR);
-  const name = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((file) => /^\d{4}-\d{2}-\d{2}\.json$/.test(file)).sort().at(-1);
-  if (!name) return null;
-  try {
-    return { name, result: JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")) as AuditResult };
-  } catch {
-    return null;
-  }
-}
-
 /**
  * The queue, in the audit's order of what is at stake: one fix per
  * site-wide item and per template (fixed once for all its pages), one
@@ -75,7 +64,8 @@ export function fixQueue(audit: Pick<AuditResult, "findings" | "order">): FixIte
   if (audit.order) {
     const severity = new Map(audit.findings.map((finding) => [finding.id, finding.severity]));
     const items: FixItem[] = [];
-    for (const item of audit.order.items) {
+    // A rewrite of a page's text goes to the content plan as a refresh, never here: nothing is listed twice.
+    for (const item of audit.order.items.filter((entry) => entry.effort !== "rewrite")) {
       const base = { finding: item.finding, severity: severity.get(item.finding) ?? "medium", title: item.title, why: item.why ?? "", how: item.fix ?? "" };
       if (item.scope === "site" || !item.pages.length) items.push({ ...base, id: item.finding, url: null, detail: null });
       else if (item.scope === "template") items.push({ ...base, id: item.id, url: null, detail: `${item.pages.length} pages under ${item.template!.replace("*", "")}, sharing a template` });
@@ -88,7 +78,7 @@ export function fixQueue(audit: Pick<AuditResult, "findings" | "order">): FixIte
     return index === -1 ? SEVERITIES.length : index;
   };
   const items: FixItem[] = [];
-  const findings = [...audit.findings].map((finding, index) => ({ finding, index })).sort((a, b) => order(a.finding.severity) - order(b.finding.severity) || a.index - b.index);
+  const findings = [...audit.findings].filter((finding) => RULES[finding.id]?.effort !== "rewrite").map((finding, index) => ({ finding, index })).sort((a, b) => order(a.finding.severity) - order(b.finding.severity) || a.index - b.index);
   for (const { finding } of findings) {
     const base = { finding: finding.id, severity: finding.severity, title: finding.title, why: finding.why ?? "", how: finding.fix ?? "" };
     const pages = (finding.pages ?? []) as { url: string; detail?: string }[];

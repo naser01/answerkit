@@ -353,7 +353,7 @@ The formats are described in
 | `npx answerkit topics [--seeds <terms>] [--count <n>] [--yes]` | New topics that keep the content plan supplied, from Google's suggestions, Search Console and the competitors AI recommends, each with its evidence; none repeat what's planned or published |
 | `npx answerkit fixes [--next] [--done <id>]` | The fix-a-day queue from the audit; `--next` makes today's fix |
 | `npx answerkit images <piece>` | Draws a piece's cover in the site's colours and charts from its tables; they go with the draft when it's published |
-| `npx answerkit proof [--json]` | Writes what changed since the baseline to `proof/`: the first check against the latest, each published page's re-checks, the audit then and now, the cost, and what didn't work |
+| `npx answerkit proof [--json]` | Writes what changed since the baseline to `proof/`: the first check against the latest, each published page's re-checks, the audit then and now, each fix with its pages' visits 28 days before and after, the cost, and what didn't work |
 | `npx answerkit connect [--code <code>] [--yes]` | Moves the workspace into a Growth Avenue hosted account, never keys; without `--yes` it only shows what would be sent |
 | `npx answerkit pack [file]` / `unpack <file> [folder]` | The workspace as one file (keys left out), and back again, every name and checksum checked |
 | `npx answerkit mcp` | Serves the workspace to Claude or another assistant over the Model Context Protocol |

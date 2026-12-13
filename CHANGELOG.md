@@ -172,6 +172,23 @@ list in order of what is at stake.
   fetching it, and changes start from the repository's base branch, never
   the owner's checkout. `sendChangesToRepo` and `repoSnapshot` are new;
   robots.txt and sitemap.xml now replace a file already there.
+- A rewrite of a page's text goes to the content plan, never to the fix
+  list, so nothing is listed twice: thin pages, an opening that isn't the
+  answer, headings that don't ask the buyer's questions, no sources, a
+  comparison with no table, an article last dated over two years ago, and
+  prices missing or not those in facts.md. The audit still lists them in
+  its order, marked as rewrites; `answerkit plan` makes refreshes of the
+  pages with the most at stake (eight at most, wrong prices first), one a
+  page, joined to a refresh the search data asks for on the same page
+  (`auditRefreshes`, a new piece source `audit`, `PlanInputs.audit`).
+  `latestAudit` moved to the audit module.
+- A fix marked done is followed in the search data for 28 days: its
+  pages' visits and showings in the 28 days before it was sent and the
+  first 28 days wholly after it landed, from the audits on file
+  (`fixWatches`). `answerkit proof` has a section on fixes and what
+  moved, says when a change is within chance, and lists a clear fall in
+  visits under what didn't work; `answerkit fixes` says how many are
+  being watched.
 - A page's facts now carry its images, share picture, its own scripts and
   stylesheets, h2 and h3 headings, tables, dates, author, prices, opening
   lines and a similarity hash of its text (`simhash`, for near-copies);

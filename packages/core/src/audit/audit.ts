@@ -20,6 +20,18 @@ import { BADNESS, EFFORT_WORDS, orderFindings, type AuditOrder, type OrderedItem
  */
 
 export const AUDIT_DIR = "audit";
+
+/** The latest audit on file (audit/<date>.json), or null. */
+export function latestAudit(workspace: string): { name: string; result: AuditResult } | null {
+  const dir = path.join(workspace, AUDIT_DIR);
+  const name = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((file) => /^\d{4}-\d{2}-\d{2}\.json$/.test(file)).sort().at(-1);
+  if (!name) return null;
+  try {
+    return { name, result: JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")) as AuditResult };
+  } catch {
+    return null;
+  }
+}
 export const AUDIT_FORMAT = 1;
 
 export type AuditResult = AuditChecks & {

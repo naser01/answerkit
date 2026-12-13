@@ -5,7 +5,8 @@ import { CHECK_FILES, FileCheckStore } from "../tracking/file-store.ts";
 import { buildReport, countedRows, type Report } from "../tracking/report.ts";
 import type { SearchConsoleData } from "../tracking/search-console.ts";
 import { loadWorkspace } from "../workspace/load.ts";
-import { changedFacts, gapsFromReport, searchOpportunities } from "./gaps.ts";
+import { latestAudit } from "../audit/audit.ts";
+import { auditRefreshes, changedFacts, gapsFromReport, searchOpportunities } from "./gaps.ts";
 import { loadPlan, rank, refreshPlan, savePlan, schedule, WEEKDAYS, type Pace, type Piece, type Plan, type PieceStatus } from "./plan.ts";
 import { sitePages, type OwnPage } from "./research.ts";
 
@@ -58,7 +59,7 @@ export async function makePlan(workspace: string, options: { now?: Date } = {}) 
 
   const result = refreshPlan(
     previous,
-    { gaps: report ? gapsFromReport(report) : [], search: searchOpportunities(searchNow, searchBefore), facts, topics: loadTopics(workspace).topics },
+    { gaps: report ? gapsFromReport(report) : [], search: searchOpportunities(searchNow, searchBefore), facts, topics: loadTopics(workspace).topics, audit: auditRefreshes(latestAudit(workspace)?.result ?? null) },
     { pace: loaded.settings.content, check: report?.check.id ?? previous?.basedOn.check ?? null, facts: current, now: options.now },
   );
   savePlan(workspace, result.plan, planMarkdown(result.plan, loaded.profile.name || "your business", options.now));

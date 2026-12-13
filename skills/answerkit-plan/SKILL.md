@@ -34,7 +34,9 @@ explain the plan to the owner.
 
 1. **Make or refresh the plan:** `npx answerkit plan`. It reads the latest
    check (run `npx answerkit check` first if there's none), Search Console
-   data the checks carry, and facts that changed since the last plan, and
+   data the checks carry, facts that changed since the last plan, and the
+   pages the latest audit says need rewriting (as refreshes, one a page),
+   and
    writes `answerkit/plan.json` (the record) and `answerkit/plan.md`
    (for people). Pieces the owner started, dated or dismissed stay as
    they were.
