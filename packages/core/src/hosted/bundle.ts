@@ -7,7 +7,9 @@ import { gunzipSync, gzipSync } from "node:zlib";
  * A workspace as one file, for `answerkit connect` (up to a hosted
  * account) and for exports coming back: every file's path, size,
  * checksum and contents, gzipped JSON. Keys never go in it: `.env` files,
- * `*.key.json` and the cache are left out, and if any other file looks
+ * `*.key.json` and the cache are left out (so are the Word documents
+ * `publish --to document` makes, which hold PNG copies of the images and
+ * are made again from the draft at any time), and if any other file looks
  * like it holds a key, nothing is packed. Unpacking checks every path, so
  * a crafted name can't write outside the folder, and every checksum, so a
  * bundle comes back exactly as it went.
@@ -27,6 +29,8 @@ export class BundleError extends Error {}
 const NEVER = [/(^|\/)\.env(\..*)?$/i, /\.key\.json$/i, /^cache\//, /(^|\/)\.git\//, /(^|\/)node_modules\//];
 /** Left out unless asked for: copies of the web and private evidence. */
 const OPTIONAL = [/^sources\//];
+/** Left out when packing, but taken from an older bundle: made again from the workspace whenever wanted (a piece's Word document). */
+const REMADE = [/^content\/[^/]+\/[^/]+\.docx$/i];
 /** Lets .env.example through, which has names but no values. */
 const ALLOWED = [/(^|\/)\.env\.example$/i];
 
@@ -51,6 +55,9 @@ export function bundlePathAllowed(file: string, withSources = false) {
   return true;
 }
 
+/** Whether packing takes a file: allowed, and not one the workspace makes again whenever wanted. */
+const packed = (file: string, withSources = false) => bundlePathAllowed(file, withSources) && !REMADE.some((pattern) => pattern.test(file));
+
 /** The files a bundle of this workspace would hold, and those that look like they hold a key. */
 export function bundleFiles(workspace: string, options: { withSources?: boolean } = {}) {
   const root = path.resolve(workspace);
@@ -62,7 +69,7 @@ export function bundleFiles(workspace: string, options: { withSources?: boolean 
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
         if (bundlePathAllowed(`${relative}/`, options.withSources) || bundlePathAllowed(`${relative}/x`, options.withSources)) walk(full);
-      } else if (entry.isFile() && bundlePathAllowed(relative, options.withSources)) files.push(relative);
+      } else if (entry.isFile() && packed(relative, options.withSources)) files.push(relative);
     }
   };
   walk(root);

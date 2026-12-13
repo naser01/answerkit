@@ -35,15 +35,15 @@ Run it again at any time: it adds missing files and never overwrites.
 | `content/<piece>/scorecard.json`, `versions/`, `comments.md` | The editor's verdict, every version, the owner's comments | `answerkit edit`, `answerkit comment` |
 | `content/<piece>/page.<ext>`, `refresh.diff` | A change to a live page, and its patch | `answerkit refresh` |
 | `formats/<id>.md` | Your own page formats (optional) | Owner, with the agent |
-| `content/<piece>/publish.json` | Where a piece was sent, when it went live, its re-checks with the before and after numbers | `answerkit publish`, `published` |
-| `content/<piece>/<slug>.docx` | The piece as a Word document | `answerkit publish --to document` |
+| `content/<piece>/publish.json` | Where a piece was sent (and each image's id on the site, so sending again doesn't upload it twice), when it went live, its re-checks with the before and after numbers | `answerkit publish`, `published` |
+| `content/<piece>/<slug>.docx` | The piece as a Word document, with its images (made again whenever wanted, so `pack` leaves it out) | `answerkit publish --to document` |
 | `sources/research/` | Copies of the pages AI cites, for research packs (git-ignored) | `answerkit research` |
 | `cache/` | Locks; on this computer, the scheduled run's script and its output, `run.log` (git-ignored) | The command |
 | `keywords/keywords.json`, `keywords.md` | Keyword data: monthly searches, cost per click, difficulty, top results | `answerkit keywords` |
 | `crawlers/<date>.md`, `.json` | An AI crawler report from access logs | `answerkit crawlers` |
 | `keywords/topics.json` | Topics found for the plan, each with where its evidence comes from, the seeds, and the ideas left out and why | `answerkit topics` |
 | `fixes/fixes.json`, `fixes/<date>-<name>.md` | The fix-a-day queue, and each day's fix with its exact change | `answerkit fixes` |
-| `content/<piece>/images/` | The piece's cover and charts (SVG), with `images.json` (alt text) | `answerkit images` |
+| `content/<piece>/images/` | The piece's cover and charts (SVG), with `images.json` (alt text); PNG copies are made when sending, never kept here | `answerkit images` |
 | `proof/<date>.md`, `.json` | What changed since the baseline, and what didn't work | `answerkit proof` |
 | `checks/<check>/analytics.json`, `bing.json` | AI visits (Google Analytics) and Bing for a check, when set up | `answerkit check`, `answerkit run` |
 | `audit/<date>.md`, `audit/<date>.json` | A site audit: the fix list, crawler access and every page's readiness | `answerkit audit` (the agent adds the answer check to the `.md`) |

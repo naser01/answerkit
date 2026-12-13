@@ -15,6 +15,7 @@ import { spendOf } from "./tracking/store.ts";
 import { AUDIT_DIR } from "./audit/audit.ts";
 import { loadPlan } from "./planning/plan.ts";
 import { allPublished } from "./publishing/publish.ts";
+import { rendererWorks } from "./images/png.ts";
 import { localDay } from "./tracking/run.ts";
 
 /**
@@ -265,6 +266,19 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
   };
 
   add(checkNode(process.versions.node));
+
+  // Images go out as PNG copies drawn here: the renderer and font ship with the kit, so this works offline.
+  const drawing = await rendererWorks();
+  add(
+    drawing.ok
+      ? { id: "images", status: "ok", title: "PNG copies of images can be made (the bundled renderer and Geist font)." }
+      : {
+          id: "images",
+          status: "problem",
+          title: `PNG copies of images can't be made here: ${drawing.reason}.`,
+          fix: "Pieces would go out without their cover and charts. Reinstall Answerkit (for npx: npm cache clean --force, then run it again), and if it persists, open an issue with this message.",
+        },
+  );
 
   // The workspace and its files.
   let workspace: string | null = null;

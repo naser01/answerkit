@@ -185,7 +185,8 @@ describe("two weeks of scheduled runs", () => {
     const sent: { url: string; authorization: string }[] = [];
     const publishFetcher = (async (url: string, init: RequestInit = {}) => {
       sent.push({ url, authorization: String((init.headers as Record<string, string>).Authorization) });
-      return new Response(JSON.stringify({ id: sent.length, status: "draft" }), { status: 201, headers: { "content-type": "application/json" } });
+      const media = url.includes("/wp/v2/media") ? { source_url: `https://blog.acme.example/wp-content/uploads/${sent.length}.png` } : {};
+      return new Response(JSON.stringify({ id: sent.length, status: "draft", ...media }), { status: 201, headers: { "content-type": "application/json" } });
     }) as typeof fetch;
     try {
       const thursday = await runScheduled(dir, {
@@ -202,11 +203,11 @@ describe("two weeks of scheduled runs", () => {
           [second, "done", "sent to wordpress as a draft"],
         ],
       );
-      assert.equal(sent.length, 2);
-      for (const call of sent) {
-        assert.equal(call.url, "https://blog.acme.example/wp-json/wp/v2/posts");
-        assert.equal(call.authorization, `Basic ${Buffer.from("site-user:site-password").toString("base64")}`);
-      }
+      const posts = sent.filter((call) => call.url.endsWith("/wp/v2/posts"));
+      assert.equal(posts.length, 2);
+      assert.ok(sent.filter((call) => call.url.endsWith("/wp/v2/media")).length >= 2, "each piece's cover went to the media library");
+      assert.ok(sent.every((call) => call.url.startsWith("https://blog.acme.example/wp-json/wp/v2/")));
+      for (const call of sent) assert.equal(call.authorization, `Basic ${Buffer.from("site-user:site-password").toString("base64")}`);
     } finally {
       delete process.env.WORDPRESS_USER;
       delete process.env.WORDPRESS_APP_PASSWORD;

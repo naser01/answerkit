@@ -4,6 +4,47 @@ Answerkit's releases. Each one is a git tag (`v<version>`) with a GitHub
 release; both packages, `answerkit` and `@answerkit/core`, share the
 version, and so does the kit (`kit.md`).
 
+## Unreleased
+
+Images that reach every site.
+
+- A piece's cover and charts go with its draft to every target. WordPress
+  gets them in the media library with their alt text, the cover as the
+  post's featured image and each chart in the post after its table.
+  Webflow gets them as site assets (metadata with the file's MD5, then the
+  file to the upload address Webflow returns, then the alt text), the
+  cover in the collection's main image field (and a thumbnail or card
+  image field) and each chart in the body. A Markdown post gets PNGs
+  where the other posts keep their images, the cover named in the header
+  the way they name theirs, and each chart after its table; with no image
+  to copy, `public/images/<slug>/` (or `static/`, or `assets/` for
+  Jekyll, or beside the posts) and `image:`, which the pull request says
+  is a guess. A static page carries the cover as its share picture
+  (`og:image`, `twitter:image`). The Word document has them in it.
+- PNG copies are made at the moment of sending and never kept in the
+  workspace, by `@resvg/resvg-wasm` (a new dependency of
+  `@answerkit/core`, MPL-2.0) with the Geist font bundled in the package
+  (SIL Open Font License 1.1, its licence beside it), so they're the same
+  bytes on every computer. A title in a script Geist doesn't draw stops
+  that image going, with a note. `answerkit doctor` checks the renderer.
+- Sending again updates the same draft without uploading unchanged images
+  twice: `publish.json` keeps each image's id on the site. A refused upload
+  (a WordPress user who can't upload, a Webflow token without Assets: read
+  and write, a collection without an image field) sends the draft without
+  those images and says why. With `images: covers: none` and
+  `charts: false`, every target gets what it got before.
+- `publish.webflow` takes `site_id` and `image_field` (both optional;
+  found from the token and the collection when left out), as do
+  `publishPiece` (`webflowSite`, `webflowImageField`, and `uploadFetcher`
+  for the upload to Webflow's storage) and `runScheduled`'s `publish`.
+- Bundles (`pack`, `connect`) leave out Word documents
+  (`content/<piece>/*.docx`), which are made again whenever wanted, so a
+  bundle stays as small as before; one that holds them still unpacks.
+- Tables are numbered the same way for every target (Markdown tables
+  with a divider, never inside code), and `markdownToHtml` takes
+  `afterTable` to place something after each one. `withImages` is gone:
+  use `figureHtml` with `afterTable`, or `chartsInMarkdown`.
+
 ## 0.11.0
 
 A page and a fix a day, Google's AI answers, the proof of what changed,

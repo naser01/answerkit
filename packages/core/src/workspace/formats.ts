@@ -33,7 +33,8 @@ export type Settings = {
     /** format "html": a static page at <content_dir, default public>/<slug>/index.html, for sites without a Markdown blog. */
     repo: { path: string; contentDir: string | null; base: string | null; format: "markdown" | "html" } | null;
     wordpress: { url: string } | null;
-    webflow: { collectionId: string | null } | null;
+    /** The collection drafts go to, the site its images go to (found from the token when left out) and the image field that takes the cover (found when left out). */
+    webflow: { collectionId: string | null; siteId: string | null; imageField: string | null } | null;
     indexnow: boolean;
   };
   /** Running unattended (`answerkit run`, daily): which days do what. */
@@ -332,7 +333,7 @@ export function parseSettings(text: string): Parsed<Settings> {
       }
       const webflow = section("webflow");
       if (webflow) {
-        publish.webflow = { collectionId: webflow.text("collection_id") || null };
+        publish.webflow = { collectionId: webflow.text("collection_id") || null, siteId: webflow.text("site_id") || null, imageField: webflow.text("image_field") || null };
         webflow.unknownFields();
       }
       publishReader.known.add("indexnow");

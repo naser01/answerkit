@@ -39,6 +39,7 @@
     "provenance": true
   },
   "dependencies": {
+    "@resvg/resvg-wasm": "2.6.2",
     "yaml": "2.9.1"
   }
 }

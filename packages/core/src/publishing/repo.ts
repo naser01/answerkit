@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseDocument } from "yaml";
+import { chartsInMarkdown, imageMarkdown } from "../images/images.ts";
 
 /**
  * The repository target: the piece as a Markdown (or MDX) file in the
@@ -10,6 +11,14 @@ import { parseDocument } from "yaml";
  * own, with a draft pull request. The work happens in a temporary git
  * worktree, so the owner's checkout (its branch, its uncommitted work) is
  * never touched.
+ *
+ * Its cover and charts go in the same commit, as PNG files, where the
+ * site's posts keep their images (the folder, and a folder per post or
+ * one shared), with the cover named in the post's header by the key the
+ * posts use (image, cover, heroImage, cover: image: and so on) and each
+ * chart after its table. A site whose posts have no images gets them in
+ * its public folder (public/ or static/, or assets/ for Jekyll) under
+ * images/<slug>/, named as `image:` in the header (imageConventions).
  */
 
 export class RepoError extends Error {}
@@ -33,7 +42,12 @@ export type RepoConventions = {
   headingInBody: boolean;
   jekyll: boolean;
   samples: number;
+  /** The posts read (up to 8). */
+  posts: string[];
 };
+
+/** Every file git tracks in the checkout, by its path in the repository. */
+const trackedFiles = (root: string) => out(git(root, ["ls-files"])).split("\n").filter(Boolean);
 
 const ROLE_KEYS = {
   description: ["description", "excerpt", "summary", "metaDescription", "meta_description"],
@@ -82,23 +96,186 @@ export function repoConventions(root: string, contentDir?: string): RepoConventi
     headingInBody: samples ? headings > samples / 2 : true,
     jekyll: /(^|\/)_posts$/.test(dir),
     samples,
+    posts: siblings.slice(0, 8),
   };
+}
+
+/* ---------- Where the posts keep their images ---------- */
+
+const IMAGE_FILE = /\.(png|jpe?g|webp|gif|avif|svg)(?:[?#].*)?$/i;
+const COVER_KEY = /image|cover|hero|thumbnail|banner|featured|picture|photo|social|teaser|header|og/i;
+/** Folders sites serve at their root: Next.js, Astro and Vite's public/, Hugo and Docusaurus's static/, the root itself (Jekyll), Hexo's source/. */
+const SERVED_FROM = ["public", "static", "", "source"];
+
+export type ImageConventions = {
+  /** The repository folder this post's images go in. */
+  folder: string;
+  /** How the post refers to that folder: as the site serves it (/images/blog/post) or from the post (./images). */
+  link: string;
+  /** Before each file's name: "" in a folder of the post's own, "<slug>-" in a shared one. */
+  prefix: string;
+  /** The header key naming the cover (a path for a key inside another, as in cover: image:), and whether it holds a list (Hugo's images:). */
+  coverKey: string[];
+  coverList: boolean;
+  /** The header key for the cover's alt text, when the posts have one. */
+  altKey: string[] | null;
+  /** The folder: found from the posts' own images, or the fallback when no post has one in the repository. */
+  found: "posts" | "fallback";
+  /** Whether a post's header names its cover (else the key is `image`). */
+  keyFound: boolean;
+};
+
+type HeaderImage = { key: string[]; list: boolean; value: string; alt: string[] | null };
+
+const squash = (key: string) => key.toLowerCase().replace(/[-_]/g, "");
+/** The alt key beside an image key: heroImageAlt, image_alt, cover: alt: and the like. */
+function altBeside(object: Record<string, unknown>, name: string, nested: boolean) {
+  return Object.keys(object).find((key) => key !== name && ([`${squash(name)}alt`, `${squash(name)}alttext`].includes(squash(key)) || (nested && squash(key) === "alt"))) ?? null;
+}
+
+/** The images a post's header names: keys like image, cover or heroImage holding an image's path, at the top or one level in. */
+export function headerImages(header: unknown): HeaderImage[] {
+  const found: HeaderImage[] = [];
+  if (!header || typeof header !== "object" || Array.isArray(header)) return found;
+  const top = header as Record<string, unknown>;
+  for (const [name, value] of Object.entries(top)) {
+    if (!COVER_KEY.test(name)) continue;
+    if (typeof value === "string" && IMAGE_FILE.test(value)) {
+      const alt = altBeside(top, name, false);
+      found.push({ key: [name], list: false, value, alt: alt ? [alt] : null });
+    } else if (Array.isArray(value) && typeof value[0] === "string" && IMAGE_FILE.test(value[0])) {
+      found.push({ key: [name], list: true, value: value[0], alt: null });
+    } else if (value && typeof value === "object" && !Array.isArray(value)) {
+      const inner = value as Record<string, unknown>;
+      for (const [key, innerValue] of Object.entries(inner)) {
+        if (typeof innerValue !== "string" || !IMAGE_FILE.test(innerValue) || !/image|src|url|file|path/i.test(key)) continue;
+        const alt = altBeside(inner, key, true);
+        found.push({ key: [name, key], list: false, value: innerValue, alt: alt ? [name, alt] : null });
+        break;
+      }
+    }
+  }
+  return found;
+}
+
+/** A post's name without its date (Jekyll) or, for an index.md, its folder's name. */
+const postStem = (post: string) => {
+  const base = path.posix.basename(post).replace(/\.mdx?$/i, "");
+  return (base === "index" ? path.posix.basename(path.posix.dirname(post)) : base).replace(/^\d{4}-\d{2}-\d{2}-/, "");
+};
+
+/** An image a post refers to, as a file in the repository: how the post wrote it (from the site's root or from the post) and which folder serves it. */
+function resolveImage(reference: string, post: string, tracked: Set<string>) {
+  const clean = reference.trim().replace(/[?#].*$/, "");
+  if (!clean || /^([a-z][a-z0-9+.-]*:)?\/\//i.test(clean) || /^data:/i.test(clean)) return null;
+  if (clean.startsWith("/")) {
+    for (const root of SERVED_FROM) {
+      const file = root ? `${root}${clean}` : clean.slice(1);
+      if (tracked.has(file)) return { file, served: root, lead: "/", dot: false };
+    }
+    return null;
+  }
+  const beside = path.posix.normalize(path.posix.join(path.posix.dirname(post), clean));
+  if (!beside.startsWith("..") && tracked.has(beside)) return { file: beside, served: null, lead: "", dot: clean.startsWith("./") };
+  for (const root of SERVED_FROM) {
+    const file = root ? `${root}/${clean}` : clean;
+    if (tracked.has(file)) return { file, served: root, lead: "", dot: false };
+  }
+  return null;
+}
+
+/**
+ * Where a new post's images go and how it names its cover, from the posts
+ * already there: the folder their images are in (a folder per post when
+ * each post's images sit in a folder named after it), whether they write
+ * the address from the site's root or from the post, and the header key
+ * for the cover (and its alt text). With no image to copy, the fallback:
+ * the site's public folder (public/, static/, or assets/ for Jekyll),
+ * images/<slug>/, from the root; or, with none, images/<slug>/ beside the
+ * posts; the cover as `image:`.
+ */
+export function imageConventions(root: string, conventions: RepoConventions, postFile: string, slugName: string): ImageConventions {
+  const tracked = new Set(trackedFiles(root));
+  const keys = new Map<string, { image: HeaderImage; count: number }>();
+  const places = new Map<string, { base: string; perPost: boolean; served: string | null; lead: string; dot: boolean; count: number }>();
+  for (const post of conventions.posts) {
+    let text: string;
+    try {
+      text = fs.readFileSync(path.join(root, post), "utf8");
+    } catch {
+      continue;
+    }
+    const header = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+    const fromHeader = header ? headerImages(parseDocument(header[1]).toJS()) : [];
+    for (const image of fromHeader.slice(0, 1)) {
+      const id = JSON.stringify([image.key, image.list, image.alt]);
+      keys.set(id, { image, count: (keys.get(id)?.count ?? 0) + 1 });
+    }
+    const body = text.slice(header?.[0].length ?? 0);
+    const references = [
+      ...fromHeader.map((image) => image.value),
+      ...[...body.matchAll(/!\[[^\]]*\]\(\s*<?([^)\s>]+)>?[^)]*\)/g)].map((match) => match[1]),
+      ...[...body.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["']/gi)].map((match) => match[1]),
+    ];
+    for (const reference of references) {
+      const found = resolveImage(reference, post, tracked);
+      if (!found) continue;
+      const dir = path.posix.dirname(found.file);
+      const perPost = path.posix.basename(dir) === postStem(post);
+      const place = { base: perPost ? path.posix.dirname(dir) : dir, perPost, served: found.served, lead: found.lead, dot: found.dot };
+      const id = JSON.stringify(place);
+      places.set(id, { ...place, count: (places.get(id)?.count ?? 0) + 1 });
+    }
+  }
+  const most = <T extends { count: number }>(map: Map<string, T>) => [...map.values()].sort((a, b) => b.count - a.count)[0] ?? null;
+  const key = most(keys)?.image ?? null;
+  let place = most(places);
+  const found = place ? "posts" : "fallback";
+  if (!place) {
+    const has = (folder: string) => [...tracked].some((file) => file.startsWith(`${folder}/`));
+    const served = has("public") ? "public" : has("static") ? "static" : conventions.jekyll || tracked.has("_config.yml") ? "" : null;
+    place = served === null
+      ? { base: `${conventions.dir}/images`, perPost: true, served: null, lead: "", dot: false, count: 0 }
+      : { base: served ? `${served}/images` : "assets/images", perPost: true, served, lead: "/", dot: false, count: 0 };
+  }
+  const folder = place.perPost ? `${place.base}/${slugName}` : place.base;
+  let link: string;
+  if (place.served !== null) link = `${place.lead}${place.served ? folder.slice(place.served.length + 1) : folder}`;
+  else {
+    const relative = path.posix.relative(path.posix.dirname(postFile), folder);
+    link = relative === "" ? "." : place.dot && !relative.startsWith("..") ? `./${relative}` : relative;
+  }
+  return { folder, link, prefix: place.perPost ? "" : `${slugName}-`, coverKey: key?.key ?? ["image"], coverList: key?.list ?? false, altKey: key?.alt ?? null, found, keyFound: Boolean(key) };
 }
 
 const yamlValue = (value: string) => JSON.stringify(value);
 
-/** The file the repository gets: the existing posts' frontmatter keys, then the body. */
-export function repoFile(conventions: RepoConventions, page: { title: string; description: string; slug: string; date: string; body: string; heading: string | null }) {
+type RepoPage = { title: string; description: string; slug: string; date: string; body: string; heading: string | null };
+/** The cover as the post's header names it. */
+export type HeaderCover = { key: string[]; list: boolean; value: string; altKey: string[] | null; alt: string };
+
+/** Where the post goes: the posts' folder, the date first for Jekyll. */
+export const postPath = (conventions: RepoConventions, page: Pick<RepoPage, "slug" | "date">) =>
+  `${conventions.dir}/${conventions.jekyll ? `${page.date}-` : ""}${page.slug.split("/").filter(Boolean).pop() || "page"}.${conventions.extension}`;
+
+/** The cover's lines for the header: a key of its own (or a list), or a key inside another with its alt text beside it. */
+function coverLines(cover: HeaderCover) {
+  const value = cover.list ? `[${yamlValue(cover.value)}]` : yamlValue(cover.value);
+  if (cover.key.length === 1) return [`${cover.key[0]}: ${value}`, ...(cover.altKey?.length === 1 ? [`${cover.altKey[0]}: ${yamlValue(cover.alt)}`] : [])];
+  return [`${cover.key[0]}:`, `  ${cover.key[1]}: ${value}`, ...(cover.altKey?.length === 2 && cover.altKey[0] === cover.key[0] ? [`  ${cover.altKey[1]}: ${yamlValue(cover.alt)}`] : [])];
+}
+
+/** The file the repository gets: the existing posts' frontmatter keys (and the cover, named the way they name theirs), then the body. */
+export function repoFile(conventions: RepoConventions, page: RepoPage & { cover?: HeaderCover | null }) {
   const lines = ["---", `${conventions.keys.title}: ${yamlValue(page.title)}`];
   if (conventions.keys.description && page.description) lines.push(`${conventions.keys.description}: ${yamlValue(page.description)}`);
   if (conventions.keys.date) lines.push(`${conventions.keys.date}: ${page.date}`);
   if (conventions.keys.slug) lines.push(`${conventions.keys.slug}: ${yamlValue(page.slug)}`);
+  if (page.cover) lines.push(...coverLines(page.cover));
   if (conventions.keys.draft) lines.push(`${conventions.keys.draft}: true`);
   lines.push("---", "");
   const body = conventions.headingInBody ? page.body.trimStart() : page.body.replace(/^\s*#\s+[^\n]*\n+/, "");
-  const name = page.slug.split("/").filter(Boolean).pop() || "page";
-  const file = `${conventions.dir}/${conventions.jekyll ? `${page.date}-` : ""}${name}.${conventions.extension}`;
-  return { file, text: `${lines.join("\n")}\n${body.replace(/\s*$/, "")}\n` };
+  return { file: postPath(conventions, page), text: `${lines.join("\n")}\n${body.replace(/\s*$/, "")}\n` };
 }
 
 export type RepoPublish = {
@@ -112,7 +289,13 @@ export type RepoPublish = {
   compareUrl: string | null;
   note: string | null;
   conventions: RepoConventions;
+  /** With images only: each one's file in the repository, and how the post refers to it. */
+  images?: { file: string; kind: "cover" | "chart"; path: string; link: string }[];
+  imageNote?: string | null;
 };
+
+/** A PNG copy for a Markdown post, with what it shows. */
+export type RepoImage = { file: string; kind: "cover" | "chart"; alt: string; table?: number; png: Buffer; pngName: string };
 
 function githubRepo(remote: string) {
   const match = remote.match(/github\.com[:/]([^/]+)\/([^/\s]+?)(?:\.git)?\/?$/i);
@@ -135,7 +318,9 @@ export async function publishToRepo(params: {
   /** A file to write instead of a post in the site's Markdown conventions (a static HTML page). */
   file?: { path: string; text: string };
   /** More files in the same commit, such as the page's images. */
-  extra?: { path: string; text: string }[];
+  extra?: { path: string; text: string | Buffer }[];
+  /** For a Markdown post: its cover and charts, put where the posts keep theirs (imageConventions). */
+  images?: RepoImage[];
 }): Promise<RepoPublish> {
   const inside = git(params.repoPath, ["rev-parse", "--show-toplevel"]);
   if (inside.status !== 0) throw new RepoError(`${params.repoPath} isn't in a git repository.`);
@@ -149,7 +334,38 @@ export async function publishToRepo(params: {
   }
   const startPoint = git(root, ["rev-parse", "--verify", "--quiet", `origin/${base}`]).status === 0 ? `origin/${base}` : base;
   const conventions = repoConventions(root, params.contentDir);
-  const { file, text } = params.file ? { file: params.file.path, text: params.file.text } : repoFile(conventions, params.page);
+  // A Markdown post's images: where the posts keep theirs, the cover in the header, each chart after its table.
+  let extra = params.extra ?? [];
+  let page: RepoPage & { cover?: HeaderCover | null } = params.page;
+  let images: RepoPublish["images"];
+  let imageNote: string | null = null;
+  const pullRequest = { ...params.pullRequest };
+  if (!params.file && params.images?.length) {
+    const post = postPath(conventions, params.page);
+    const slugName = (params.page.slug.split("/").filter(Boolean).pop() || "page").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "page";
+    const plan = imageConventions(root, conventions, post, slugName);
+    images = params.images.map((image) => ({ file: image.file, kind: image.kind, path: `${plan.folder}/${plan.prefix}${image.pngName}`, link: `${plan.link}/${plan.prefix}${image.pngName}` }));
+    extra = [...extra, ...params.images.map((image, index) => ({ path: images![index].path, text: image.png }))];
+    const cover = params.images.findIndex((image) => image.kind === "cover");
+    page = {
+      ...params.page,
+      body: chartsInMarkdown(
+        params.page.body,
+        params.images.flatMap((image, index) => (image.kind === "chart" && image.table !== undefined ? [{ table: image.table, markdown: imageMarkdown(image.alt, images![index].link) }] : [])),
+      ),
+      cover: cover >= 0 ? { key: plan.coverKey, list: plan.coverList, value: images[cover].link, altKey: plan.altKey, alt: params.images[cover].alt } : null,
+    };
+    const charts = images.filter((image) => image.kind === "chart").length;
+    const key = `\`${plan.coverKey.join(".")}\``;
+    const what = [cover >= 0 ? `the cover (named as ${key} in the header${plan.keyFound ? ", as the other posts name theirs" : ""})` : "", charts ? `${charts} chart${charts === 1 ? "" : "s"} (after ${charts === 1 ? "its table" : "their tables"})` : ""].filter(Boolean).join(" and ");
+    const guesses = [
+      plan.found === "fallback" ? `no post has its images in the repository, so they went ${plan.link.startsWith("/") ? "in the site's public folder" : "beside the posts"}` : "",
+      cover >= 0 && !plan.keyFound ? `no post names a cover in its header, so it's ${key}` : "",
+    ].filter(Boolean);
+    imageNote = `Images: ${what}, in ${plan.folder}/${plan.found === "posts" ? ", where the other posts keep theirs" : ""}.${guesses.length ? ` A guess: ${guesses.join("; ")}. Move them or rename the key if the site expects otherwise.` : ""}`;
+    pullRequest.body = `${pullRequest.body}\n\n${imageNote}`;
+  }
+  const { file, text } = params.file ? { file: params.file.path, text: params.file.text } : repoFile(conventions, page);
   if (!branchExists && git(root, ["cat-file", "-e", `${startPoint}:${file}`]).status === 0) {
     throw new RepoError(`${file} already exists in the repository. Change an existing page with \`answerkit refresh\` instead.`);
   }
@@ -173,12 +389,12 @@ export async function publishToRepo(params: {
     try {
     fs.mkdirSync(path.dirname(path.join(worktree, file)), { recursive: true });
     fs.writeFileSync(path.join(worktree, file), text);
-    for (const more of params.extra ?? []) {
+    for (const more of extra) {
       fs.mkdirSync(path.dirname(path.join(worktree, more.path)), { recursive: true });
       fs.writeFileSync(path.join(worktree, more.path), more.text);
     }
     const steps: string[][] = [
-      ["add", "--", file, ...(params.extra ?? []).map((more) => more.path)],
+      ["add", "--", file, ...extra.map((more) => more.path)],
       ["commit", "-q", "-m", `Add "${params.page.title}" (draft from Answerkit)`, "-m", "Not for merging until the owner approves it."],
     ];
     for (const step of steps) {
@@ -197,7 +413,7 @@ export async function publishToRepo(params: {
     }
   }
 
-  let pullRequest: RepoPublish["pullRequest"] = null;
+  let opened: RepoPublish["pullRequest"] = null;
   let compareUrl: string | null = null;
   let note: string | null = null;
   const github = githubRepo(out(git(root, ["remote", "get-url", "origin"])));
@@ -209,7 +425,7 @@ export async function publishToRepo(params: {
         fetcher(`https://api.github.com/repos/${github.owner}/${github.repo}/pulls`, {
           method: "POST",
           headers: { Authorization: `Bearer ${params.token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" },
-          body: JSON.stringify({ title: draft ? params.pullRequest.title : `Draft: ${params.pullRequest.title}`, head: params.branch, base, body: params.pullRequest.body, draft }),
+          body: JSON.stringify({ title: draft ? pullRequest.title : `Draft: ${pullRequest.title}`, head: params.branch, base, body: pullRequest.body, draft }),
         });
       let response = await create(true);
       let body = (await response.json().catch(() => ({}))) as { html_url?: string; message?: string; errors?: { message?: string }[] };
@@ -219,25 +435,25 @@ export async function publishToRepo(params: {
           headers: { Authorization: `Bearer ${params.token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
         });
         const list = (await open.json().catch(() => [])) as { html_url?: string; draft?: boolean }[];
-        if (Array.isArray(list) && list[0]?.html_url) pullRequest = { url: list[0].html_url, draft: Boolean(list[0].draft) };
+        if (Array.isArray(list) && list[0]?.html_url) opened = { url: list[0].html_url, draft: Boolean(list[0].draft) };
       } else if (response.status === 422 && /draft/i.test(JSON.stringify(body))) {
         // Draft pull requests need a paid plan on private repositories: open an ordinary one, marked as a draft in its title.
         response = await create(false);
         body = (await response.json().catch(() => ({}))) as typeof body;
         note = "This repository doesn't support draft pull requests (they need a paid GitHub plan on private repositories), so it is an ordinary pull request titled \"Draft:\". Don't merge it until the owner approves.";
-        if (response.ok && body.html_url) pullRequest = { url: body.html_url, draft: false };
+        if (response.ok && body.html_url) opened = { url: body.html_url, draft: false };
       } else if (response.ok && body.html_url) {
-        pullRequest = { url: body.html_url, draft: true };
+        opened = { url: body.html_url, draft: true };
       }
-      if (!pullRequest) {
+      if (!opened) {
         const reasons = (body.errors ?? []).map((error) => error.message).filter(Boolean).join("; ");
         const hint = /refs are readable/i.test(reasons) ? " The token needs Contents: read-only as well as Pull requests: read and write." : response.status === 404 ? " The token can't see this repository: add it under the token's Repository access." : "";
         note = `GitHub didn't open the pull request (${response.status}: ${body.message ?? "no reason given"}${reasons ? `: ${reasons}` : ""}).${hint} Open it from ${compareUrl}`;
       }
     } else if (spawnSync("gh", ["--version"], { windowsHide: true }).status === 0) {
-      const created = spawnSync("gh", ["pr", "create", "--draft", "--base", base, "--head", params.branch, "--title", params.pullRequest.title, "--body", params.pullRequest.body], { cwd: root, encoding: "utf8", windowsHide: true });
+      const created = spawnSync("gh", ["pr", "create", "--draft", "--base", base, "--head", params.branch, "--title", pullRequest.title, "--body", pullRequest.body], { cwd: root, encoding: "utf8", windowsHide: true });
       const url = created.stdout.match(/https:\/\/github\.com\/\S+\/pull\/\d+/)?.[0];
-      if (created.status === 0 && url) pullRequest = { url, draft: true };
+      if (created.status === 0 && url) opened = { url, draft: true };
       else note = `gh couldn't open the pull request (${(created.stderr || created.stdout).trim().split("\n")[0]}). Open it from ${compareUrl}`;
     } else {
       note = `Open the draft pull request from ${compareUrl} (or set GITHUB_TOKEN, or install GitHub's gh, for Answerkit to open it).`;
@@ -247,5 +463,5 @@ export async function publishToRepo(params: {
   } else {
     note = `Committed on ${params.branch}, not pushed. Push it with --push, or: git -C "${root}" push -u origin ${params.branch}`;
   }
-  return { root, base, branch: params.branch, file, commit, pushed, pullRequest, compareUrl, note, conventions };
+  return { root, base, branch: params.branch, file, commit, pushed, pullRequest: opened, compareUrl, note, conventions, ...(images ? { images, imageNote } : {}) };
 }

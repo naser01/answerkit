@@ -1,4 +1,5 @@
 import { deflateRawSync } from "node:zlib";
+import { isHeadedTable } from "../images/images.ts";
 import { blocksOf, type Block, type DraftMeta } from "../writing/draft.ts";
 
 /**
@@ -100,9 +101,29 @@ export function runsOf(markdown: string): Run[] {
   return runs.filter((run) => run.text);
 }
 
+/** A picture for the document: a PNG with its alt text and size in pixels; charts say which table they follow. */
+export type DocxImage = { kind: "cover" | "chart"; alt: string; png: Buffer; width: number; height: number; table?: number };
+
+/** The page's text width (A4 less the margins), in EMUs: pictures are scaled to it. */
+const TEXT_WIDTH_EMU = Math.round(((11906 - 2 * 1440) / 1440) * 914400);
+const EMU_PER_PIXEL = 9525;
+
 class DocumentWriter {
   readonly links: string[] = [];
   readonly parts: string[] = [];
+  readonly media: Buffer[] = [];
+
+  /** A picture in a paragraph of its own, centred, with its alt text (Word's "Alt Text"). */
+  image(image: DocxImage) {
+    this.media.push(image.png);
+    const n = this.media.length;
+    const width = Math.min(TEXT_WIDTH_EMU, image.width * EMU_PER_PIXEL);
+    const height = Math.round((width * image.height) / image.width);
+    const alt = xml(image.alt);
+    this.parts.push(
+      `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${width}" cy="${height}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${n}" name="Picture ${n}" descr="${alt}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="image${n}.png" descr="${alt}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImage${n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${width}" cy="${height}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`,
+    );
+  }
 
   private run(run: Run) {
     const props = [run.bold ? "<w:b/>" : "", run.italic ? "<w:i/>" : "", run.code ? '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>' : "", run.link ? '<w:rStyle w:val="Hyperlink"/>' : ""].join("");
@@ -176,11 +197,29 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:color="BFBFBF"/><w:left w:val="single" w:sz="4" w:color="BFBFBF"/><w:bottom w:val="single" w:sz="4" w:color="BFBFBF"/><w:right w:val="single" w:sz="4" w:color="BFBFBF"/><w:insideH w:val="single" w:sz="4" w:color="BFBFBF"/><w:insideV w:val="single" w:sz="4" w:color="BFBFBF"/></w:tblBorders><w:tblCellMar><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
 </w:styles>`;
 
-/** The draft as a .docx: the page itself, then its publishing details (title, description, address, images, structured data). */
-export function draftDocx(meta: DraftMeta, body: string, options: { piece: string; now?: Date }) {
+/**
+ * The draft as a .docx: the page itself, with its cover under the title
+ * and each chart after its table when `images` are given, then its
+ * publishing details (title, description, address, images, structured data).
+ */
+export function draftDocx(meta: DraftMeta, body: string, options: { piece: string; now?: Date; images?: DocxImage[] }) {
   const now = options.now ?? new Date();
   const writer = new DocumentWriter();
-  for (const block of blocksOf(body)) writer.block(block);
+  const blocks = blocksOf(body);
+  const cover = options.images?.find((image) => image.kind === "cover");
+  const charts = options.images?.filter((image) => image.kind === "chart") ?? [];
+  const titleBlock = blocks.find((block) => block.kind === "heading" && block.level === 1);
+  if (cover && !titleBlock) writer.image(cover);
+  let table = -1;
+  for (const block of blocks) {
+    writer.block(block);
+    if (cover && block === titleBlock) writer.image(cover);
+    if (block.kind === "table" && isHeadedTable(block.lines)) {
+      table++;
+      const chart = charts.find((image) => image.table === table);
+      if (chart) writer.image(chart);
+    }
+  }
 
   writer.paragraph("For publishing", { style: "Heading1" });
   const details: string[][] = [
@@ -199,18 +238,22 @@ export function draftDocx(meta: DraftMeta, body: string, options: { piece: strin
   }
   writer.paragraph(`Drafted with Answerkit, piece ${options.piece}, ${now.toISOString().slice(0, 10)}.`, { style: "Small" });
 
+  // Drawing namespaces only when there are pictures: without them the document is as it always was.
+  const drawing = writer.media.length
+    ? ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"'
+    : "";
   const document = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${writer.parts.join("")}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"${drawing}><w:body>${writer.parts.join("")}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>${writer.links
     .map((link, index) => `<Relationship Id="rIdLink${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${xml(link)}" TargetMode="External"/>`)
-    .join("")}</Relationships>`;
+    .join("")}${writer.media.map((_, index) => `<Relationship Id="rIdImage${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image${index + 1}.png"/>`).join("")}</Relationships>`;
   const title = String(meta.title ?? options.piece);
   const files = [
     {
       name: "[Content_Types].xml",
       text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`,
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${writer.media.length ? '<Default Extension="png" ContentType="image/png"/>' : ""}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`,
     },
     {
       name: "_rels/.rels",
@@ -226,5 +269,5 @@ export function draftDocx(meta: DraftMeta, body: string, options: { piece: strin
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xml(title)}</dc:title><dc:creator>Answerkit</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${now.toISOString().replace(/\.\d+Z$/, "Z")}</dcterms:created></cp:coreProperties>`,
     },
   ];
-  return zip(files.map((file) => ({ name: file.name, data: Buffer.from(file.text, "utf8") })), now);
+  return zip([...files.map((file) => ({ name: file.name, data: Buffer.from(file.text, "utf8") })), ...writer.media.map((data, index) => ({ name: `word/media/image${index + 1}.png`, data }))], now);
 }

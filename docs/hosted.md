@@ -62,4 +62,6 @@ never travel in a bundle: copy `.env.example` to `.env` and type yours in.
 
 `npx answerkit pack [file]` writes the same bundle to a file on this
 computer, for a backup or to move the workspace to another machine.
-Nothing leaves the computer.
+Nothing leaves the computer. Word documents (`content/<piece>/*.docx`) are left out of
+bundles, as they're made again from the draft whenever wanted; a bundle
+that holds them, from an older kit, still unpacks.

@@ -41,7 +41,10 @@ questions and re-checked.
    and open a draft pull request. `--date` sets the day it's planned to go
    live; re-checks count from it.
 3. **Tell the owner where it is:** the pull request, the draft's edit link
-   or the document, and what to check before making it live.
+   or the document, and what to check before making it live. The cover
+   and charts (`npx answerkit images <piece>`) go with it; pass on any
+   note the command gives about an image that didn't (see Images in
+   [references/targets.md](references/targets.md)).
 4. **When it's live:** `npx answerkit published <piece> --url <address>`.
    The plan marks it published, re-checks count from that day, and
    IndexNow is told if it's on. For Google, the owner can ask for indexing

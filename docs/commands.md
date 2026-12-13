@@ -136,7 +136,8 @@ Commands:
       --code <code>   The connect code from your hosted account
       --with-sources  Also send sources/ (site copies and your evidence)
       --yes           Send it
-  pack [file]     The workspace as one file, keys left out. Nothing leaves
+  pack [file]     The workspace as one file, keys left out (and Word
+                  documents, made again whenever wanted). Nothing leaves
                   this computer. --with-sources to include sources/.
   unpack <file> [folder]
                   A workspace back from a bundle, such as an export from a
@@ -144,7 +145,8 @@ Commands:
       --overwrite     Replace files that differ (default: refuse)
   images <piece>  Draw a piece's cover (in the site's colours, with its
                   title) and a chart for each table of numbers, with alt
-                  text, into content/<piece>/images/. Free.
+                  text, into content/<piece>/images/. Free. They go with
+                  the draft when it's published (PNG copies, made then).
   fixes           The fix-a-day queue from the latest audit, most urgent
                   first; a later audit marks fixes done.
       --next          Make today's fix: plain steps with the exact change, or

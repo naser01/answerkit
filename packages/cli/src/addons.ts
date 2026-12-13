@@ -256,7 +256,7 @@ export async function images(id: string | undefined, options: { dir?: string }, 
   const made = makeImages(workspace, id, { brand: loaded.profile.name || "", colors, covers: settings.covers === "svg", charts: settings.charts });
   if (!made.images.length) console.log("Nothing to draw: covers are off and the draft has no table of numbers.");
   for (const image of made.images) console.log(`  ${image.kind.padEnd(5)} ${shown(path.join(made.dir, image.file))}  alt: ${image.alt.length > 90 ? `${image.alt.slice(0, 89)}…` : image.alt}`);
-  console.log(style.dim(`Colours: ${colors.join(", ") || "the defaults"}${settings.colors.length ? " (from answerkit.yaml)" : " (from the site; set images: colors in answerkit.yaml to choose)"}. A static page carries them; for other targets, upload them with the draft.`));
+  console.log(style.dim(`Colours: ${colors.join(", ") || "the defaults"}${settings.colors.length ? " (from answerkit.yaml)" : " (from the site; set images: colors in answerkit.yaml to choose)"}. They go with the draft when it's sent: PNG copies are made then, never stored here.`));
   return 0;
 }
 

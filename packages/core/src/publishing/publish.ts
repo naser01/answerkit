@@ -13,12 +13,12 @@ import { loadWorkspace } from "../workspace/load.ts";
 import { parseDraft, sentences } from "../writing/draft.ts";
 import { editPiece } from "../writing/edit.ts";
 import { DRAFT_FILE, pieceDir, readComments } from "../writing/pieces.ts";
-import { publishToWebflow, publishToWordPress } from "./cms.ts";
+import { publishToWebflow, publishToWordPress, webflowFigure, wordPressFigure, type CmsImage, type PlacedImage, type SentImage } from "./cms.ts";
 import { draftDocx } from "./docx.ts";
 import { markdownToHtml } from "./markdown.ts";
 import { publishToRepo } from "./repo.ts";
 import { canonicalFor, staticPage, staticPagePath } from "./static.ts";
-import { IMAGES_DIR, loadImages, withImages } from "../images/images.ts";
+import { figureHtml, outgoingImages, type OutgoingImage } from "../images/images.ts";
 
 /* ---------------------------------------------------------------
    Publishing: an approved piece goes to the site as a draft (a pull
@@ -26,7 +26,15 @@ import { IMAGES_DIR, loadImages, withImages } from "../images/images.ts";
    is made live from here. Then the page is registered against its
    target questions and re-checked at two, four and eight weeks.
 
-     content/<piece>/publish.json   where it went, when it goes live, its re-checks
+   Its cover and charts go with it, as PNG copies made now and never
+   kept in the workspace (images/png.ts): uploaded to WordPress or
+   Webflow, committed with a Markdown post, inside the Word document;
+   a static page keeps its SVGs and takes the cover's PNG as its share
+   picture. answerkit.yaml's `images` decides, as it is when sending.
+
+     content/<piece>/publish.json   where it went (and the images that
+                                    reached the site), when it goes live,
+                                    its re-checks
    --------------------------------------------------------------- */
 
 export const TARGETS = ["repo", "wordpress", "webflow", "document"] as const;
@@ -178,10 +186,31 @@ export type PublishOptions = {
   repo?: { path?: string; contentDir?: string; base?: string; format?: "markdown" | "html" };
   wordpressUrl?: string;
   webflowCollection?: string;
+  /** The Webflow site the collection is on, for its images (found from the token when left out). */
+  webflowSite?: string;
+  /** The Webflow image field that takes the cover (found when left out). */
+  webflowImageField?: string;
   credentials?: PublishCredentials;
   fetcher?: typeof fetch;
+  /** For addresses an API hands back to upload to (Webflow's, on Amazon S3), used exactly as given. Default: `fetcher`. */
+  uploadFetcher?: typeof fetch;
   now?: Date;
 };
+
+/** The PNG copies that can go to a CMS or a repository, named for the site (bookkeeping-cost-cover.png). */
+const withPng = (images: OutgoingImage[]) => images.filter((image): image is OutgoingImage & { png: NonNullable<OutgoingImage["png"]> } => image.png !== null);
+const forCms = (images: OutgoingImage[], slugName: string): CmsImage[] =>
+  withPng(images).map((image) => ({ file: image.file, kind: image.kind, alt: image.alt, width: image.png.width, height: image.png.height, ...(image.table !== undefined ? { table: image.table } : {}), source: image.source, png: image.png.png, md5: image.png.md5, fileName: `${slugName}-${image.pngName}` }));
+const sentBefore = (value: unknown) => (Array.isArray(value) ? (value as SentImage[]) : []);
+/** The page's HTML with each chart, once on the site, after the table it draws. */
+const placing = (body: string, figure: (image: PlacedImage) => string) => (placed: PlacedImage[]) =>
+  markdownToHtml(body, {
+    dropTitle: true,
+    afterTable: (index) => {
+      const chart = placed.find((image) => image.kind === "chart" && image.table === index);
+      return chart ? figure(chart) : null;
+    },
+  }).html;
 
 /** Sends an approved piece to one target as a draft, records it, and schedules its re-checks. */
 export async function publishPiece(workspace: string, id: string, target: Target, options: PublishOptions = {}) {
@@ -205,22 +234,39 @@ export async function publishPiece(workspace: string, id: string, target: Target
   const publishDate = options.date ?? existing?.publishDate ?? (piece.date && piece.date > today ? piece.date : today);
   const settings = loaded.settings.publish;
   const given = options.credentials;
+  const slugName = (slug.split("/").filter(Boolean).pop() || id).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "page";
+  const asHtml = target === "repo" && (options.repo?.format ?? settings.repo?.format) === "html";
+  // A static page keeps its SVGs and needs only the cover's PNG (its share picture); every other target, a PNG of each.
+  const outgoing = await outgoingImages(workspace, id, loaded.settings.images, { png: asHtml ? "cover" : true });
 
   let result: Record<string, unknown>;
   switch (target) {
     case "document": {
       const file = path.join(pieceDir(workspace, id), `${slug.split("/").filter(Boolean).pop() || id}.docx`);
-      fs.writeFileSync(file, draftDocx({ ...draft.meta, title: draft.meta.title ?? title }, draft.body, { piece: id, now }));
-      result = { file: path.relative(workspace, file).split(path.sep).join("/") };
+      const pictures = withPng(outgoing.images).map((image) => ({ kind: image.kind, alt: image.alt, png: image.png.png, width: image.png.width, height: image.png.height, ...(image.table !== undefined ? { table: image.table } : {}) }));
+      fs.writeFileSync(file, draftDocx({ ...draft.meta, title: draft.meta.title ?? title }, draft.body, { piece: id, now, images: pictures }));
+      result = { file: path.relative(workspace, file).split(path.sep).join("/"), ...(outgoing.images.length ? { images: withPng(outgoing.images).map((image) => image.file) } : {}) };
       break;
     }
     case "repo": {
       const repoPath = options.repo?.path ?? (settings.repo ? path.resolve(workspace, settings.repo.path) : null);
       if (!repoPath) throw new PublishError("Say where the site's repository is: publish.repo.path in answerkit.yaml, or --repo <folder>.");
-      // A site without a Markdown blog (a single-page app, say) gets a static page that needs no JavaScript to read.
-      const asHtml = (options.repo?.format ?? settings.repo?.format) === "html";
-      const pageImages = asHtml ? loadImages(workspace, id) : [];
+      // A site without a Markdown blog (a single-page app, say) gets a static page that needs no JavaScript to read:
+      // its SVGs beside it (the cover under the heading, each chart after its table) and the cover's PNG as its share picture.
       const staticPath = staticPagePath(options.repo?.contentDir ?? settings.repo?.contentDir ?? "public", slug);
+      const canonical = canonicalFor(loaded.profile.site, slug);
+      const pageCover = asHtml ? outgoing.images.find((image) => image.kind === "cover") : undefined;
+      const shareImage = pageCover?.png && canonical.startsWith("http") ? { url: `${canonical}cover.png`, alt: pageCover.alt, width: pageCover.png.width, height: pageCover.png.height } : null;
+      if (pageCover?.png && !shareImage) outgoing.notes.push("the page has no share picture: profile.yaml has no site address to give it a full address");
+      const pageHtml = asHtml
+        ? markdownToHtml(draft.body, {
+            dropTitle: true,
+            afterTable: (index) => {
+              const chart = outgoing.images.find((image) => image.kind === "chart" && image.table === index);
+              return chart ? figureHtml(chart, chart.file, { lazy: true }) : null;
+            },
+          }).html
+        : html;
       const staticFile = asHtml
         ? {
             path: staticPath,
@@ -229,14 +275,16 @@ export async function publishPiece(workspace: string, id: string, target: Target
               heading: title,
               description,
               language: String(draft.meta.language ?? loaded.profile.languages[0] ?? "en"),
-              canonical: canonicalFor(loaded.profile.site, slug),
+              canonical,
               schema: typeof draft.meta.schema === "string" ? draft.meta.schema : null,
-              html: withImages(html, pageImages),
+              html: pageCover ? `${figureHtml(pageCover, pageCover.file)}\n${pageHtml}` : pageHtml,
               home: loaded.profile.site || "/",
               brand: loaded.profile.name,
+              image: shareImage,
             }),
           }
         : undefined;
+      const besidePage = (name: string) => `${path.posix.dirname(staticPath)}/${name}`;
       const repo = await publishToRepo({
         repoPath,
         contentDir: options.repo?.contentDir ?? settings.repo?.contentDir ?? undefined,
@@ -265,9 +313,21 @@ export async function publishPiece(workspace: string, id: string, target: Target
         // Sent before to this branch: reuse it (to push it, or open its pull request).
         reuse: existing?.targets.repo?.branch === `answerkit/${id}`.slice(0, 80),
         file: staticFile,
-        extra: pageImages.map((image) => ({ path: `${path.posix.dirname(staticPath)}/${image.file}`, text: fs.readFileSync(path.join(pieceDir(workspace, id), IMAGES_DIR, image.file), "utf8") })),
+        extra: asHtml ? [...outgoing.images.map((image) => ({ path: besidePage(image.file), text: image.svg })), ...(shareImage && pageCover?.png ? [{ path: besidePage("cover.png"), text: pageCover.png.png }] : [])] : undefined,
+        images: asHtml ? undefined : withPng(outgoing.images).map((image) => ({ file: image.file, kind: image.kind, alt: image.alt, ...(image.table !== undefined ? { table: image.table } : {}), png: image.png.png, pngName: image.pngName })),
       });
-      result = { branch: repo.branch, base: repo.base, file: repo.file, commit: repo.commit, pushed: repo.pushed, pullRequest: repo.pullRequest, compareUrl: repo.compareUrl, note: repo.note };
+      result = {
+        branch: repo.branch,
+        base: repo.base,
+        file: repo.file,
+        commit: repo.commit,
+        pushed: repo.pushed,
+        pullRequest: repo.pullRequest,
+        compareUrl: repo.compareUrl,
+        note: repo.note,
+        ...(asHtml && outgoing.images.length ? { images: outgoing.images.map((image) => besidePage(image.file)), shareImage: shareImage?.url ?? null } : {}),
+        ...(repo.images ? { images: repo.images.map((image) => image.path), imageNote: repo.imageNote } : {}),
+      };
       break;
     }
     case "wordpress": {
@@ -283,7 +343,17 @@ export async function publishPiece(workspace: string, id: string, target: Target
         );
       }
       const previous = existing?.targets.wordpress?.id;
-      const wordpress = await publishToWordPress({ siteUrl, user, password, page: { title, description, slug, html }, existingId: typeof previous === "number" ? previous : null, fetcher: options.fetcher });
+      const images = forCms(outgoing.images, slugName);
+      const wordpress = await publishToWordPress({
+        siteUrl,
+        user,
+        password,
+        page: { title, description, slug, html: images.length ? placing(draft.body, wordPressFigure) : html },
+        existingId: typeof previous === "number" ? previous : null,
+        images,
+        previous: sentBefore(existing?.targets.wordpress?.images),
+        fetcher: options.fetcher,
+      });
       result = { site: siteUrl, ...wordpress };
       break;
     }
@@ -297,18 +367,27 @@ export async function publishPiece(workspace: string, id: string, target: Target
         );
       }
       const previous = existing?.targets.webflow?.itemId;
+      const before = existing?.targets.webflow;
+      const images = forCms(outgoing.images, slugName);
       const webflow = await publishToWebflow({
         token,
-        collectionId: options.webflowCollection ?? settings.webflow?.collectionId ?? (typeof existing?.targets.webflow?.collectionId === "string" ? existing.targets.webflow.collectionId : null),
-        page: { title, description, slug, html },
+        collectionId: options.webflowCollection ?? settings.webflow?.collectionId ?? (typeof before?.collectionId === "string" ? before.collectionId : null),
+        siteId: options.webflowSite ?? settings.webflow?.siteId ?? (typeof before?.siteId === "string" ? before.siteId : null),
+        imageField: options.webflowImageField ?? settings.webflow?.imageField ?? null,
+        page: { title, description, slug, html: images.length ? placing(draft.body, webflowFigure) : html },
         existingItemId: typeof previous === "string" ? previous : null,
+        images,
+        previous: sentBefore(before?.images),
         fetcher: options.fetcher,
+        uploadFetcher: options.uploadFetcher,
       });
       result = { ...webflow };
       break;
     }
   }
 
+  // What kept an image from going (a script the font lacks, a missing file, a permission), first among the target's own notes.
+  if (outgoing.notes.length) result.imageNotes = [...outgoing.notes, ...((result.imageNotes as string[] | undefined) ?? [])];
   const record: PublishRecord = existing ?? { piece: id, publishDate, targets: {}, baseline: await baselineFor(workspace, piece), rechecks: recheckDates(publishDate), live: null };
   record.targets[target] = { at: now.toISOString(), ...result };
   if (options.date && options.date !== record.publishDate && !record.rechecks.some((recheck) => recheck.check)) {

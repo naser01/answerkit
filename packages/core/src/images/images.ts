@@ -1,21 +1,27 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { parseDraft } from "../writing/draft.ts";
+import type { Settings } from "../workspace/formats.ts";
+import { blocksOf, parseDraft } from "../writing/draft.ts";
 import { DRAFT_FILE, pieceDir } from "../writing/pieces.ts";
+import { svgToPng, type PngCopy } from "./png.ts";
 
 /**
  * Images for a piece, drawn here as SVG so they cost nothing and come out
  * the same every time: a cover in the site's colours with the page's
  * title, and a bar chart for each table of numbers in the draft. Each has
- * alt text. They're kept in content/<piece>/images/ with images.json, and
- * a static page carries them; other targets list them for the owner.
+ * alt text. They're kept in content/<piece>/images/ with images.json.
+ * When the piece is sent, each goes with it as a PNG copy made then and
+ * never kept (png.ts): to WordPress's media library, Webflow's assets, the
+ * site's repository or into the Word document.
  */
 
 export const IMAGES_DIR = "images";
 export type PieceImage = { file: string; kind: "cover" | "chart"; alt: string; width: number; height: number; /** For charts: which table (0 for the first) it draws. */ table?: number };
 
 const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** Geist first: the font PNG copies are drawn with (png.ts), so an SVG and its PNG match where Geist is installed. */
+const FONT_FAMILY = "Geist,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif";
 
 /* ---------- Colours ---------- */
 
@@ -99,7 +105,7 @@ export function coverSvg(input: { title: string; brand: string; colors: string[]
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="${escape(input.title)}">
 <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${primary}"/><stop offset="1" stop-color="${second}"/></linearGradient></defs>
 <rect width="1200" height="630" fill="url(#g)"/>${circles}
-<g font-family="system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" fill="#ffffff">
+<g font-family="${FONT_FAMILY}" fill="#ffffff">
 ${lines.map((line, index) => `<text x="80" y="${Math.round(top + index * size * 1.15)}" font-size="${size}" font-weight="700">${escape(line)}</text>`).join("\n")}
 <text x="80" y="570" font-size="30" opacity="0.85">${escape(input.brand)}</text>
 </g>
@@ -111,21 +117,20 @@ ${lines.map((line, index) => `<text x="80" y="${Math.round(top + index * size * 
 
 export type Table = { head: string[]; rows: string[][] };
 
-/** The Markdown tables in a text. */
-export function markdownTables(body: string): Table[] {
-  const tables: Table[] = [];
-  const lines = body.split("\n");
-  for (let index = 0; index < lines.length - 2; index++) {
-    if (!/^\s*\|.*\|\s*$/.test(lines[index]) || !/^\s*\|?\s*:?-{3,}/.test(lines[index + 1])) continue;
-    const cells = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim().replace(/\*\*|__|`/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1"));
-    const head = cells(lines[index]);
-    const rows: string[][] = [];
-    let at = index + 2;
-    while (at < lines.length && /^\s*\|.*\|\s*$/.test(lines[at])) rows.push(cells(lines[at++]));
-    tables.push({ head, rows });
-    index = at;
-  }
-  return tables;
+/** A table block has a head row and a divider line under it. */
+export const isHeadedTable = (lines: string[]) => lines.length >= 2 && /^\s*\|?\s*:?-{3,}/.test(lines[1]);
+
+/**
+ * The Markdown tables in a text: blocks of table rows with a divider under
+ * the head, in order, never inside code. Every target numbers them the
+ * same way (a chart's `table` is its place in this list), with the line
+ * each starts on in the text and how many lines it takes.
+ */
+export function markdownTables(body: string): (Table & { line: number; lines: number })[] {
+  const cells = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim().replace(/\*\*|__|`/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1"));
+  return blocksOf(body)
+    .filter((block) => block.kind === "table" && isHeadedTable(block.lines))
+    .map((block) => ({ head: cells(block.lines[0]), rows: block.lines.slice(2).filter((line) => /^\s*\|/.test(line)).map(cells), line: block.line, lines: block.lines.length }));
 }
 
 /** A cell as one number ("$49", "1,200", "35%", "4.5"), or null (ranges and words aren't charted). */
@@ -167,7 +172,7 @@ export function chartSvg(chart: NonNullable<ReturnType<typeof chartable>>, color
     .join("\n");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escape(`${chart.metric} by ${chart.label}`)}">
 <rect width="${width}" height="${height}" fill="#ffffff"/>
-<g font-family="system-ui,-apple-system,'Segoe UI',Roboto,sans-serif">
+<g font-family="${FONT_FAMILY}">
 <text x="24" y="40" font-size="22" font-weight="700" fill="#111827">${escape(`${chart.metric} by ${chart.label}`)}</text>
 ${bars}
 </g>
@@ -219,22 +224,80 @@ export function makeImages(workspace: string, id: string, options: { brand: stri
   return { dir, images };
 }
 
-/* ---------- Placing them in a page ---------- */
+/* ---------- Sending them ---------- */
 
-/** A page's HTML with its cover under the main heading and each chart after the table it draws; paths relative to the page. */
-export function withImages(html: string, images: PieceImage[]) {
-  let out = html;
-  const charts = images.filter((image) => image.kind === "chart" && image.table !== undefined);
-  if (charts.length) {
-    let index = -1;
-    out = out.replace(/<\/table>/g, (match) => {
-      index++;
-      const chart = charts.find((image) => image.table === index);
-      return chart ? `${match}\n<figure><img src="${chart.file}" alt="${escape(chart.alt)}" width="${chart.width}" height="${chart.height}" loading="lazy"></figure>` : match;
-    });
+/** An image going out with a piece: its SVG, a checksum of what it shows, and a PNG copy made now (never written to the workspace). */
+export type OutgoingImage = PieceImage & {
+  svg: string;
+  /** sha256 of the SVG and its alt text: an image sent before with the same source isn't sent again. */
+  source: string;
+  /** The PNG copy, or null when it couldn't be made (see the notes). */
+  png: PngCopy | null;
+  /** cover.png, chart-1.png: the PNG's own name. */
+  pngName: string;
+};
+
+/** The image settings that decide what goes: covers off, charts off, or both. */
+export type ImageChoice = Pick<Settings["images"], "covers" | "charts">;
+
+/**
+ * The piece's images that go out with it, as answerkit.yaml's `images`
+ * allows today (covers: none or charts: false keep images drawn earlier
+ * from going), each with a PNG copy (`png: "cover"`: the cover's only;
+ * `false`: none). An image whose PNG can't be made goes without one, said
+ * in `notes`.
+ */
+export async function outgoingImages(workspace: string, id: string, choice: ImageChoice, options: { png?: boolean | "cover" } = {}) {
+  const notes: string[] = [];
+  const images: OutgoingImage[] = [];
+  const dir = path.join(pieceDir(workspace, id), IMAGES_DIR);
+  for (const image of loadImages(workspace, id)) {
+    if (image.kind === "cover" ? choice.covers === "none" : !choice.charts) continue;
+    if (!/^[a-z0-9-]+\.svg$/.test(String(image.file))) continue;
+    let svg: string;
+    try {
+      svg = fs.readFileSync(path.join(dir, image.file), "utf8");
+    } catch {
+      notes.push(`${image.file} is listed in images.json but isn't there (draw them again: npx answerkit images ${id})`);
+      continue;
+    }
+    const name = image.kind === "cover" ? "the cover" : `chart ${image.file.replace(/\D+/g, "") || ""}`.trim();
+    let png: PngCopy | null = null;
+    if (options.png === undefined || options.png === true || (options.png === "cover" && image.kind === "cover")) {
+      try {
+        png = await svgToPng(svg);
+      } catch (error) {
+        notes.push(`${name} went without a PNG copy: ${(error as Error).message}`);
+      }
+    }
+    images.push({ ...image, svg, source: createHash("sha256").update(`${svg}\n${image.alt}`).digest("hex"), png, pngName: image.file.replace(/\.svg$/, ".png") });
   }
-  const cover = images.find((image) => image.kind === "cover");
-  return cover ? `<figure><img src="${cover.file}" alt="${escape(cover.alt)}" width="${cover.width}" height="${cover.height}"></figure>\n${out}` : out;
+  return { images, notes };
+}
+
+/** An image as an HTML figure. */
+export function figureHtml(image: Pick<PieceImage, "alt" | "width" | "height">, src: string, options: { lazy?: boolean; figureClass?: string; imgClass?: string; wrap?: boolean } = {}) {
+  const img = `<img src="${escape(src)}" alt="${escape(image.alt)}" width="${image.width}" height="${image.height}"${options.imgClass ? ` class="${escape(options.imgClass)}"` : ""}${options.lazy ? ' loading="lazy"' : ""}>`;
+  return `<figure${options.figureClass ? ` class="${escape(options.figureClass)}"` : ""}>${options.wrap ? `<div>${img}</div>` : img}</figure>`;
+}
+
+/** Markdown for an image: its alt text with brackets escaped, and its address (in <> when it has a space). */
+export function imageMarkdown(alt: string, link: string) {
+  return `![${alt.replace(/[\\[\]]/g, "\\$&").replace(/\s+/g, " ")}](${/\s/.test(link) ? `<${link}>` : link})`;
+}
+
+/** A Markdown body with each chart's image after the table it draws (charts by their `table`). */
+export function chartsInMarkdown(body: string, charts: { table: number; markdown: string }[]) {
+  if (!charts.length) return body;
+  const lines = body.split("\n");
+  const tables = markdownTables(body);
+  for (const [index, table] of [...tables.entries()].reverse()) {
+    const chart = charts.find((item) => item.table === index);
+    if (!chart) continue;
+    const end = table.line - 1 + table.lines;
+    lines.splice(end, 0, "", chart.markdown, ...(lines[end]?.trim() ? [""] : []));
+  }
+  return lines.join("\n");
 }
 
 /** The site's colours, read once from its home page and stylesheets and kept in cache/site-colors.json. */

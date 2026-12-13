@@ -518,7 +518,7 @@ describe("publishing a piece", async () => {
 
   test("publish settings", () => {
     const parsed = parseSettings("format: 1\nassistants: [openai-luna-web]\npublish:\n  repo:\n    path: ../site\n    content_dir: src/content/blog\n  wordpress:\n    url: http://localhost:8080/\n  webflow:\n    collection_id: abc\n  indexnow: true\n");
-    assert.deepEqual(parsed.value.publish, { repo: { path: "../site", contentDir: "src/content/blog", base: null, format: "markdown" }, wordpress: { url: "http://localhost:8080" }, webflow: { collectionId: "abc" }, indexnow: true });
+    assert.deepEqual(parsed.value.publish, { repo: { path: "../site", contentDir: "src/content/blog", base: null, format: "markdown" }, wordpress: { url: "http://localhost:8080" }, webflow: { collectionId: "abc", siteId: null, imageField: null }, indexnow: true });
     assert.deepEqual(parsed.issues, []);
     const bad = parseSettings("format: 1\nassistants: [openai-luna-web]\npublish:\n  repo:\n    content_dir: x\n  wordpress:\n    url: example\n");
     assert.deepEqual(bad.issues.map((issue) => issue.message), ["publish: repo: `path` is missing.", "publish: wordpress: `url` should be the site's address, such as https://example.com"]);

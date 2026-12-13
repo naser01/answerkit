@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 import { loadFixes, makeFix, plainSuggestion, setFixStatus, syncFixes } from "../src/fixes/fixes.ts";
-import { cellNumber, coverSvg, loadImages, makeImages, siteColors, withImages, wrap } from "../src/images/images.ts";
+import { cellNumber, chartsInMarkdown, coverSvg, figureHtml, imageMarkdown, loadImages, makeImages, markdownTables, siteColors, wrap } from "../src/images/images.ts";
+import { markdownToHtml } from "../src/publishing/markdown.ts";
 import { runScheduled } from "../src/unattended/run.ts";
 import { FILES } from "../src/workspace/files.ts";
 import { parseLog } from "../src/workspace/formats.ts";
@@ -165,8 +166,22 @@ describe("images in the site's colours", () => {
     assert.equal(made.images[1].alt, "Bar chart of price by plan: Starter $49; Growth $99; Scale $199.");
     assert.ok(fs.existsSync(path.join(made.dir, "chart-1.svg")));
     assert.equal(loadImages(dir, id).length, 2);
-    const html = withImages("<p>a</p><table>1</table><p>b</p><table>2</table>", made.images);
-    assert.match(html, /^<figure><img src="cover\.svg" alt="What bookkeeping costs: Acme Books" width="1200" height="630"><\/figure>/);
-    assert.match(html, /<table>1<\/table><p>b<\/p><table>2<\/table>\n<figure><img src="chart-1\.svg"/, "the chart follows the table it draws");
+    assert.equal(figureHtml(made.images[0], "cover.svg"), '<figure><img src="cover.svg" alt="What bookkeeping costs: Acme Books" width="1200" height="630"></figure>');
+    const body = fs.readFileSync(path.join(dir, "content", id, "draft.md"), "utf8").replace(/^---[\s\S]*?---\n/, "");
+    const { html } = markdownToHtml(body, { afterTable: (index) => (index === 1 ? figureHtml(made.images[1], "chart-1.svg", { lazy: true }) : null) });
+    assert.match(html, /<\/table>\n<table>[\s\S]*<\/table>\n<figure><img src="chart-1\.svg" alt="Bar chart of price by plan[^"]*" width="960" height="222" loading="lazy"><\/figure>$/, "the chart follows the table it draws");
+    const markdown = chartsInMarkdown(body, [{ table: 1, markdown: imageMarkdown(made.images[1].alt, "/images/prices/chart-1.png") }]);
+    assert.match(markdown, /\| Scale \| \$199 \|\n\n!\[Bar chart of price by plan: Starter \$49; Growth \$99; Scale \$199\.\]\(\/images\/prices\/chart-1\.png\)\n$/);
+  });
+
+  test("tables are numbered the same everywhere, and code never holds one", () => {
+    const body = "Intro\n\n```\n| a | b |\n|---|---|\n| x | 1 |\n```\n\n| Plan | Price |\n|---|---|\n| One | $1 |\n| Two | $2 |\nRight after the table.\n\n| no divider |\n| here |\n";
+    assert.deepEqual(markdownTables(body).map((table) => [table.line, table.lines, table.head]), [[9, 4, ["Plan", "Price"]]]);
+    const seen: number[] = [];
+    markdownToHtml(body, { afterTable: (index) => (seen.push(index), null) });
+    assert.deepEqual(seen, [0], "the HTML counts the same tables");
+    const markdown = chartsInMarkdown(body, [{ table: 0, markdown: "![Chart](chart.png)" }]);
+    assert.match(markdown, /\| Two \| \$2 \|\n\n!\[Chart\]\(chart\.png\)\n\nRight after the table\./, "a line straight after the table stays apart from the image");
+    assert.equal(imageMarkdown("A [bracket] and\nline", "my images/a.png"), "![A \\[bracket\\] and line](<my images/a.png>)");
   });
 });

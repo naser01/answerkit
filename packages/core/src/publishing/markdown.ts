@@ -1,3 +1,4 @@
+import { isHeadedTable } from "../images/images.ts";
 import { blocksOf, type Block } from "../writing/draft.ts";
 
 /**
@@ -85,15 +86,23 @@ export function blockHtml(block: Block): string {
 
 /**
  * The draft's body as HTML, and its main heading (which targets that keep
- * the title separately take out of the body).
+ * the title separately take out of the body). `afterTable` adds HTML after
+ * a table with a head row, by its place among them (the numbering charts
+ * use: markdownTables in images.ts).
  */
-export function markdownToHtml(markdown: string, options: { dropTitle?: boolean } = {}) {
+export function markdownToHtml(markdown: string, options: { dropTitle?: boolean; afterTable?: (index: number) => string | null } = {}) {
   const blocks = blocksOf(markdown);
   const titleBlock = blocks.find((block) => block.kind === "heading" && block.level === 1);
   const heading = titleBlock ? titleBlock.lines[0].replace(/^\s{0,3}#\s+/, "").trim() : null;
+  let table = -1;
   const html = blocks
     .filter((block) => !(options.dropTitle && block === titleBlock))
-    .map(blockHtml)
+    .map((block) => {
+      const out = blockHtml(block);
+      if (block.kind !== "table" || !options.afterTable || !isHeadedTable(block.lines)) return out;
+      const after = options.afterTable(++table);
+      return after ? `${out}\n${after}` : out;
+    })
     .join("\n");
   return { html, heading };
 }

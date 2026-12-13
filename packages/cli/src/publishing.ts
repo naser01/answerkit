@@ -73,9 +73,37 @@ export async function publish(id: string | undefined, options: PublishCliOptions
       console.log(`  Draft item ${result.itemId}${result.updated ? " (updated)" : ""} in the ${result.collection} collection (body in "${(result.fields as { body: string }).body}").`);
       break;
   }
+  for (const line of imageLines(options.to as Target, result)) console.log(`  ${line}`);
+  for (const note of (result.imageNotes as string[] | undefined) ?? []) console.log(style.dim(`  ${note.charAt(0).toUpperCase()}${note.slice(1)}${/[.!?]$/.test(note) ? "" : "."}`));
   console.log(`Re-checks: ${record.rechecks.map((recheck) => `${recheck.due} (${recheck.weeks} weeks)`).join(", ")}, counted from ${record.publishDate}.`);
   console.log(style.dim(`When it's live: npx answerkit published ${id} --url <address>`));
   return 0;
+}
+
+/** What went with the page: the cover and charts, and where. */
+function imageLines(target: Target, result: Record<string, unknown>) {
+  const images = result.images;
+  if (!Array.isArray(images)) return [];
+  if (!images.length) return ["No images went with it."];
+  const isCover = (image: unknown) => (typeof image === "string" ? /(^|[/-])cover\.(svg|png)$/.test(image) : (image as { kind?: string }).kind === "cover");
+  const covers = images.filter(isCover).length;
+  const charts = images.length - covers;
+  const what = [covers ? "the cover" : "", charts ? `${charts} chart${charts === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+  switch (target) {
+    case "document":
+      return [`Images: ${what}, in the document.`];
+    case "wordpress":
+      return [`Images: ${what}, in the media library${covers ? " (the cover as the featured image)" : ""}.`];
+    case "webflow": {
+      const fields = (result.imageFields as string[] | undefined) ?? [];
+      return [`Images: ${what}, as site assets${covers && fields.length ? ` (the cover in "${fields.join('", "')}")` : ""}.`];
+    }
+    case "repo":
+      return [
+        typeof result.imageNote === "string" ? result.imageNote : `Images: ${what}, beside the page.`,
+        ...(typeof result.shareImage === "string" ? [`Share picture: ${result.shareImage}`] : []),
+      ];
+  }
 }
 
 export async function published(id: string | undefined, options: { dir?: string; url?: string; date?: string }, style: Style) {

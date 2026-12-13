@@ -4,7 +4,9 @@
  * crawlers don't run), or plain HTML sites. The page stands on its own:
  * title, description, canonical address and structured data in the head,
  * readable without scripts, in the site's language. Its look is plain on
- * purpose; the site's own stylesheet can be linked in by hand.
+ * purpose; the site's own stylesheet can be linked in by hand. With a
+ * cover, the cover's PNG (by its full address) is the page's share
+ * picture, for links to it in social posts and chats.
  */
 
 const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -26,7 +28,31 @@ export function canonicalFor(site: string, slug: string) {
   return `${site.replace(/\/+$/, "")}/${path}/`;
 }
 
-export function staticPage(input: { title: string; heading: string; description: string; language: string; canonical: string; schema: string | null; html: string; home: string; brand: string }) {
+export function staticPage(input: {
+  title: string;
+  heading: string;
+  description: string;
+  language: string;
+  canonical: string;
+  schema: string | null;
+  html: string;
+  home: string;
+  brand: string;
+  /** The share picture: a PNG at its full address (https://...). */
+  image?: { url: string; alt: string; width: number; height: number } | null;
+}) {
+  const image = input.image && /^https?:\/\//i.test(input.image.url) ? input.image : null;
+  const share = image
+    ? `
+<meta property="og:image" content="${escape(image.url)}">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="${image.width}">
+<meta property="og:image:height" content="${image.height}">
+<meta property="og:image:alt" content="${escape(image.alt)}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="${escape(image.url)}">
+<meta name="twitter:image:alt" content="${escape(image.alt)}">`
+    : "";
   let schema = "";
   if (input.schema) {
     try {
@@ -50,7 +76,7 @@ export function staticPage(input: { title: string; heading: string; description:
 <meta property="og:type" content="article">
 <meta property="og:title" content="${escape(input.title)}">
 <meta property="og:description" content="${escape(input.description)}">
-<meta property="og:url" content="${escape(input.canonical)}">${schema}
+<meta property="og:url" content="${escape(input.canonical)}">${share}${schema}
 <style>
 body{margin:0;font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1d1d1f;background:#fff}
 main{max-width:46rem;margin:0 auto;padding:2rem 1.25rem 4rem}

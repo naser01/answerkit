@@ -107,7 +107,10 @@ step("npx answerkit doctor --json, after init", ["doctor", "--json", "--offline"
     return `found the wrong workspace: ${report.workspace}`;
   }
   const bad = report.findings.filter((finding) => finding.id.startsWith("file:") && finding.status === "problem");
-  return bad.length ? `file problems: ${bad.map((finding) => finding.title).join("; ")}` : null;
+  if (bad.length) return `file problems: ${bad.map((finding) => finding.title).join("; ")}`;
+  // PNG copies of images, from the installed package: the bundled renderer and font load here.
+  const images = report.findings.find((finding) => finding.id === "images");
+  return images?.status === "ok" ? null : `can't make PNG copies of images: ${images ? images.title : "no images finding"}`;
 });
 
 step("npx answerkit check, before the brand files are filled in", ["check"], (r) =>

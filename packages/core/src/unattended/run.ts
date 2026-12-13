@@ -84,7 +84,7 @@ export type RunOptions = {
    * the kit (a service publishing for many sites), instead of answerkit.yaml's
    * publish settings and the environment's keys.
    */
-  publish?: Pick<PublishOptions, "repo" | "wordpressUrl" | "webflowCollection" | "credentials">;
+  publish?: Pick<PublishOptions, "repo" | "wordpressUrl" | "webflowCollection" | "webflowSite" | "webflowImageField" | "credentials">;
   /**
    * When this run makes the workspace's first plan (on a writing day), write
    * its best piece today instead of from the next writing day, so a new
