@@ -131,6 +131,14 @@ audit's crawl kept on file, and its fix list in order of what is at stake.
   problem), pages below the top level without breadcrumbs, question
   headings without FAQ markup, and home page markup that names no
   organisation.
+- Speed for real visitors, an optional free add-on: with `CRUX_API_KEY`
+  (Google's Chrome UX Report API), the audit adds what Chrome users saw
+  over the last 28 days for the whole site and up to ten pages (the ones
+  Google shows most, then the key pages), rated as Core Web Vitals rate
+  them, and a fix when any is slower than good (`slow-for-visitors`).
+  Pages with too few visits are said to have none. `answerkit doctor`
+  lists it with the add-ons. `speedAudit`, `speedFindings`,
+  `AuditResult.speed`.
 - A page's facts now carry its images, share picture, its own scripts and
   stylesheets, h2 and h3 headings, tables, dates, author, prices, opening
   lines and a similarity hash of its text (`simhash`, for near-copies);

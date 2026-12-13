@@ -6,6 +6,7 @@ import type { AuditFetcher, HttpResult } from "../src/audit/http.ts";
 import { noindexOf, readPage, simhashDistance } from "../src/audit/page.ts";
 import { aiUseLines, decidingRule, isAllowed, parseRobots } from "../src/audit/robots.ts";
 import { searchAudit, searchFindings } from "../src/audit/search.ts";
+import { speedAudit, speedFindings, type SpeedPost } from "../src/audit/speed.ts";
 import { showsPrice } from "../src/audit/structured-data.ts";
 
 /* ---------------------------------------------------------------
@@ -626,6 +627,72 @@ describe("Search Console in the audit", () => {
       { url: "https://shop.test/guide", detail: '"shop analytics tools" at position 7.2, against /tools (position 9.8)' },
       { url: "https://shop.test/tools", detail: '"shop analytics tools" at position 9.8, against /guide (position 7.2)' },
     ]);
+  });
+});
+
+describe("speed for real visitors (Chrome UX Report)", () => {
+  const KEY = "test-key-123";
+  const metrics = (lcp: number, inp: number, cls: string) => ({
+    record: { metrics: { largest_contentful_paint: { percentiles: { p75: lcp } }, interaction_to_next_paint: { percentiles: { p75: inp } }, cumulative_layout_shift: { percentiles: { p75: cls } } } },
+  });
+  const post: SpeedPost = async (_url, body) => {
+    const target = body as { origin?: string; url?: string };
+    if (target.origin) return { status: 200, json: metrics(3000, 150, "0.05") };
+    if (target.url === "https://shop.test/pricing") return { status: 200, json: metrics(2100, 620, "0.02") };
+    if (target.url === "https://shop.test/") return { status: 200, json: metrics(1800, 120, "0.01") };
+    return { status: 404, json: { error: { code: 404, message: "chrome ux report data not found" } } };
+  };
+
+  test("the site and its pages, rated as Google rates them; pages with too few visits are said to be", async () => {
+    const speed = await speedAudit("https://shop.test/", ["https://shop.test/", "https://shop.test/pricing", "https://shop.test/blog", "https://shop.test/"], { key: KEY, post });
+    assert.equal(speed.origin?.rating, "needs improvement");
+    assert.deepEqual(speed.pages.map((page) => [page.url, page.rating]), [["https://shop.test/", "good"], ["https://shop.test/pricing", "poor"]]);
+    assert.equal(speed.asked, 3);
+    const [finding] = speedFindings(speed, "https://shop.test/");
+    assert.equal(finding.severity, "medium");
+    assert.deepEqual(finding.pages, [
+      { url: "https://shop.test/", detail: "the whole site: LCP 3.0 s (needs improvement), INP 150 ms, CLS 0.05" },
+      { url: "https://shop.test/pricing", detail: "LCP 2.1 s, INP 620 ms (poor), CLS 0.02" },
+    ]);
+  });
+
+  test("an error never repeats the key", async () => {
+    let sent = "";
+    const refused: SpeedPost = async (url) => {
+      sent = url;
+      return { status: 403, json: null };
+    };
+    await assert.rejects(speedAudit("https://shop.test/", [], { key: KEY, post: refused }), (error: Error) => !error.message.includes(KEY) && /CRUX_API_KEY/.test(error.message));
+    assert.ok(sent.endsWith(`key=${KEY}`));
+  });
+
+  test("in the audit: a section of its own, the fix in the list; without a key, nothing is asked", async () => {
+    const H = "https://speedy.test";
+    const web = () =>
+      fakeWeb({
+        [`${H}/`]: { body: page({ title: "Speedy home", head: ORG, links: ["/pricing"] }) },
+        [`${H}/pricing`]: { body: page({ title: "Speedy pricing", body: `${words(150, "plans")} From $29 a month.`, links: ["/"] }) },
+        [`${H}/robots.txt`]: { type: "text/plain", body: `User-agent: *\nAllow: /\nSitemap: ${H}/sitemap.xml\n` },
+        [`${H}/sitemap.xml`]: { type: "application/xml", body: `<urlset><url><loc>${H}/</loc></url><url><loc>${H}/pricing</loc></url></urlset>` },
+        "http://speedy.test/": { location: `${H}/` },
+      });
+    const asked: string[] = [];
+    const speedPost: SpeedPost = async (_url, body) => {
+      const target = body as { origin?: string; url?: string };
+      asked.push(target.origin ?? target.url ?? "");
+      return target.origin ? { status: 200, json: metrics(4600, 150, "0.05") } : { status: 404, json: null };
+    };
+    const result = await runAudit(`${H}/`, { fetch: web(), cruxKey: KEY, speedPost });
+    assert.deepEqual(asked, [H, `${H}/`, `${H}/pricing`]);
+    assert.equal(result.speed?.origin?.rating, "poor");
+    assert.equal(result.findings.find((item) => item.id === "slow-for-visitors")?.severity, "medium");
+    const markdown = auditMarkdown(result, "audit/x.json");
+    assert.ok(markdown.includes("## Speed for real visitors"));
+    assert.ok(markdown.includes("| The whole site | 4.6 s | 150 ms | 0.05 | poor |"));
+    assert.ok(markdown.includes("2 of the 2 pages asked about have too few visits for data."));
+    const without = await runAudit(`${H}/`, { fetch: web(), speedPost });
+    assert.equal(without.speed, null);
+    assert.equal(asked.length, 3);
   });
 });
 

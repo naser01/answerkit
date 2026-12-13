@@ -70,6 +70,23 @@ The report covers the 28 days to the day before each check.
 Bing's search data also feeds Copilot and ChatGPT search. The report
 covers the 28 days before each check, from Bing's weekly rows.
 
+## Speed for real visitors (Chrome UX Report)
+
+1. In Google Cloud (console.cloud.google.com), pick or create a project
+   and enable the Chrome UX Report API.
+2. Under APIs & Services > Credentials, create an API key; restricting it
+   to the Chrome UX Report API is wise. The owner types it into `.env`:
+
+   ```text
+   CRUX_API_KEY=...
+   ```
+
+The next `npx answerkit audit` adds a "Speed for real visitors" section:
+what Chrome users saw over the last 28 days for the whole site and up to
+ten pages (the ones Google shows most, then the key pages), rated as
+Google's Core Web Vitals rate them. Pages with too few visits have no
+data, and the report says so.
+
 ## AI crawler report
 
 Get the access logs from wherever the site is served:

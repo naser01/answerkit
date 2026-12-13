@@ -600,10 +600,11 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
     const on = [
       addons.analytics && googleSet ? "AI visits (Google Analytics)" : null,
       addons.bing && process.env.BING_WEBMASTER_API_KEY ? "Bing" : null,
+      process.env.CRUX_API_KEY ? "speed for real visitors (Chrome UX Report)" : null,
       // A paid extra for those who already have an account: named when it's on, never asked for.
       process.env.DATAFORSEO_LOGIN && process.env.DATAFORSEO_PASSWORD ? "search volumes (DataForSEO)" : null,
     ].filter((item): item is string => item !== null);
-    const off = ["AI visits (Google Analytics)", "Bing"].filter((item) => !on.includes(item));
+    const off = ["AI visits (Google Analytics)", "Bing", "speed for real visitors (Chrome UX Report)"].filter((item) => !on.includes(item));
     add({
       id: "addons",
       status: on.length ? "ok" : "optional",

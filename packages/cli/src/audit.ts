@@ -107,7 +107,7 @@ export async function audit(options: { dir?: string; site?: string; pages?: stri
   try {
     const cited = await aiCitations(workspace, target.url).catch(() => null);
     const importance = importanceFrom(latestAudit(workspace)?.result.search);
-    const audited = await auditSite(target.url, { maxPages, searchConsole, previous: latestCrawl(workspace)?.crawl ?? null, now, cited, importance, factPrices: factPrices(loaded.facts) });
+    const audited = await auditSite(target.url, { maxPages, searchConsole, previous: latestCrawl(workspace)?.crawl ?? null, now, cited, importance, factPrices: factPrices(loaded.facts), cruxKey: process.env.CRUX_API_KEY || null });
     result = audited.result;
     saveCrawl(workspace, audited.crawl, now);
   } catch (error) {

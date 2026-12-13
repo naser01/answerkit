@@ -7,6 +7,7 @@ import { crawlSite, DEFAULT_PER_SECOND, type CrawlClock, type CrawlRequests, typ
 import { httpFetcher, isLocalSite, type AuditFetcher } from "./http.ts";
 import { aiUseLines } from "./robots.ts";
 import { searchAudit, searchFindings, type SearchAudit, type SearchAuditPost } from "./search.ts";
+import { speedAudit, speedFindings, type SpeedAudit, type SpeedPost } from "./speed.ts";
 import { crawlChanges, type CrawlChanges } from "./store.ts";
 import { BADNESS, EFFORT_WORDS, orderFindings, type AuditOrder, type OrderedItem } from "./order.ts";
 
@@ -40,6 +41,8 @@ export type AuditResult = AuditChecks & {
   requests: CrawlRequests | null;
   /** The fix list in order of what is at stake, one item per cause (older audits have none). */
   order?: AuditOrder;
+  /** Real visitors' speed from the Chrome UX Report, with CRUX_API_KEY (older audits have none). */
+  speed?: SpeedAudit | null;
 };
 
 export type AuditOptions = {
@@ -66,6 +69,9 @@ export type AuditOptions = {
   clock?: CrawlClock;
   /** Prices in the fact base (facts.md), to check the pricing page against (factPrices()). */
   factPrices?: string[];
+  /** A Chrome UX Report API key, for real visitors' speed (CRUX_API_KEY), or null. */
+  cruxKey?: string | null;
+  speedPost?: SpeedPost;
 };
 
 const OUTGOING_SAMPLE = 30;
@@ -128,6 +134,19 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
     }
   }
 
+  let speed: SpeedAudit | null = null;
+  if (options.cruxKey && !target.local) {
+    try {
+      // The pages Google shows most, then the key pages.
+      const key = checks.pages.filter((page) => page.status === 200 && page.words !== null && page.kind !== "other" && page.kind !== "blog").map((page) => page.url);
+      speed = await speedAudit(crawl.site, [...(search?.pages ?? []).map((page) => page.url), ...key], { key: options.cruxKey, post: options.speedPost });
+      checks.findings.push(...speedFindings(speed, crawl.site));
+      checks.findings.sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
+    } catch (error) {
+      checks.notes.push(`Speed for real visitors was left out: ${(error as Error).message.slice(0, 200)}`);
+    }
+  }
+
   const counts = Object.fromEntries(SEVERITIES.map((severity) => [severity, checks.findings.filter((finding) => finding.severity === severity).length])) as Record<Severity, number>;
   const result: AuditResult = {
     format: AUDIT_FORMAT,
@@ -150,6 +169,7 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
     requests: crawl.requests ?? null,
     ...checks,
     order: orderFindings({ findings: checks.findings, pages: checks.pages, crawl, search, cited: options.cited }),
+    speed,
   };
   return { result, crawl };
 }
@@ -273,6 +293,16 @@ export function auditMarkdown(result: AuditResult, jsonFile = "the JSON file"): 
           ]),
       ),
     );
+  }
+
+  if (result.speed) {
+    const { origin, pages, asked } = result.speed;
+    out.push("", "## Speed for real visitors", "");
+    out.push("From Google's Chrome UX Report: what Chrome users saw over the last 28 days, at the 75th percentile, as Google's Core Web Vitals measure it.", "");
+    const rows = [...(origin ? [{ url: "The whole site", ...origin }] : []), ...pages.map((page) => ({ ...page, url: shortUrl(page.url, result.site) }))];
+    if (rows.length) out.push(table(["Address", "Largest paint (LCP)", "Response to clicks (INP)", "Layout shift (CLS)", "Rating"], rows.map((row) => [row.url, row.lcp === null ? "" : `${(row.lcp / 1000).toFixed(1)} s`, row.inp === null ? "" : `${Math.round(row.inp)} ms`, row.cls === null ? "" : row.cls.toFixed(2), row.rating ?? ""])));
+    else out.push("Too few visits for Google to have data yet.");
+    if (asked > pages.length) out.push("", `${asked - pages.length} of the ${asked} pages asked about have too few visits for data.`);
   }
 
   if (result.order) {

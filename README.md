@@ -119,6 +119,9 @@ did (pages now hidden from search engines, broken, gone or new). It checks:
 - **Google's view** (optional, with Search Console): every page's visits and
   showings in the last 28 days against the 28 before, pages not indexed,
   pages losing clicks, searches that show you but aren't clicked.
+- **Speed for real visitors** (optional, free, with `CRUX_API_KEY`): what
+  Chrome users saw over the last 28 days for the site and its top pages,
+  rated as Google's Core Web Vitals rate them.
 
 It writes one fix list in order of what is at stake, and a readiness view
 of every page, to `answerkit/audit/<date>.md` (every detail in `.json`).
