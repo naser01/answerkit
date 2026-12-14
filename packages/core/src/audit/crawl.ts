@@ -188,7 +188,8 @@ export function linkMap(site: string, pages: CrawledPage[]): Record<string, stri
       map.set(key, sources);
     }
   }
-  return Object.fromEntries([...map.entries()].map(([target, sources]) => [target, [...sources]]));
+  // Sorted, so the list doesn't depend on which page happened to arrive first.
+  return Object.fromEntries([...map.entries()].map(([target, sources]) => [target, [...sources].sort()]));
 }
 
 const isHtml = (result: HttpResult) => /html/i.test(result.headers["content-type"] ?? "") || (!result.headers["content-type"] && /<html|<!doctype html/i.test(result.body.slice(0, 500)));
