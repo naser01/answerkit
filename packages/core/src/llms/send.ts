@@ -137,6 +137,8 @@ export type RefreshOptions = {
   /** The WordPress sign-in (a user and an application password); left out, WORDPRESS_USER and WORDPRESS_APP_PASSWORD from the environment. */
   wordpress?: { user: string; password: string } | null;
   wordpressFetcher?: typeof fetch;
+  /** For a service keeping other people's files: the site's pages are fetched only on the public internet, on the usual port (as AuditOptions.publicOnly). */
+  publicOnly?: boolean;
 };
 
 const PLATFORMS = [
@@ -252,7 +254,7 @@ export async function refreshLlms(workspace: string, options: RefreshOptions = {
     local = false;
   }
   const crawl = latestCrawl(workspace)?.crawl ?? null;
-  const fetch = options.fetch ?? httpFetcher({ allowLocal: local });
+  const fetch = options.fetch ?? httpFetcher({ allowLocal: local && !options.publicOnly, usualPort: options.publicOnly });
   const links = options.offline ? null : await checkLlmsLinks(build.text, { crawl, fetch });
   const full = options.offline ? null : await buildLlmsFull(workspace, build, { fetch });
   const use = { answers: choice.aiAnswers, training: choice.aiTraining };

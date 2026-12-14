@@ -105,6 +105,14 @@ export type AuditOptions = {
   declaredDoors?: DeclaredDoor[];
   /** The site's repository, read at its base branch, for signs of an MCP server, an OpenAPI file or skills. */
   repo?: { files: string[]; read(file: string): string | null } | null;
+  /**
+   * For a service auditing other people's sites: only a site on the public
+   * internet, on its usual port. A site on this computer or on another port
+   * is refused before any request; a private address is refused at every
+   * request and redirect; and no browser is used, since its own requests
+   * can't be checked.
+   */
+  publicOnly?: boolean;
 };
 
 const OUTGOING_SAMPLE = 30;
@@ -129,7 +137,9 @@ export async function runAudit(site: string, options: AuditOptions = {}): Promis
 /** The audit and the crawl it was made from (to keep with saveCrawl). */
 export async function auditSite(site: string, options: AuditOptions = {}): Promise<{ result: AuditResult; crawl: CrawlResult }> {
   const target = auditTarget(site);
-  const fetch = options.fetch ?? httpFetcher({ allowLocal: target.local });
+  if (options.publicOnly && target.local) throw new Error(`${target.url} is on this computer, which this audit doesn't reach`);
+  if (options.publicOnly && new URL(target.url).port) throw new Error(`${target.url} isn't on the usual port, which this audit doesn't reach`);
+  const fetch = options.fetch ?? httpFetcher({ allowLocal: target.local && !options.publicOnly, usualPort: options.publicOnly });
   const perSecond = options.perSecond ?? (options.fetch ? undefined : DEFAULT_PER_SECOND[target.local ? "local" : "remote"]);
   const crawl = await crawlSite(target.url, {
     fetch,
@@ -154,7 +164,7 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
   // What a browser sees, for pages that look drawn by JavaScript (and key pages with few words in their HTML).
   let render = options.render ?? null;
   let browserName = options.browserName ?? "a browser";
-  if (!render && options.useBrowser) {
+  if (!render && options.useBrowser && !options.publicOnly) {
     const found = findBrowser();
     if (found) {
       render = browserRenderer(found);

@@ -97,6 +97,14 @@ export type RunOptions = {
    * workspace has a draft after its first run. Later plans keep their days.
    */
   firstPieceToday?: boolean;
+  /**
+   * For a service running the kit for other people's sites: the audit and
+   * llms.txt reach a site only on the public internet, on its usual port
+   * (an address on this computer or a private network is refused, at every
+   * redirect), and never through a browser, whose own requests can't be
+   * checked.
+   */
+  publicOnly?: boolean;
 };
 
 export { LOGGED_SPEND, loggedSpend, monthSpending, writingSpend } from "./spending.ts";
@@ -414,7 +422,7 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
       else {
         const cited = await aiCitations(workspace, site).catch(() => null);
         const importance = importanceFrom(latestAudit(workspace)?.result.search);
-        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, now, previous: latestCrawl(workspace)?.crawl ?? null, cited, importance, factPrices: factPrices(loaded.facts), cruxKey: process.env.CRUX_API_KEY || null, published: allPublished(workspace).flatMap((record) => (record.live?.url ? [record.live.url] : [])), useBrowser: !options.auditFetch, declaredDoors: loaded.profile.forAgents, repo: siteRepository(workspace, loaded.settings) });
+        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, maxPages: loaded.settings.audit?.pages, publicOnly: options.publicOnly, now, previous: latestCrawl(workspace)?.crawl ?? null, cited, importance, factPrices: factPrices(loaded.facts), cruxKey: process.env.CRUX_API_KEY || null, published: allPublished(workspace).flatMap((record) => (record.live?.url ? [record.live.url] : [])), useBrowser: !options.auditFetch && !options.publicOnly, declaredDoors: loaded.profile.forAgents, repo: siteRepository(workspace, loaded.settings) });
         saveCrawl(workspace, crawl, now);
         saveAudit(workspace, result, now);
         const synced = syncFixes(workspace, now);
@@ -464,6 +472,7 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
         push: schedule.publish.includes("repo"),
         repoFetcher: options.publishFetcher,
         wordpressFetcher: options.publishFetcher,
+        publicOnly: options.publicOnly,
         ...(given ? { token: given.github?.token ?? "", wordpress: given.wordpress ?? null } : {}),
       });
       const links = refreshed.build.sections.reduce((sum, section) => sum + section.links.length, 0);

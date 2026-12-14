@@ -1,4 +1,5 @@
 import { parseDocument } from "yaml";
+import { DEFAULT_AUDIT_PAGES, MAX_AUDIT_PAGES } from "../audit/crawl.ts";
 import { SURFACES } from "../surfaces.ts";
 import { validProperty } from "../tracking/search-console.ts";
 import { WORKSPACE_FORMAT } from "./files.ts";
@@ -57,6 +58,8 @@ export type Settings = {
    * Always set by parseSettings.
    */
   llms?: { aiAnswers: boolean | null; aiTraining: boolean | null; send: "ask" | "auto" | "off"; live: boolean };
+  /** The site audit: how many pages its crawl reads at most (later crawls fetch only what changed). Always set by parseSettings. */
+  audit?: { pages: number };
 };
 
 const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -109,6 +112,7 @@ export const DEFAULT_SETTINGS: Settings = {
   images: { covers: "svg", charts: true, colors: [] },
   offers: true,
   llms: { aiAnswers: null, aiTraining: null, send: "ask", live: true },
+  audit: { pages: DEFAULT_AUDIT_PAGES },
 };
 
 const LANGUAGE = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i;
@@ -480,9 +484,22 @@ export function parseSettings(text: string): Parsed<Settings> {
     }
   }
 
+  reader.known.add("audit");
+  const audit: NonNullable<Settings["audit"]> = { pages: DEFAULT_AUDIT_PAGES };
+  const rawAudit = obj.audit;
+  if (rawAudit !== undefined && rawAudit !== null) {
+    if (typeof rawAudit !== "object" || Array.isArray(rawAudit)) {
+      reader.problem("`audit` should hold `pages`.");
+    } else {
+      const auditReader = new Reader(rawAudit as Bag, "audit: ", issues);
+      audit.pages = auditReader.number("pages", audit.pages, { min: 1, max: MAX_AUDIT_PAGES, integer: true });
+      auditReader.unknownFields();
+    }
+  }
+
   reader.unknownFields();
   return {
-    value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule, analytics, bing, keywords, images, offers, llms },
+    value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule, analytics, bing, keywords, images, offers, llms, audit },
     issues,
   };
 }

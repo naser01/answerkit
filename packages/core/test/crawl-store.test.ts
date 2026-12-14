@@ -18,6 +18,10 @@ import { httpFetcher, type AuditFetcher, type HttpResult } from "../src/audit/ht
 import { FACTS_VERSION } from "../src/audit/page.ts";
 import { crawlChanges, crawlLines, latestCrawl, parseCrawl, saveCrawl } from "../src/audit/store.ts";
 import { bundleFiles } from "../src/hosted/bundle.ts";
+import { refreshLlms } from "../src/llms/send.ts";
+import { isPrivateAddress } from "../src/safe-fetch.ts";
+import { runScheduled } from "../src/unattended/run.ts";
+import { initWorkspace } from "../src/workspace/init.ts";
 
 /* ---------------------------------------------------------------
    A test site: pages by path, each with ETag and Last-Modified, a
@@ -300,5 +304,84 @@ describe("the file", () => {
     assert.deepEqual(fs.readdirSync(path.join(workspace, "crawl")).sort(), ["2026-12-03.jsonl", "2026-12-04.jsonl", "2026-12-05.jsonl"]);
     assert.deepEqual(bundleFiles(workspace).files, ["crawl/2026-12-05.jsonl"]);
     assert.equal(latestCrawl(workspace, { before: "2026-12-05" })!.name, "2026-12-04");
+  });
+});
+
+/** A workspace for the test site, with the audit on Sundays and the given answerkit.yaml lines added. */
+function auditedWorkspace(name: string, site: string, extra = "") {
+  const dir = path.join(work, name);
+  initWorkspace(dir, { site });
+  const settings = path.join(dir, "answerkit.yaml");
+  fs.writeFileSync(settings, fs.readFileSync(settings, "utf8").replace("  # audit: [sunday]", "  audit: [sunday]") + extra);
+  return dir;
+}
+const sunday = new Date(2026, 11, 13, 9);
+
+describe("the crawl's size and reach, as answerkit.yaml and the run give them", () => {
+  test("audit: pages: sets how many pages the run's crawl reads", async () => {
+    const site = await testSite(manyPages(40));
+    try {
+      const dir = auditedWorkspace("size", site.address, "audit:\n  pages: 6\n");
+      const run = await runScheduled(dir, { now: sunday, envFile: null, auditFetch: real });
+      assert.equal(run.steps.find((step) => step.job === "audit")?.outcome, "done");
+      assert.equal(latestCrawl(dir)!.crawl.pages.length, 6);
+    } finally {
+      await site.close();
+    }
+  });
+
+  test("a service crawling other people's sites (publicOnly): one on this computer is refused before any request reaches it", async () => {
+    const site = await testSite(manyPages(10));
+    try {
+      // The audit, even with a fetcher that could reach it.
+      await assert.rejects(auditSite(site.address, { publicOnly: true }), /is on this computer, which this audit doesn't reach/);
+      await assert.rejects(auditSite(site.address, { publicOnly: true, fetch: real }), /is on this computer/);
+      await assert.rejects(auditSite("https://example.com:8443/", { publicOnly: true, fetch: real }), /isn't on the usual port/);
+      assert.equal(site.hits.length, 0);
+
+      // The run: the audit step fails and says why; nothing reaches the site.
+      const dir = auditedWorkspace("public-only", site.address);
+      const run = await runScheduled(dir, { now: sunday, envFile: null, publicOnly: true });
+      const step = run.steps.find((item) => item.job === "audit");
+      assert.equal(step?.outcome, "failed");
+      assert.match(step?.detail ?? "", /is on this computer/);
+      assert.equal(site.hits.length, 0);
+
+      // llms.txt, from a crawl already on file: its links and pages aren't fetched either.
+      saveCrawl(dir, await crawlSite(site.address, { fetch: real, local: true }), sunday);
+      site.reset();
+      await refreshLlms(dir, { now: sunday, publicOnly: true });
+      assert.equal(site.hits.length, 0, "publicOnly: nothing fetched");
+      await refreshLlms(dir, { now: sunday });
+      assert.ok(site.hits.length > 0, "without it, a site on this computer is read");
+    } finally {
+      await site.close();
+    }
+  });
+
+  test("an address written as numbers is checked before the request; another port is refused with usualPort", async () => {
+    const site = await testSite(manyPages(2));
+    try {
+      const port = new URL(site.address).port;
+      for (const address of [site.address, `http://[::ffff:127.0.0.1]:${port}/`, `http://2130706433:${port}/`]) {
+        const result = await httpFetcher()(address);
+        assert.equal(result.status, 0, address);
+        assert.equal(result.error, "a private or local address", address);
+      }
+      const other = await httpFetcher({ allowLocal: true, usualPort: true })(site.address);
+      assert.equal(other.error, "not on the usual port");
+      assert.equal(site.hits.length, 0);
+    } finally {
+      await site.close();
+    }
+  });
+
+  test("private addresses, as names resolve to them and as web addresses write them", () => {
+    for (const address of ["127.0.0.1", "10.1.2.3", "169.254.169.254", "192.168.0.1", "::1", "::", "::ffff:127.0.0.1", "::ffff:7f00:1", "::ffff:a9fe:a9fe", "::7f00:1", "64:ff9b::7f00:1", "fc00::1", "fd12::1", "fe80::1", "ff02::1"]) {
+      assert.equal(isPrivateAddress(address), true, address);
+    }
+    for (const address of ["93.184.215.14", "2606:4700::6810:84e5", "2a00:1450:4001:80b::200e", "::ffff:5db8:d70e"]) {
+      assert.equal(isPrivateAddress(address), false, address);
+    }
   });
 });

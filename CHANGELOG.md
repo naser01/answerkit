@@ -353,6 +353,21 @@ what the kit knows and kept current.
   `llms/answer-test.md`. Its summary goes in `llms/report.md`, which
   says when the file has changed since the test. The spending counts
   against the monthly cap.
+- `audit: pages:` in answerkit.yaml sets how many pages the audit's crawl
+  reads (1 to 5000; 500 by default), in the daily run and in `answerkit
+  audit`, where `--pages` still overrides it.
+- For a service running the kit for other people's sites, `runScheduled`
+  takes `publicOnly` (and `auditSite` and `refreshLlms` take it too): a
+  site on this computer, or on a port other than 80 and 443, is refused
+  before any request; a private address is refused at every request and
+  redirect; and no browser is used, since its own requests can't be
+  checked.
+- Fixed: the audit's requests refuse a private address written as
+  numbers (`http://10.0.0.5/`, `http://[::ffff:7f00:1]/`), in a link or
+  a redirect. Only names were checked, as they resolve; an address in
+  numbers is never looked up, so it went through. Private addresses also
+  include IPv6 written as a web address writes it, and every IPv6
+  address outside the global range.
 - Fixed: an audit that stopped at its page limit no longer calls a page
   an orphan, since the pages linking to it may not have been read.
 - Fixed: Search Console is asked only about pages meant to be indexed, so

@@ -39,17 +39,14 @@ export function isPrivateAddress(ip: string): boolean {
   const v6 = ip.toLowerCase();
   const mapped = v6.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
   if (mapped) return isPrivateAddress(mapped[1]);
-  return (
-    v6 === "::" ||
-    v6 === "::1" ||
-    v6.startsWith("fc") ||
-    v6.startsWith("fd") ||
-    v6.startsWith("fe8") ||
-    v6.startsWith("fe9") ||
-    v6.startsWith("fea") ||
-    v6.startsWith("feb") ||
-    v6.startsWith("ff")
-  );
+  // The same, as a web address writes it: [::ffff:7f00:1] is 127.0.0.1.
+  const hex = v6.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (hex) {
+    const [high, low] = [parseInt(hex[1], 16), parseInt(hex[2], 16)];
+    return isPrivateAddress(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+  }
+  // Only global addresses (2000::/3) are public: not ::, ::1, ::a.b.c.d, 64:ff9b::, fc00::/7, fe80::/10 or ff00::/8.
+  return !/^[23][0-9a-f]{0,3}:/.test(v6);
 }
 
 // Resolves like dns.lookup but refuses private addresses. Used as the

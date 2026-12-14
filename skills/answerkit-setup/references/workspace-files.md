@@ -86,6 +86,8 @@ llms:                         # llms.txt and what AI may do with the pages
   send: ask                   # ask: a draft pull request; auto: committed without asking; off
                               # on WordPress: the plugin's part sent by hand (ask) or by the run (auto)
   live: yes                   # a Next.js or Astro site makes it from its own posts; no: a copy
+audit:                        # optional: the site audit
+  pages: 500                  # the most pages a crawl reads (1 to 5000); later crawls fetch only what changed
 ```
 
 A check stops before any call that could take spending past either cap.

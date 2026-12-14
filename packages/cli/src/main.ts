@@ -54,7 +54,8 @@ Commands:
                   what changed and says what did. Free.
       --site <url>    The site (default: site in profile.yaml); a local
                       address such as http://localhost:3000 works too
-      --pages <n>     How many pages, 1 to ${MAX_AUDIT_PAGES} (default: ${DEFAULT_AUDIT_PAGES})
+      --pages <n>     How many pages, 1 to ${MAX_AUDIT_PAGES} (default: audit: pages:
+                      in answerkit.yaml, or ${DEFAULT_AUDIT_PAGES})
       --json          Print the full result as JSON
   plan [piece]    Make or refresh the content plan from the latest check,
                   Search Console and changed facts: a ranked queue with

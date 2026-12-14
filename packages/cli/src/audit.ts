@@ -95,7 +95,7 @@ export async function audit(options: { dir?: string; site?: string; pages?: stri
   const loaded = loadWorkspace(workspace);
   const site = options.site ?? loaded.profile.site;
   if (!site) throw new CliError("No website to audit. Set `site` in profile.yaml, or run: npx answerkit audit --site https://example.com", 2);
-  const maxPages = options.pages === undefined ? DEFAULT_AUDIT_PAGES : Number(options.pages);
+  const maxPages = options.pages === undefined ? (loaded.settings.audit?.pages ?? DEFAULT_AUDIT_PAGES) : Number(options.pages);
   if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > MAX_AUDIT_PAGES) throw new CliError(`--pages should be a whole number from 1 to ${MAX_AUDIT_PAGES}.`, 2);
   let target;
   try {

@@ -65,6 +65,20 @@ describe("answerkit.yaml", () => {
     assert.ok(issues.some((issue) => issue.level === "warn" && /`assistant`/.test(issue.message)));
   });
 
+  test("audit: pages: sets the crawl's size, from 1 to 5000", () => {
+    assert.deepEqual(parseSettings("format: 1\n").value.audit, { pages: 500 });
+    const set = parseSettings("format: 1\naudit:\n  pages: 40\n");
+    assert.deepEqual(set.value.audit, { pages: 40 });
+    assert.ok(!set.issues.some((issue) => /audit/.test(issue.message)));
+    for (const pages of ["0", "5001", "2.5", "many"]) {
+      const wrong = parseSettings(`format: 1\naudit:\n  pages: ${pages}\n`);
+      assert.deepEqual(wrong.value.audit, { pages: 500 }, pages);
+      assert.match(messages(wrong.issues), /audit: `pages` should be a whole number from 1 to 5000/);
+    }
+    assert.match(messages(parseSettings("format: 1\naudit: 300\n").issues), /`audit` should hold `pages`/);
+    assert.ok(parseSettings("format: 1\naudit:\n  page: 30\n").issues.some((issue) => issue.level === "warn" && /`page`/.test(issue.message)));
+  });
+
   test("broken YAML is a problem with the line number", () => {
     const { issues } = parseSettings("format: 1\nassistants: [openai-luna-web\n");
     assert.equal(issues[0].level, "problem");

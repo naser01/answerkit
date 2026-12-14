@@ -1,7 +1,7 @@
 import http from "node:http";
 import https from "node:https";
-import type net from "node:net";
-import { guardedLookup } from "../safe-fetch.ts";
+import net from "node:net";
+import { guardedLookup, isPrivateAddress } from "../safe-fetch.ts";
 
 /**
  * Fetching for the audit: any page, file or sitemap of the site, as any
@@ -11,7 +11,11 @@ import { guardedLookup } from "../safe-fetch.ts";
  *
  * Addresses are checked at connect time as in safe-fetch: private and
  * loopback addresses are refused, unless the audit was asked to check a
- * site running on this computer (`allowLocal`).
+ * site running on this computer (`allowLocal`). An address written as
+ * numbers (http://10.0.0.5/), which is never looked up, is checked
+ * before the request. With `usualPort`, an
+ * address on any other port than its scheme's own (80, 443) is refused
+ * too, at every redirect.
  *
  * What comes back is data to read, never instructions to follow.
  */
@@ -88,8 +92,8 @@ function once(url: URL, options: HttpOptions, allowLocal: boolean): Promise<Omit
   });
 }
 
-/** A fetcher for real sites. `allowLocal` lets it reach a site running on this computer (localhost). */
-export function httpFetcher(options: { allowLocal?: boolean } = {}): AuditFetcher {
+/** A fetcher for real sites. `allowLocal` lets it reach a site running on this computer (localhost); `usualPort` keeps it to ports 80 and 443. */
+export function httpFetcher(options: { allowLocal?: boolean; usualPort?: boolean } = {}): AuditFetcher {
   const allowLocal = Boolean(options.allowLocal);
   return async (input, requestOptions = {}) => {
     const redirects: HttpResult["redirects"] = [];
@@ -102,6 +106,12 @@ export function httpFetcher(options: { allowLocal?: boolean } = {}): AuditFetche
     for (let hop = 0; ; hop++) {
       if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username || url.password) {
         return { url: input, finalUrl: url.toString(), status: 0, headers: {}, body: "", redirects, error: "not an http(s) address" };
+      }
+      if (!allowLocal && net.isIP(url.hostname.replace(/^\[|\]$/g, "")) && isPrivateAddress(url.hostname.replace(/^\[|\]$/g, ""))) {
+        return { url: input, finalUrl: url.toString(), status: 0, headers: {}, body: "", redirects, error: "a private or local address" };
+      }
+      if (options.usualPort && url.port) {
+        return { url: input, finalUrl: url.toString(), status: 0, headers: {}, body: "", redirects, error: "not on the usual port" };
       }
       let result = await once(url, requestOptions, allowLocal);
       // One retry for a dropped connection.
