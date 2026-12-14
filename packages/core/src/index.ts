@@ -76,6 +76,7 @@ export * from "./llms/doors.ts";
 export * from "./llms/full.ts";
 export * from "./llms/robots.ts";
 export * from "./llms/live.ts";
+export * from "./llms/serve.ts";
 export * from "./llms/send.ts";
 export * from "./llms/answer-test.ts";
 export * from "./images/images.ts";

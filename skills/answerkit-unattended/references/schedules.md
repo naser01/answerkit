@@ -59,7 +59,11 @@ schedule:
   piece is live, the run rebuilds llms.txt; with `publish: repo:` set it
   goes to the site's repository as one draft pull request the kit keeps
   up to date (`llms: send: auto` commits it instead, `off` keeps it in
-  the workspace). A site that makes its own llms.txt is left to it. Free.
+  the workspace). A site that makes its own llms.txt is left to it. On a
+  Next.js or Astro site with Markdown posts, that pull request adds
+  routes that make the file from the posts each time the site is built;
+  after it's merged a new post is listed without a run, and the run
+  sends only the kit's part (`answerkit/llms.json`). Free.
 - **Cost.** Writing a page is about $0.04 to $0.10, a fix's suggestion a
   fraction of a cent, a round of topics a few cents, images nothing;
   checks are the expensive part.

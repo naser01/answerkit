@@ -49,7 +49,7 @@ export type RepoConventions = {
 /** Every file git tracks in the checkout, by its path in the repository. */
 const trackedFiles = (root: string) => out(git(root, ["ls-files"])).split("\n").filter(Boolean);
 
-const ROLE_KEYS = {
+export const ROLE_KEYS = {
   description: ["description", "excerpt", "summary", "metaDescription", "meta_description"],
   date: ["date", "pubDate", "publishDate", "published", "publishedAt", "published_at"],
   slug: ["slug", "permalink"],
@@ -516,6 +516,8 @@ export function repoSnapshot(repoPath: string, base?: string): RepoSnapshot {
 }
 
 export type RepoChange = { path: string; text: string };
+/** A file the kit keeps as written, or (with `remove`) keeps out of the repository. */
+export type RepoFile = RepoChange & { remove?: boolean };
 
 /**
  * Changes files in the site's repository on a branch of their own, with a
@@ -563,17 +565,21 @@ export type RepoUpdate = {
 };
 
 /** Commits the files on top of `start` in a temporary detached worktree; returns the commit (no branch moves). */
-function commitDetached(root: string, start: string, files: RepoChange[], message: string[]) {
+function commitDetached(root: string, start: string, files: RepoFile[], message: string[]) {
   const worktree = fs.mkdtempSync(path.join(os.tmpdir(), "answerkit-keep-"));
   fs.rmSync(worktree, { recursive: true, force: true });
   const added = git(root, ["worktree", "add", "-q", "--detach", worktree, start]);
   if (added.status !== 0) throw new RepoError(`Couldn't make a worktree: ${added.stderr.trim().split("\n")[0]}`);
   try {
     for (const item of files) {
+      if (item.remove) {
+        fs.rmSync(path.join(worktree, item.path), { force: true });
+        continue;
+      }
       fs.mkdirSync(path.dirname(path.join(worktree, item.path)), { recursive: true });
       fs.writeFileSync(path.join(worktree, item.path), item.text);
     }
-    for (const step of [["add", "--", ...files.map((item) => item.path)], ["commit", "-q", ...message.flatMap((part) => ["-m", part])]]) {
+    for (const step of [["add", "-A", "--", ...files.map((item) => item.path)], ["commit", "-q", ...message.flatMap((part) => ["-m", part])]]) {
       const result = git(worktree, step);
       if (result.status !== 0) throw new RepoError(`git ${step[0]} failed: ${(result.stderr || result.stdout).trim().split("\n")[0]}`);
     }
@@ -600,7 +606,7 @@ export async function updateFilesInRepo(params: {
   repoPath: string;
   base?: string;
   branch: string;
-  files: RepoChange[];
+  files: RepoFile[];
   message: string;
   direct?: boolean;
   push: boolean;
@@ -618,7 +624,8 @@ export async function updateFilesInRepo(params: {
     const shown = git(root, ["show", `${ref}:${file}`]);
     return shown.status === 0 ? shown.stdout : null;
   };
-  const changed = params.files.filter((file) => blob(startPoint, file.path) !== file.text);
+  const as = (ref: string, file: RepoFile) => (file.remove ? blob(ref, file.path) === null : blob(ref, file.path) === file.text);
+  const changed = params.files.filter((file) => !as(startPoint, file));
   const unchanged = params.files.filter((file) => !changed.includes(file)).map((file) => file.path);
   const result = (fields: Partial<RepoUpdate>): RepoUpdate => ({ root, base, mode: "none", branch: null, files: [], unchanged, commit: null, pushed: false, pullRequest: null, compareUrl: null, note: null, ...fields });
   if (!changed.length) return result({ note: `${base} already has ${unchanged.join(", ")} as written.` });
@@ -659,7 +666,7 @@ export async function updateFilesInRepo(params: {
   if ((head && othersOn(head)) || (local && local !== head && othersOn(local))) {
     return result({ mode: "held", branch: params.branch, note: `Someone else has committed to the branch ${params.branch}, so the kit leaves it as it is. Merge or close its pull request and delete the branch; the kit sends the next version after that.` });
   }
-  if (head && changed.every((file) => blob(head, file.path) === file.text)) {
+  if (head && changed.every((file) => as(head, file))) {
     return result({ mode: "branch", branch: params.branch, files: changed.map((file) => file.path), commit: head, pushed: pushing, note: `The branch ${params.branch} already has this version.${fallback ? ` ${fallback}` : ""}` });
   }
   // Built again from the base each time: the branch holds one commit, the latest version.

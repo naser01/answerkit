@@ -7,7 +7,8 @@ import { matchKey } from "../audit/order.ts";
 import { latestCrawl } from "../audit/store.ts";
 import { servedFolder } from "../fixes/site-files.ts";
 import { allPublished } from "../publishing/publish.ts";
-import { RepoError, updateFilesInRepo, type RepoChange, type RepoSnapshot, type RepoUpdate } from "../publishing/repo.ts";
+import type { CrawlResult } from "../audit/crawl.ts";
+import { RepoError, updateFilesInRepo, type RepoFile, type RepoSnapshot, type RepoUpdate } from "../publishing/repo.ts";
 import type { Settings } from "../workspace/formats.ts";
 import { loadWorkspace } from "../workspace/load.ts";
 import { buildLlms, checkLlmsLinks, LLMS_DIR, LLMS_FILES, llmsChanges, saveLlms, siteRepository, type LinkCheck, type LlmsBuild, type LlmsChanges } from "./build.ts";
@@ -15,6 +16,7 @@ import { buildLlmsFull, type LlmsFull } from "./full.ts";
 import { answerTestLine, latestAnswerTest } from "./answer-test.ts";
 import { llmsLinks, parseLlms } from "./format.ts";
 import { robotsForAi, type RobotsForAi } from "./robots.ts";
+import { LIVE_FILES, LIVE_MARK, liveInstall, liveKitFile, liveKitFull, liveSetup, liveUpdate, NEXT_COPIES, type KitCollection, type LiveCollection, type LiveFramework, type LiveInstall } from "./serve.ts";
 
 /* ---------------------------------------------------------------
    Keeping the site's llms.txt current: rebuilt after every crawl and
@@ -29,14 +31,16 @@ export const LLMS_BRANCH = "answerkit/llms";
 
 /** Where the files go in the site's repository. */
 export type LlmsPlace = {
-  /** "repo": into the served folder; "own": the site makes its own llms.txt in code (a route or a build plugin). */
-  kind: "repo" | "own";
+  /** "repo": into the served folder; "own": the site makes its own llms.txt in code (a route or a build plugin); "live": the kit's routes make it from the site's posts. */
+  kind: "repo" | "own" | "live";
   /** The folder the site serves at its root ("" for the repository's root). */
   folder: string;
   /** No file is in that folder yet, so it's a guess from the framework. */
   folderGuessed: boolean;
   /** What makes the site's own llms.txt, when it does. */
   own: string[];
+  /** The kit's routes that make it, when they're there. */
+  live: string[];
   /** The repository's own robots.txt in the served folder; null when it has none there, or makes it in code. */
   robots: { path: string; text: string } | null;
   /** Code that makes robots.txt, when it does. */
@@ -75,18 +79,21 @@ export function llmsPlace(snapshot: RepoSnapshot, repo: NonNullable<Settings["pu
     folderGuessed = true;
   }
   const inFolder = (name: string) => (folder ? `${folder}/${name}` : name);
+  const routes = snapshot.files.filter((file) => LLMS_ROUTE.test(file));
+  const kits = routes.filter((file) => (snapshot.read(file) ?? "").includes(LIVE_MARK));
   const own = [
-    ...snapshot.files.filter((file) => LLMS_ROUTE.test(file)),
+    ...routes.filter((file) => !kits.includes(file)),
     ...packages.filter((name) => /llms/i.test(name)).map((name) => `package.json (${name})`),
     ...(/\bllmstxt\b/i.test(snapshot.read("mkdocs.yml") ?? "") ? ["mkdocs.yml (the llmstxt plugin)"] : []),
   ];
   const robotsOwn = snapshot.files.find((file) => ROBOTS_ROUTE.test(file)) ?? null;
   const robotsText = !robotsOwn && files.has(inFolder("robots.txt")) ? snapshot.read(inFolder("robots.txt")) : null;
   return {
-    kind: own.length ? "own" : "repo",
+    kind: own.length ? "own" : kits.length ? "live" : "repo",
     folder,
     folderGuessed,
     own,
+    live: kits,
     robots: robotsText === null ? null : { path: inFolder("robots.txt"), text: robotsText },
     robotsOwn,
   };
@@ -101,6 +108,8 @@ export type LlmsRefresh = {
   changes: LlmsChanges;
   changed: boolean;
   place: LlmsPlace | null;
+  /** Whether the site makes the file itself from its posts, can, or takes a copy (null without a repository). */
+  live: LivePlan | null;
   /** What went to the repository, when something was sent. */
   sent: RepoUpdate | null;
   /** Why nothing was sent, when sending was asked for. */
@@ -129,7 +138,7 @@ const PLATFORMS = [
   "On Shopify: a theme template named llms.txt.liquid (Templates → Add a new template) holding the file's text; without one, Shopify serves its own.",
 ];
 
-function whereLines(build: LlmsBuild, full: LlmsFull | null, robots: RobotsForAi | null, place: LlmsPlace | null, sent: RepoUpdate | null, held: string | null, settings: Settings) {
+function whereLines(build: LlmsBuild, full: LlmsFull | null, robots: RobotsForAi | null, place: LlmsPlace | null, sent: RepoUpdate | null, held: string | null, settings: Settings, live: LivePlan | null = null) {
   const names = `llms.txt${full?.pages.length ? " and llms-full.txt" : ""}`;
   const lines: string[] = [];
   if (!settings.publish.repo) {
@@ -141,12 +150,28 @@ function whereLines(build: LlmsBuild, full: LlmsFull | null, robots: RobotsForAi
     lines.push(`- The site makes its own llms.txt (${place.own.join(", ")}), so the kit doesn't send one: change it there. The kit's version is in ${LLMS_DIR}/${LLMS_FILES.text} to compare.`);
     return lines;
   }
+  const folders = (collections: KitCollection[]) => collections.map((collection) => `${collection.dir} (${collection.url})`).join(" and ");
+  if (live?.mode === "update") {
+    lines.push(`- llms.txt, llms-full.txt and each post's Markdown copy: made by the site when it's built (${place?.live.join(", ")}), from its posts in ${folders(live.collections)} and from ${LIVE_FILES.kit}, the part the kit keeps current. A new post is listed without the kit.`);
+  } else if (live?.mode === "install") {
+    const rewrites = {
+      added: "next.config gets the rewrites for the copies",
+      "by hand": `next.config already has rewrites, so the pull request gives the lines to add; until then the copies are at /${NEXT_COPIES}/…`,
+      "static export": `a static export can't rewrite addresses, so the copies are at /${NEXT_COPIES}/…`,
+      "not needed": "",
+    }[live.install.rewrites];
+    const found = live.collections.every((collection) => collection.from === "crawl") ? "from the crawl" : "from its routes";
+    lines.push(`- The site can make them itself, from its posts in ${folders(live.collections)} (their addresses ${found}): the pull request adds ${LIVE_FILES.module}, ${LIVE_FILES.kit} and the routes (${live.install.routes.join(", ")})${rewrites ? `; ${rewrites}` : ""}. Once it's merged a new post is listed, with its Markdown copy, without the kit.`);
+  } else if (live?.mode === "off") {
+    lines.push(`- The site's routes make llms.txt (${place?.live.join(", ")}), but \`llms: live: no\` asks for a copy: take the routes out of the site to go back to one.`);
+  }
   if (place) {
     const at = (name: string) => (place.folder ? `${place.folder}/${name}` : name);
-    lines.push(`- ${names}: in the repository at ${at("llms.txt")}${full?.pages.length ? ` and ${at("llms-full.txt")}` : ""}${place.folderGuessed ? " (a guess: the repository has no folder of served files yet; move them if the site serves another)" : ""}.`);
+    if (live?.mode !== "update" && live?.mode !== "install") lines.push(`- ${names}: in the repository at ${at("llms.txt")}${full?.pages.length ? ` and ${at("llms-full.txt")}` : ""}${place.folderGuessed ? " (a guess: the repository has no folder of served files yet; move them if the site serves another)" : ""}.`);
     if (place.robotsOwn) lines.push(`- robots.txt: the site makes it in code (${place.robotsOwn}); change it there if you want the kit's lines.`);
     else if (place.robots) lines.push(`- robots.txt: ${place.robots.path}, with the kit's lines added at the end.`);
     else if (robots?.changed) lines.push("- robots.txt: the repository has none in the served folder, so the kit's lines aren't sent; add them where the site makes it.");
+    if (live?.mode === "copy") lines.push(`- A copy, which the kit sends again when the site changes: the site can't make it itself, since ${live.why}.`);
   }
   if (sent) {
     if (sent.mode === "base") lines.push(`- Sent: committed to ${sent.base} and pushed (${sent.files.join(", ")}).`);
@@ -188,7 +213,7 @@ export async function refreshLlms(workspace: string, options: RefreshOptions = {
   const now = options.now ?? new Date();
   const loaded = loadWorkspace(workspace);
   const settings = loaded.settings;
-  const choice = settings.llms ?? { aiAnswers: null, aiTraining: null, send: "ask" as const };
+  const choice = settings.llms ?? { aiAnswers: null, aiTraining: null, send: "ask" as const, live: true };
   const build = await buildLlms(workspace);
   let local = false;
   try {
@@ -217,6 +242,8 @@ export async function refreshLlms(workspace: string, options: RefreshOptions = {
   const place = repo && snapshot ? llmsPlace(snapshot, repo) : null;
   const dead = (links ?? []).filter((link) => link.status !== 200);
   const problems = build.issues.filter((issue) => issue.level === "problem");
+  // A site that can make the file itself from its own posts: the routes go in once, then only the kit's part.
+  const live = place && snapshot ? livePlan(snapshot, place, crawl, choice.live, build, full) : null;
   let held: string | null = null;
   let sendFailed = false;
   let sent: RepoUpdate | null = null;
@@ -225,38 +252,54 @@ export async function refreshLlms(workspace: string, options: RefreshOptions = {
     else if (!repo) held = "there's no repository to send it to (publish: repo: in answerkit.yaml); put it at the site's root (above).";
     else if (!snapshot || !place) held = `the repository at ${repo.path} couldn't be read.`;
     else if (place.kind === "own") held = `the site makes its own llms.txt (${place.own.join(", ")}).`;
+    else if (live?.mode === "off") held = `the site's own routes make llms.txt (${place.live.join(", ")}) and \`llms: live: no\` asks for a copy instead: take the routes out to go back to one.`;
     else if (options.offline) held = "it was written offline, with its links unchecked.";
     else if (!build.basis.crawl) held = "there's no crawl yet, so the file lists no pages (run npx answerkit audit).";
     else if (problems.length) held = `the file breaks the format's rules (${problems.map((issue) => issue.message).join(" ")}).`;
     else if (dead.length) held = `${dead.length} of its links don't answer (${dead.slice(0, 3).map((link) => link.url).join(", ")}).`;
     else {
       const at = (name: string) => (place.folder ? `${place.folder}/${name}` : name);
-      const files: RepoChange[] = [{ path: at("llms.txt"), text: build.text }];
+      let files: RepoFile[] = [{ path: at("llms.txt"), text: build.text }];
       if (full?.pages.length) files.push({ path: at("llms-full.txt"), text: full.text });
+      if (live?.mode === "update") files = live.files;
+      if (live?.mode === "install") files = live.install.files;
       if (place.robots && build.site) {
         const updated = robotsForAi(place.robots.text, use, build.site, { llms: true, full: Boolean(full?.pages.length) });
         if (updated.changed) files.push({ path: place.robots.path, text: updated.text });
       }
       const linkCount = build.sections.reduce((sum, section) => sum + section.links.length, 0);
+      const changeLines = changes.first ? [] : [...changes.added.map((url) => `- Added: ${url}`), ...changes.removed.map((url) => `- Removed: ${url}`), ...(changes.added.length || changes.removed.length ? [""] : [])];
+      const robotsLine = files.filter((file) => file.path.endsWith("robots.txt")).map(() => "robots.txt gets the kit's lines at the end (pointers to these files, and what AI may do with the pages, if answerkit.yaml says); the rest is as it was.\n");
+      const keeping = "Answerkit updates this pull request when the site changes. Merge it when it looks right. If you commit to this branch, the kit leaves it alone from then on, so nothing of yours is overwritten; lines of your own belong in llms/notes.md in the Answerkit workspace, which the file includes.";
+      const pullRequest =
+        live?.mode === "install"
+          ? { title: "llms.txt, made by the site from its own posts", body: [...installBody(live.install, live.collections, live.framework), "", ...robotsLine, keeping].join("\n") }
+          : live?.mode === "update"
+            ? {
+                title: "llms.txt, kept current by Answerkit",
+                body: [`answerkit/llms.json: the part of the site's llms.txt only Answerkit knows (the summary, the facts from facts.md, the key pages and the doors for agents), from the site's pages and facts.md, every link checked, every number traced. The site lists its posts itself.`, "", ...changeLines, ...robotsLine, `${keeping} To have it committed without a pull request, set \`send: auto\` under \`llms:\` in answerkit.yaml.`].join("\n"),
+              }
+            : {
+                title: "llms.txt, kept current by Answerkit",
+                body: [
+                  `The site's llms.txt${full?.pages.length ? " and llms-full.txt" : ""}, written by Answerkit from the site's pages and its fact base (facts.md): ${build.sections.length} section${build.sections.length === 1 ? "" : "s"}, ${linkCount} link${linkCount === 1 ? "" : "s"}, every one checked, every number traced to its page or facts.md.`,
+                  "",
+                  ...changeLines,
+                  ...robotsLine,
+                  `${keeping} To have it committed without a pull request, set \`send: auto\` under \`llms:\` in answerkit.yaml.`,
+                ].join("\n"),
+              };
       try {
         sent = await updateFilesInRepo({
           repoPath: snapshot.root,
           base: repo.base ?? undefined,
           branch: LLMS_BRANCH,
           files,
-          message: previous === null ? "Add llms.txt" : "Update llms.txt",
-          direct: choice.send === "auto",
+          message: live?.mode === "install" ? "Make llms.txt from the site's own posts" : live?.mode === "update" ? "Update answerkit/llms.json" : previous === null ? "Add llms.txt" : "Update llms.txt",
+          // Code goes in by pull request only, whatever `send` says: auto covers the kit's own text.
+          direct: choice.send === "auto" && live?.mode !== "install",
           push: Boolean(options.push),
-          pullRequest: {
-            title: "llms.txt, kept current by Answerkit",
-            body: [
-              `The site's llms.txt${full?.pages.length ? " and llms-full.txt" : ""}, written by Answerkit from the site's pages and its fact base (facts.md): ${build.sections.length} section${build.sections.length === 1 ? "" : "s"}, ${linkCount} link${linkCount === 1 ? "" : "s"}, every one checked, every number traced to its page or facts.md.`,
-              "",
-              ...(changes.first ? [] : [...changes.added.map((url) => `- Added: ${url}`), ...changes.removed.map((url) => `- Removed: ${url}`), ...(changes.added.length || changes.removed.length ? [""] : [])]),
-              ...files.filter((file) => file.path.endsWith("robots.txt")).map(() => "robots.txt gets the kit's lines at the end (pointers to these files, and what AI may do with the pages, if answerkit.yaml says); the rest is as it was.\n"),
-              "Answerkit updates this pull request when the site changes. Merge it when it looks right. If you commit to this branch, the kit leaves it alone from then on, so nothing of yours is overwritten; lines of your own belong in llms/notes.md in the Answerkit workspace, which the file includes. To have it committed without a pull request, set `send: auto` under `llms:` in answerkit.yaml.",
-            ].join("\n"),
-          },
+          pullRequest,
           token: options.token ?? process.env.GITHUB_TOKEN,
           fetcher: options.repoFetcher,
         });
@@ -268,8 +311,61 @@ export async function refreshLlms(workspace: string, options: RefreshOptions = {
     }
   }
 
-  const where = whereLines(build, full, robots, place, sent, held, settings);
+  const where = whereLines(build, full, robots, place, sent, held, settings, live);
   const tested = latestAnswerTest(workspace);
   const saved = saveLlms(workspace, build, links, now, { full, robots, where, answerTest: tested ? answerTestLine(tested, build.text) : null });
-  return { build, links, full, robots, file: saved.file, changes: saved.changes, changed: saved.changed, place, sent, held, sendFailed };
+  return { build, links, full, robots, file: saved.file, changes: saved.changes, changed: saved.changed, place, live, sent, held, sendFailed };
+}
+
+export type LivePlan =
+  /** The kit's routes are on the base branch: only the kit's part (and a newer module) goes. */
+  | { mode: "update"; files: RepoFile[]; collections: KitCollection[]; framework: LiveFramework | null }
+  /** The site can make it itself: the pull request adds the module and its routes. */
+  | { mode: "install"; install: LiveInstall; collections: LiveCollection[]; framework: LiveFramework }
+  /** It can't, so it takes a copy; why. */
+  | { mode: "copy"; why: string }
+  /** The kit's routes are there, but `live: no` asks for a copy. */
+  | { mode: "off" };
+
+/** Whether the site makes its llms.txt itself, can, or takes a copy. */
+export function livePlan(snapshot: RepoSnapshot, place: LlmsPlace, crawl: CrawlResult | null, wanted: boolean, build: LlmsBuild, full: LlmsFull | null): LivePlan | null {
+  if (place.kind === "own") return null;
+  if (place.kind === "live") {
+    if (!wanted) return { mode: "off" };
+    const setup = liveSetup(snapshot, crawl);
+    let collections: KitCollection[] = setup.collections;
+    try {
+      const kept = JSON.parse(snapshot.read(LIVE_FILES.kit) ?? "null") as { collections?: KitCollection[] } | null;
+      if (kept?.collections?.length) collections = kept.collections;
+    } catch {
+      // The kit's file on the base branch is unreadable: the folders found now.
+    }
+    return { mode: "update", files: liveUpdate(setup, liveKitFile(build, collections), liveKitFull(full, collections)), collections, framework: setup.framework };
+  }
+  if (!wanted) return null;
+  const setup = liveSetup(snapshot, crawl);
+  const install = setup.collections.length ? liveInstall(snapshot, setup, liveKitFile(build, setup.collections), liveKitFull(full, setup.collections)) : null;
+  return install && setup.framework ? { mode: "install", install, collections: setup.collections, framework: setup.framework } : { mode: "copy", why: setup.why ?? "the site can't make it itself" };
+}
+
+const frameworkName = (framework: LiveFramework | null) => (framework?.name === "next" ? "Next.js" : framework?.name === "astro" ? "Astro" : "the site");
+
+/** What the pull request that installs the routes says. */
+function installBody(install: LiveInstall, collections: LiveCollection[], framework: LiveFramework) {
+  const folders = collections.map((collection) => `${collection.dir} (at ${collection.url}, ${collection.posts} post${collection.posts === 1 ? "" : "s"})`).join(" and ");
+  const example = collections[0].url.replace("{slug}", "<a post>").replace(/\/$/, "");
+  const lines = [
+    `This makes the site's llms.txt, llms-full.txt and a Markdown copy of every post each time the site is built, from its own posts in ${folders} and from answerkit/llms.json. A new post is listed the moment it's published, with nobody merging anything.`,
+    "",
+    `- ${LIVE_FILES.module}: the small module that makes them (no dependencies; ${frameworkName(framework)} runs it when the site is built).`,
+    `- ${LIVE_FILES.kit}: the part only Answerkit knows: the summary, the facts from facts.md, the key pages and the doors for agents. Answerkit keeps it current, by a pull request like this one (or committed, with \`send: auto\`).`,
+    ...(install.files.some((file) => file.path === LIVE_FILES.full) ? [`- ${LIVE_FILES.full}: the key pages' text, for llms-full.txt; the posts are added to it from their files.`] : []),
+    `- ${install.routes.join(", ")}: the routes.`,
+  ];
+  if (install.rewrites === "added") lines.push(`- ${install.files.find((file) => /next\.config/.test(file.path))?.path}: rewrites, so ${example}.md, or a post's own address asked for as Markdown, gets its copy.`);
+  if (install.rewrites === "by hand") lines.push(`- next.config already has rewrites (or a shape the kit doesn't change), so these lines are yours to add to it; until then the copies are at /${NEXT_COPIES}/…:`, "", "```js", install.rewriteLines ?? "", "```");
+  if (install.rewrites === "static export") lines.push(`- The site is a static export, which can't rewrite addresses: the copies are at /${NEXT_COPIES}/….`);
+  for (const file of install.files.filter((item) => item.remove)) lines.push(`- ${file.path} removed: the route makes it now.`);
+  lines.push("", `After merging, check /llms.txt and ${example}.md on the site. To go back to a copy of the file, close this pull request and set \`live: no\` under \`llms:\` in answerkit.yaml.`);
+  return lines;
 }

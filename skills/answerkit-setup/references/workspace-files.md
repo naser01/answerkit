@@ -84,6 +84,7 @@ llms:                         # llms.txt and what AI may do with the pages
   ai_answers: yes             # asked in the interview, never guessed
   ai_training: no
   send: ask                   # ask: a draft pull request; auto: committed without asking; off
+  live: yes                   # a Next.js or Astro site makes it from its own posts; no: a copy
 ```
 
 A check stops before any call that could take spending past either cap.

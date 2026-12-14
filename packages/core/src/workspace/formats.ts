@@ -52,9 +52,11 @@ export type Settings = {
   /**
    * llms.txt and what AI may do with the pages: may assistants read them to answer people, may AI makers train on them
    * (null: not chosen, so robots.txt names no AI crawler), and how the files reach the site (ask: a draft pull request;
-   * auto: committed without asking; off: written in the workspace only). Always set by parseSettings.
+   * auto: committed without asking; off: written in the workspace only), and whether a site that can makes the file
+   * itself from its own posts (live: a route on Next.js and Astro) rather than taking a copy.
+   * Always set by parseSettings.
    */
-  llms?: { aiAnswers: boolean | null; aiTraining: boolean | null; send: "ask" | "auto" | "off" };
+  llms?: { aiAnswers: boolean | null; aiTraining: boolean | null; send: "ask" | "auto" | "off"; live: boolean };
 };
 
 const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -106,7 +108,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keywords: { location: "United States", language: null, research: true, maxDifficulty: 60, minVolume: 10 },
   images: { covers: "svg", charts: true, colors: [] },
   offers: true,
-  llms: { aiAnswers: null, aiTraining: null, send: "ask" },
+  llms: { aiAnswers: null, aiTraining: null, send: "ask", live: true },
 };
 
 const LANGUAGE = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i;
@@ -452,11 +454,11 @@ export function parseSettings(text: string): Parsed<Settings> {
   }
 
   reader.known.add("llms");
-  const llms: NonNullable<Settings["llms"]> = { aiAnswers: null, aiTraining: null, send: "ask" };
+  const llms: NonNullable<Settings["llms"]> = { aiAnswers: null, aiTraining: null, send: "ask", live: true };
   const rawLlms = obj.llms;
   if (rawLlms !== undefined && rawLlms !== null) {
     if (typeof rawLlms !== "object" || Array.isArray(rawLlms)) {
-      reader.problem("`llms` should hold `ai_answers`, `ai_training` or `send`.");
+      reader.problem("`llms` should hold `ai_answers`, `ai_training`, `send` or `live`.");
     } else {
       const llmsReader = new Reader(rawLlms as Bag, "llms: ", issues);
       const yesNo = (key: string): boolean | null => {
@@ -473,6 +475,7 @@ export function parseSettings(text: string): Parsed<Settings> {
       const send = (llmsReader.text("send") || "ask").toLowerCase();
       if (send === "ask" || send === "auto" || send === "off") llms.send = send;
       else llmsReader.problem(`\`send\` is "${send}".`, "Use ask (a draft pull request), auto (committed without asking) or off.");
+      llms.live = yesNo("live") ?? true;
       llmsReader.unknownFields();
     }
   }

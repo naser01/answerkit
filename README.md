@@ -339,7 +339,7 @@ The formats are described in
 | `npx answerkit evidence <file\|url\|-> [--label <text>]` | Keeps call notes, a sales email or a thread in `sources/evidence/` |
 | `npx answerkit export` | Writes the fact base as Markdown and JSON to `exports/` |
 | `npx answerkit audit [--site <url>] [--pages <n>] [--json]` | Audits the website for search engines and AI crawlers and writes a fix list to `audit/` (free) |
-| `npx answerkit llms [--send [--push]] [--offline] [--answer-test [--yes]]` | Writes the site's llms.txt, llms-full.txt and robots.txt lines to `llms/` from the crawl and the fact base, every link checked and every number traced (free); `--send` puts them in the site's repository as a draft pull request the kit keeps current; `--answer-test` scores what a model says from the file alone (cents, quoted first) |
+| `npx answerkit llms [--send [--push]] [--offline] [--answer-test [--yes]]` | Writes the site's llms.txt, llms-full.txt and robots.txt lines to `llms/` from the crawl and the fact base, every link checked and every number traced (free); `--send` puts them in the site's repository as a draft pull request the kit keeps current (on a Next.js or Astro site with Markdown posts, routes that make the file from the posts at every build); `--answer-test` scores what a model says from the file alone (cents, quoted first) |
 | `npx answerkit plan [piece] [--status <s>] [--date <day>]` | Makes or refreshes the content plan; with a piece, records its status or fixes its date |
 | `npx answerkit research [piece...] [--next <n>] [--all]` | Gathers research packs into `content/<piece>/research.md` |
 | `npx answerkit draft <piece>` | Starts a draft for a planned piece |

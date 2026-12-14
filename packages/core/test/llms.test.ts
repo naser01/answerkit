@@ -301,8 +301,8 @@ describe("llms-full.txt, Markdown copies and robots.txt", () => {
 
   test("answerkit.yaml's llms settings", () => {
     const base = "format: 1\nassistants: [openai-luna-web]\n";
-    assert.deepEqual(parseSettings(base).value.llms, { aiAnswers: null, aiTraining: null, send: "ask" });
-    assert.deepEqual(parseSettings(`${base}llms:\n  ai_answers: yes\n  ai_training: false\n  send: auto\n`).value.llms, { aiAnswers: true, aiTraining: false, send: "auto" });
+    assert.deepEqual(parseSettings(base).value.llms, { aiAnswers: null, aiTraining: null, send: "ask", live: true });
+    assert.deepEqual(parseSettings(`${base}llms:\n  ai_answers: yes\n  ai_training: false\n  send: auto\n  live: no\n`).value.llms, { aiAnswers: true, aiTraining: false, send: "auto", live: false });
     const bad = parseSettings(`${base}llms:\n  ai_answers: maybe\n  send: always\n`);
     assert.equal(bad.value.llms?.aiAnswers, null);
     assert.equal(bad.issues.filter((issue) => issue.level === "problem").length, 2);

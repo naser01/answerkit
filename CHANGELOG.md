@@ -286,6 +286,24 @@ what the kit knows and kept current.
   repository keeps it as a file. Without a repository, `llms/report.md`
   says where to put the file: a host's file manager, Webflow's SEO
   settings, or a Shopify theme template.
+- llms.txt made by the site itself. On a Next.js site (the app folder)
+  or an Astro site whose posts are Markdown files in its repository, the
+  pull request adds `answerkit/llms.mjs` (a small module with no
+  dependencies) and three routes. Each time the site is built they make
+  llms.txt, llms-full.txt and a Markdown copy of every post from the
+  posts as they are, so a new post is listed, with its copy at its
+  address plus `.md`, without the kit. On Next.js, `next.config` gets
+  the rewrites for the copies (also served when a request asks for
+  Markdown); where it already has rewrites, the pull request gives the
+  lines to add. The part only the kit knows (the summary, the facts, the
+  key pages, the doors for agents) is `answerkit/llms.json`, with the
+  key pages' text in `answerkit/llms-full.md`; from then on the kit
+  sends only those, as before. The posts' folder is found in the
+  repository, and their addresses from the crawl (pages named like the
+  files) or else from the site's routes. The routes always go by pull
+  request, even with `send: auto`. A static `public/llms.txt` is taken
+  out, since it would clash with the route. `llms: live: no` keeps the
+  copy instead. Other sites keep the copy.
 - The audit checks the live llms.txt. `llms-missing` is a suggestion,
   with no effect on the score. `llms-format` covers the format's rules.
   `llms-dead-links` lists the site's own links that don't answer (those

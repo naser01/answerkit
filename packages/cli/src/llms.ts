@@ -69,6 +69,14 @@ export async function llmsAnswerTest(options: { dir?: string; yes?: boolean; mod
   return 0;
 }
 
+/** The live plan without the files' text. */
+function liveSummary(live: Awaited<ReturnType<typeof refreshLlms>>["live"]) {
+  if (!live) return null;
+  if (live.mode === "update") return { mode: live.mode, files: live.files.map((file) => file.path), collections: live.collections };
+  if (live.mode === "install") return { mode: live.mode, files: live.install.files.map((file) => `${file.remove ? "removed: " : ""}${file.path}`), routes: live.install.routes, rewrites: live.install.rewrites, collections: live.collections };
+  return live;
+}
+
 /** `answerkit llms`: the site's llms.txt, written from what the kit knows, checked, and (with --send) sent to the site's repository. */
 export async function llms(options: { dir?: string; offline?: boolean; send?: boolean; push?: boolean; json?: boolean }, style: Style) {
   const workspace = workspaceFrom(options.dir);
@@ -87,7 +95,7 @@ export async function llms(options: { dir?: string; offline?: boolean; send?: bo
   });
   const failed = problems.length || dead.length || refreshed.sendFailed ? 1 : 0;
   if (options.json) {
-    console.log(JSON.stringify({ file: refreshed.file, changes, basis: build.basis, sections: build.sections, issues: build.issues, links, place: refreshed.place, sent, held }, null, 2));
+    console.log(JSON.stringify({ file: refreshed.file, changes, basis: build.basis, sections: build.sections, issues: build.issues, links, place: refreshed.place, live: liveSummary(refreshed.live), sent, held }, null, 2));
     return failed;
   }
   if (!build.basis.crawl) console.log(style.bold("There's no crawl yet, so the file lists no pages. Run npx answerkit audit first."));
@@ -107,6 +115,8 @@ export async function llms(options: { dir?: string; offline?: boolean; send?: bo
   } else if (sent) console.log(`${sent.mode === "held" ? `${style.bold("Not sent")}: ` : ""}${sent.note ?? "The repository already has it as written."}`);
   else if (held) console.log(`${style.bold("Not sent")}: ${held}`);
   else if (refreshed.place?.kind === "own") console.log(style.dim(`The site makes its own llms.txt (${refreshed.place.own.join(", ")}): compare it with the kit's.`));
+  else if (refreshed.live?.mode === "install") console.log(style.dim(`The site can make llms.txt itself from its posts (${refreshed.live.collections.map((collection) => collection.dir).join(", ")}): npx answerkit llms --send --push opens the pull request that adds the routes.`));
+  else if (refreshed.live?.mode === "update") console.log(style.dim("The site makes llms.txt itself from its posts; to send the kit's part (answerkit/llms.json): npx answerkit llms --send --push"));
   else if (refreshed.place) console.log(style.dim(`To send it to the site's repository (${refreshed.place.folder ? `${refreshed.place.folder}/` : ""}llms.txt): npx answerkit llms --send --push`));
   else if (build.site) console.log(style.dim(`Serve it as plain text at ${build.site}/llms.txt (llms/report.md says where, by platform).`));
   return failed;

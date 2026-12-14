@@ -170,7 +170,9 @@ Commands:
       --send          Send it to the site's repository (publish: repo:): a
                       draft pull request the kit keeps current, or a
                       commit with send: auto under llms: in answerkit.yaml;
-                      not if the site makes its own llms.txt
+                      on a Next.js or Astro site with Markdown posts, routes
+                      that make it from the posts at every build (then only
+                      answerkit/llms.json); not if the site makes its own
       --push          With --send: push and open the pull request
       --offline       Don't check the links (nothing is sent)
       --answer-test   Put the buyer questions to a model given only the
