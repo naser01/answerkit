@@ -362,6 +362,14 @@ what the kit knows and kept current.
   before any request; a private address is refused at every request and
   redirect; and no browser is used, since its own requests can't be
   checked.
+- A run with a time budget (`runScheduled`'s `deadline`, for a service
+  whose runs must end in time) stops the audit's crawl before it, keeps
+  it as `crawl/unfinished.jsonl`, and the next run, whatever its day,
+  carries on from it: the pages already read are taken as read, without
+  asking again, and the audit is made once the crawl is whole. With too
+  little time left, the audit and llms.txt wait for the next run. An
+  unfinished crawl is never packed in a bundle, and one over a week old
+  is started again. `crawlSite` and `auditSite` take it as `carryOn`.
 - Fixed: the audit's requests refuse a private address written as
   numbers (`http://10.0.0.5/`, `http://[::ffff:7f00:1]/`), in a link or
   a redirect. Only names were checked, as they resolve; an address in

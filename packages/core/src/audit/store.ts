@@ -95,6 +95,39 @@ export function latestCrawl(workspace: string, options: { before?: string } = {}
   return null;
 }
 
+/**
+ * A crawl a run stopped at its time limit (a run given a deadline), kept
+ * as crawl/unfinished.jsonl for the next run to carry on from. It is no
+ * crawl of record: latestCrawl and bundles pass it over.
+ */
+const UNFINISHED = "unfinished.jsonl";
+/** How long an unfinished crawl is carried on from; an older one is started again. */
+const CARRY_ON_DAYS = 7;
+
+export function saveUnfinishedCrawl(workspace: string, crawl: CrawlResult) {
+  const dir = path.join(workspace, CRAWL_DIR);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, UNFINISHED);
+  const temporary = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temporary, `${crawlLines(crawl).join("\n")}\n`);
+  fs.renameSync(temporary, file);
+  return file;
+}
+
+/** The unfinished crawl, if there is one from the last week that can be read; otherwise null. */
+export function unfinishedCrawl(workspace: string, now = new Date()): CrawlResult | null {
+  try {
+    const crawl = parseCrawl(fs.readFileSync(path.join(workspace, CRAWL_DIR, UNFINISHED), "utf8"));
+    return now.getTime() - Date.parse(crawl.startedAt) < CARRY_ON_DAYS * 86_400_000 ? crawl : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearUnfinishedCrawl(workspace: string) {
+  fs.rmSync(path.join(workspace, CRAWL_DIR, UNFINISHED), { force: true });
+}
+
 /* ---------------------------------------------------------------
    What changed between two crawls
    --------------------------------------------------------------- */

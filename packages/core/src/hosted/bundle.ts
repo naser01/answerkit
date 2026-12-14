@@ -30,7 +30,7 @@ const NEVER = [/(^|\/)\.env(\..*)?$/i, /\.key\.json$/i, /^cache\//, /(^|\/)\.git
 /** Left out unless asked for: copies of the web and private evidence. */
 const OPTIONAL = [/^sources\//];
 /** Left out when packing, but taken from an older bundle: made again from the workspace whenever wanted (a piece's Word document). */
-const REMADE = [/^content\/[^/]+\/[^/]+\.docx$/i];
+const REMADE = [/^content\/[^/]+\/[^/]+\.docx$/i, /^crawl\/unfinished\.jsonl$/];
 /** A kept crawl; a bundle takes only the latest. */
 const CRAWL_FILE = /^crawl\/\d{4}-\d{2}-\d{2}\.jsonl$/;
 /** Lets .env.example through, which has names but no values. */

@@ -12,7 +12,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
-import { auditMarkdown, auditSite } from "../src/audit/audit.ts";
+import { auditMarkdown, auditSite, latestAudit } from "../src/audit/audit.ts";
 import { crawlSite, type CrawlClock } from "../src/audit/crawl.ts";
 import { httpFetcher, type AuditFetcher, type HttpResult } from "../src/audit/http.ts";
 import { FACTS_VERSION } from "../src/audit/page.ts";
@@ -325,6 +325,82 @@ describe("the crawl's size and reach, as answerkit.yaml and the run give them", 
       const run = await runScheduled(dir, { now: sunday, envFile: null, auditFetch: real });
       assert.equal(run.steps.find((step) => step.job === "audit")?.outcome, "done");
       assert.equal(latestCrawl(dir)!.crawl.pages.length, 6);
+    } finally {
+      await site.close();
+    }
+  });
+
+  test("a crawl stopped at its time limit is carried on: what it read isn't asked for again", async () => {
+    const site = await testSite(manyPages(120));
+    try {
+      let time = 0;
+      const clock: CrawlClock = { now: () => time, sleep: async (ms) => void (time += ms) };
+      const slow: AuditFetcher = async (url, options) => {
+        time += 1000;
+        return real(url, options);
+      };
+      const first = await crawlSite(site.address, { fetch: slow, local: true, clock, timeLimitMs: 40_000 });
+      assert.equal(first.requests!.stopped, "time");
+      const read = first.pages.filter((page) => page.url !== site.address).map((page) => new URL(page.url).pathname);
+      assert.ok(read.length > 10 && first.pages.length < 121, `${first.pages.length} pages`);
+      site.reset();
+      const second = await crawlSite(site.address, { fetch: real, local: true, carryOn: parseCrawl(crawlLines(first).join("\n")) });
+      assert.equal(second.requests!.stopped, null);
+      assert.equal(second.pages.filter((page) => page.status === 200).length, 121);
+      assert.equal(second.requests!.carried, read.length);
+      const asked = new Set(site.pageHits().map((hit) => hit.path));
+      for (const pathname of read) assert.ok(!asked.has(pathname), `${pathname} asked for again`);
+      // Only a crawl of the same site is carried on.
+      const other = await crawlSite(site.address, { fetch: real, local: true, carryOn: { ...first, site: "https://example.com/" } });
+      assert.equal(other.requests!.carried ?? 0, 0);
+    } finally {
+      await site.close();
+    }
+  });
+
+  test("a run with a deadline stops its crawl in time; the next run, whatever its day, carries on and makes the audit", async () => {
+    const site = await testSite(manyPages(80));
+    try {
+      const dir = auditedWorkspace("carry-on", site.address);
+      const unfinished = path.join(dir, "crawl", "unfinished.jsonl");
+      let time = 0;
+      const clock: CrawlClock = { now: () => time, sleep: async (ms) => void (time += ms) };
+      const slow: AuditFetcher = async (url, options) => {
+        time += 1000;
+        return real(url, options);
+      };
+      // 45 seconds are kept for the rest of the run; the crawl gets about 40 on its clock.
+      const first = await runScheduled(dir, { now: sunday, envFile: null, auditFetch: slow, crawlClock: clock, deadline: new Date(Date.now() + 85_000) });
+      const stopped = first.steps.find((step) => step.job === "audit");
+      assert.equal(stopped?.outcome, "stopped");
+      assert.match(stopped?.detail ?? "", /reached this run's time limit after \d+ page\(s\); the next run carries on/);
+      assert.ok(fs.existsSync(unfinished));
+      assert.equal(latestCrawl(dir), null, "no crawl of record until it's whole");
+      assert.equal(latestAudit(dir), null);
+      assert.deepEqual(bundleFiles(dir).files.filter((file) => file.startsWith("crawl/")), [], "nor in a bundle");
+      const read = new Set(parseCrawl(fs.readFileSync(unfinished, "utf8")).pages.map((page) => new URL(page.url).pathname).filter((pathname) => pathname !== "/"));
+      assert.ok(read.size > 10, `${read.size} pages read`);
+
+      // Too little time left: the audit waits for the next run.
+      const late = await runScheduled(dir, { now: sunday, envFile: null, auditFetch: real, deadline: new Date(Date.now() + 50_000) });
+      assert.match(late.steps.find((step) => step.job === "audit")?.detail ?? "", /no time left in this run; the next run audits/);
+
+      // Tuesday isn't an audit day, but the unfinished crawl is carried on and the audit made.
+      site.reset();
+      const tuesday = new Date(2026, 11, 15, 9);
+      const next = await runScheduled(dir, { now: tuesday, envFile: null, auditFetch: real });
+      const done = next.steps.find((step) => step.job === "audit");
+      assert.equal(done?.outcome, "done");
+      assert.match(done?.detail ?? "", /\d+ page\(s\) carried on from an earlier run/);
+      assert.equal(latestCrawl(dir)!.crawl.pages.filter((page) => page.status === 200).length, 81);
+      assert.ok(latestAudit(dir)!.result.notes.some((note) => /read by an earlier run, which stopped at its time limit/.test(note)));
+      assert.ok(!fs.existsSync(unfinished));
+      // Every page the stopped run read is taken as read (llms.txt, rebuilt after the audit, reads some pages itself).
+      assert.equal(latestCrawl(dir)!.crawl.requests!.carried, read.size);
+
+      // With nothing unfinished, a day that isn't an audit day has none.
+      const wednesday = new Date(2026, 11, 16, 9);
+      assert.ok(!(await runScheduled(dir, { now: wednesday, envFile: null, auditFetch: real })).steps.some((step) => step.job === "audit"));
     } finally {
       await site.close();
     }

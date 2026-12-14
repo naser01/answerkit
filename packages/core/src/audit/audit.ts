@@ -75,6 +75,8 @@ export type AuditOptions = {
   now?: Date;
   /** The last crawl on file: only what changed is fetched, and the audit says what changed. */
   previous?: CrawlResult | null;
+  /** A crawl of the site stopped at its time limit: its pages are taken as read and the crawl carries on (unfinishedCrawl). */
+  carryOn?: CrawlResult | null;
   /** Requests a second (default: 4 for a real site, 50 on this computer; none with a fake `fetch`). */
   perSecond?: number;
   timeLimitMs?: number;
@@ -148,6 +150,7 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
     local: target.local,
     now: options.now,
     previous: options.previous,
+    carryOn: options.carryOn,
     perSecond,
     timeLimitMs: options.timeLimitMs,
     importance: options.importance,
@@ -158,6 +161,7 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
   const checks = runChecks(crawl, { factPrices: options.factPrices, published: options.published });
   const previous = options.previous && new URL(options.previous.site).host.replace(/^www\./, "") === new URL(crawl.site).host.replace(/^www\./, "") ? options.previous : null;
   if (crawl.requests?.stopped === "time") checks.notes.push(`The crawl stopped at its time limit after ${crawl.pages.length} pages; the next audit carries on from what's on file.`);
+  if (crawl.requests?.carried) checks.notes.push(`${crawl.requests.carried} of the pages were read by an earlier run, which stopped at its time limit; this one carried on from there.`);
   if (crawl.requests?.stopped === "server") checks.notes.push(`The site kept asking the crawl to slow down, so it stopped after ${crawl.pages.length} pages.`);
   const changes = previous ? crawlChanges(previous, crawl) : null;
 

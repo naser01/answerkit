@@ -24,8 +24,9 @@ import { loadTopics, type TopicPicker } from "../planning/topics.ts";
 import { findTopics, topicsQuote } from "../planning/find-topics.ts";
 import { auditSite, saveAudit } from "../audit/audit.ts";
 import { factPrices } from "../audit/checks.ts";
-import { latestCrawl, saveCrawl } from "../audit/store.ts";
+import { clearUnfinishedCrawl, latestCrawl, saveCrawl, saveUnfinishedCrawl, unfinishedCrawl } from "../audit/store.ts";
 import { aiCitations, importanceFrom } from "../audit/order.ts";
+import type { CrawlClock } from "../audit/crawl.ts";
 import type { AuditFetcher } from "../audit/http.ts";
 import { latestAudit } from "../audit/audit.ts";
 import { siteRepository } from "../llms/build.ts";
@@ -71,6 +72,8 @@ export type RunOptions = {
   keywordFetcher?: typeof fetch;
   /** For tests: the audit's requests, pages read for a fix, and the fix's title suggestions. */
   auditFetch?: AuditFetcher;
+  /** For tests: the audit crawl's clock, which its time limit counts on. */
+  crawlClock?: CrawlClock;
   pageFetcher?: Fetcher;
   suggest?: Suggest | null;
   proposeSeeds?: ((input: string, instructions: string) => Promise<{ seeds: string[]; costUsd: number }>) | null;
@@ -105,7 +108,23 @@ export type RunOptions = {
    * checked.
    */
   publicOnly?: boolean;
+  /**
+   * For a service with a time budget per run: when this run must end. The
+   * audit's crawl stops in time and is kept unfinished, and the next run
+   * (whatever its day) carries on from it; the audit is made once the crawl
+   * is whole. With too little time left, the audit and llms.txt wait for
+   * the next run.
+   */
+  deadline?: Date;
 };
+
+/** With a deadline, the crawl stops this long before it: time for the rest of the audit and the run. */
+const AUDIT_MARGIN_MS = 45_000;
+/** A crawl that would have less time than this isn't started. */
+const MIN_CRAWL_MS = 30_000;
+/** Nor is llms.txt rebuilt with less than this left. */
+const MIN_LLMS_MS = 20_000;
+const msLeft = (deadline: Date | undefined) => (deadline ? deadline.getTime() - Date.now() : Infinity);
 
 export { LOGGED_SPEND, loggedSpend, monthSpending, writingSpend } from "./spending.ts";
 
@@ -414,20 +433,30 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
     }
   }
 
-  // Re-audits (free): the fixes that have landed are marked done.
-  if (schedule.audit.includes(weekday) && !done.has("audit")) {
+  // Re-audits (free): the fixes that have landed are marked done. A crawl a run stopped at its deadline is carried on, whatever the day.
+  const unfinished = unfinishedCrawl(workspace, now);
+  if ((schedule.audit.includes(weekday) || unfinished) && !done.has("audit")) {
     try {
       const site = loaded.profile.site;
+      const crawlMs = msLeft(options.deadline) - AUDIT_MARGIN_MS;
       if (!site) steps.push({ job: "audit", outcome: "skipped", detail: "no site in profile.yaml", spentUsd: 0 });
+      else if (crawlMs < MIN_CRAWL_MS) steps.push({ job: "audit", outcome: "skipped", detail: "no time left in this run; the next run audits", spentUsd: 0 });
       else {
         const cited = await aiCitations(workspace, site).catch(() => null);
         const importance = importanceFrom(latestAudit(workspace)?.result.search);
-        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, maxPages: loaded.settings.audit?.pages, publicOnly: options.publicOnly, now, previous: latestCrawl(workspace)?.crawl ?? null, cited, importance, factPrices: factPrices(loaded.facts), cruxKey: process.env.CRUX_API_KEY || null, published: allPublished(workspace).flatMap((record) => (record.live?.url ? [record.live.url] : [])), useBrowser: !options.auditFetch && !options.publicOnly, declaredDoors: loaded.profile.forAgents, repo: siteRepository(workspace, loaded.settings) });
-        saveCrawl(workspace, crawl, now);
-        saveAudit(workspace, result, now);
-        const synced = syncFixes(workspace, now);
-        steps.push({ job: "audit", outcome: "done", detail: `readiness ${result.score}/100; ${synced.done} fix(es) now done, ${synced.added} new`, spentUsd: 0 });
-        jobs.push("audit");
+        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, maxPages: loaded.settings.audit?.pages, publicOnly: options.publicOnly, carryOn: unfinished, ...(Number.isFinite(crawlMs) ? { timeLimitMs: crawlMs } : {}), clock: options.crawlClock, now, previous: latestCrawl(workspace)?.crawl ?? null, cited, importance, factPrices: factPrices(loaded.facts), cruxKey: process.env.CRUX_API_KEY || null, published: allPublished(workspace).flatMap((record) => (record.live?.url ? [record.live.url] : [])), useBrowser: !options.auditFetch && !options.publicOnly, declaredDoors: loaded.profile.forAgents, repo: siteRepository(workspace, loaded.settings) });
+        if (options.deadline && crawl.requests?.stopped === "time") {
+          saveUnfinishedCrawl(workspace, crawl);
+          steps.push({ job: "audit", outcome: "stopped", detail: `the crawl reached this run's time limit after ${crawl.pages.length} page(s); the next run carries on`, spentUsd: 0 });
+        } else {
+          saveCrawl(workspace, crawl, now);
+          saveAudit(workspace, result, now);
+          clearUnfinishedCrawl(workspace);
+          const synced = syncFixes(workspace, now);
+          const carried = crawl.requests?.carried ? `; ${crawl.requests.carried} page(s) carried on from an earlier run` : "";
+          steps.push({ job: "audit", outcome: "done", detail: `readiness ${result.score}/100; ${synced.done} fix(es) now done, ${synced.added} new${carried}`, spentUsd: 0 });
+          jobs.push("audit");
+        }
       }
     } catch (error) {
       steps.push(failed("audit", error));
@@ -458,7 +487,8 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
 
   // llms.txt, kept current (free): rebuilt after a crawl or once a published piece is live, and sent to the site's repository.
   const due = loaded.profile.site ? llmsDue(workspace) : null;
-  if (due) {
+  if (due && msLeft(options.deadline) < MIN_LLMS_MS) steps.push({ job: "llms", outcome: "skipped", detail: `${due}: no time left in this run; the next run writes it`, spentUsd: 0 });
+  else if (due) {
     try {
       // Given sign-ins are the only ones used (a service running many sites), as when publishing.
       const given = options.publish?.credentials;

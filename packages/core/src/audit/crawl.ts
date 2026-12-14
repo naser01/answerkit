@@ -79,6 +79,8 @@ export type CrawlRequests = {
   seconds: number;
   /** The pace kept, in requests a second (null: no pace, as in tests). */
   perSecond: number | null;
+  /** Pages taken as read from a crawl stopped at its time limit (carryOn), without asking again. */
+  carried?: number;
 };
 
 export type CrawlResult = {
@@ -117,6 +119,13 @@ export type CrawlOptions = {
   local?: boolean;
   now?: Date;
   previous?: PreviousCrawl | null;
+  /**
+   * A crawl of the same site that stopped at its time limit: the pages it
+   * read are taken as read, without asking again, so this crawl carries on
+   * where that one stopped (the home page, robots.txt and the sitemaps are
+   * read again).
+   */
+  carryOn?: PreviousCrawl | null;
   /** Requests a second at most; leave out for no pace (a fake web in tests). */
   perSecond?: number;
   /** Stop fetching pages after this long (the crawlers' check of the home page still runs). */
@@ -282,6 +291,7 @@ export async function crawlSite(start: string, options: CrawlOptions): Promise<C
   const deadline = began + (options.timeLimitMs ?? DEFAULT_TIME_LIMIT_MS);
   const previous = options.previous ?? null;
   const before = new Map<string, CrawledPage>((previous?.pages ?? []).map((page) => [page.url, page]));
+  const carried = new Map<string, CrawledPage>((options.carryOn?.pages ?? []).map((page) => [page.url, page]));
 
   /* ---------- Fetching, at a steady pace ---------- */
 
@@ -334,6 +344,7 @@ export async function crawlSite(start: string, options: CrawlOptions): Promise<C
   const onSite = onSiteOf(site);
   // The last crawl only helps when it was of this site.
   if (previous && bareHost(new URL(previous.site).host) !== bareHost(origin.host)) before.clear();
+  if (options.carryOn && bareHost(new URL(options.carryOn.site).host) !== bareHost(origin.host)) carried.clear();
 
   /* ---------- robots.txt ---------- */
 
@@ -442,6 +453,13 @@ export async function crawlSite(start: string, options: CrawlOptions): Promise<C
     return page;
   };
   const fetchPage = async (url: string, level: number, source: PageSource) => {
+    const kept = carried.get(url);
+    if (kept) {
+      requests.carried = (requests.carried ?? 0) + 1;
+      const page: CrawledPage = { ...kept, depth: level, source };
+      pages.set(url, page);
+      return page;
+    }
     const headers = conditional(before.get(url));
     return record(url, await get(url, headers ? { headers } : {}), level, source);
   };
