@@ -55,6 +55,29 @@ async function json(response: Response) {
 
 /* ---------- WordPress ---------- */
 
+/**
+ * Calls the WordPress REST API, signed in with an application password.
+ * Pretty permalinks serve /wp-json/; plain ones only ?rest_route= (and
+ * answer /wp-json/ with a 404 or the home page), so a route that isn't
+ * there is tried the plain way once, and from then on.
+ */
+export function wordPressCaller(siteUrl: string, user: string, password: string, fetcher: typeof fetch = fetch) {
+  const site = siteUrl.replace(/\/+$/, "");
+  const auth = `Basic ${Buffer.from(`${user}:${password.replace(/\s+/g, "")}`).toString("base64")}`;
+  let plain = false;
+  return async (route: string, init: RequestInit = {}, query = "") => {
+    const headers = { Authorization: auth, Accept: "application/json", ...(init.headers as Record<string, string> | undefined) };
+    if (!plain) {
+      const response = await fetcher(`${site}/wp-json${route}${query ? `?${query}` : ""}`, { ...init, headers });
+      const isJson = /json/i.test(response.headers.get("content-type") ?? "");
+      const noRoute = response.status === 404 && (!isJson || /rest_no_route/.test(await response.clone().text()));
+      if (isJson && !noRoute) return response;
+      plain = true;
+    }
+    return fetcher(`${site}/?rest_route=${encodeURIComponent(route).replace(/%2F/g, "/")}${query ? `&${query}` : ""}`, { ...init, headers });
+  };
+}
+
 export type WordPressPublish = {
   id: number;
   status: string;
@@ -86,22 +109,8 @@ export async function publishToWordPress(params: {
   previous?: SentImage[];
   fetcher?: typeof fetch;
 }): Promise<WordPressPublish> {
-  const fetcher = params.fetcher ?? fetch;
   const site = params.siteUrl.replace(/\/+$/, "");
-  const auth = `Basic ${Buffer.from(`${params.user}:${params.password.replace(/\s+/g, "")}`).toString("base64")}`;
-  // Pretty permalinks serve /wp-json/; plain ones only ?rest_route= (and answer /wp-json/ with a 404 or the home page).
-  let plain = false;
-  const call = async (route: string, init: RequestInit = {}, query = "") => {
-    const headers = { Authorization: auth, Accept: "application/json", ...(init.headers as Record<string, string> | undefined) };
-    if (!plain) {
-      const response = await fetcher(`${site}/wp-json${route}${query ? `?${query}` : ""}`, { ...init, headers });
-      const isJson = /json/i.test(response.headers.get("content-type") ?? "");
-      const noRoute = response.status === 404 && (!isJson || /rest_no_route/.test(await response.clone().text()));
-      if (isJson && !noRoute) return response;
-      plain = true;
-    }
-    return fetcher(`${site}/?rest_route=${encodeURIComponent(route).replace(/%2F/g, "/")}${query ? `&${query}` : ""}`, { ...init, headers });
-  };
+  const call = wordPressCaller(params.siteUrl, params.user, params.password, params.fetcher ?? fetch);
 
   const placed: PlacedImage[] = [];
   const notes: string[] = [];

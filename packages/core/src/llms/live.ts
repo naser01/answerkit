@@ -6,7 +6,8 @@ import { matchKey } from "../audit/order.ts";
 import { noindexOf, pricesIn } from "../audit/page.ts";
 import { listablePages } from "./build.ts";
 import type { AgentFiles } from "./doors.ts";
-import { llmsLinks, parseLlms } from "./format.ts";
+import { LLMS_MAKER_SETTINGS, llmsLinks, llmsMaker, parseLlms } from "./format.ts";
+import { WORDPRESS_PLUGIN } from "./wordpress.ts";
 
 /* ---------------------------------------------------------------
    The live llms.txt, checked against the crawl and facts.md: is there
@@ -44,6 +45,13 @@ export type LiveLlmsOptions = {
   importance?: (url: string) => number;
 };
 
+/** A file an SEO plugin makes (Yoast SEO, Rank Math) is changed in its settings, or handed to the plugin that makes it from live content. */
+function makerFix(maker: string | null) {
+  if (!maker) return "";
+  const where = LLMS_MAKER_SETTINGS[maker];
+  return ` ${maker} makes this file, so it's changed ${where ? `in ${where}` : `in ${maker}'s settings`}; or turn ${maker}'s llms.txt off and use the ${WORDPRESS_PLUGIN.name} plugin, which makes it from the site's live content with the kit's part (npx answerkit llms --send).`;
+}
+
 /** The findings on the live llms.txt: missing, malformed, dead links, out of date, prices that disagree with facts.md. */
 export async function liveLlmsFindings(files: Pick<AgentFiles, "llms">, crawl: CrawlResult, options: LiveLlmsOptions = {}): Promise<AuditFinding[]> {
   const findings: AuditFinding[] = [];
@@ -63,6 +71,7 @@ export async function liveLlmsFindings(files: Pick<AgentFiles, "llms">, crawl: C
   }
 
   const parsed = parseLlms(llms.text);
+  const byPlugin = makerFix(llmsMaker(llms.text));
   const problems = parsed.issues.filter((issue) => issue.level === "problem");
   if (problems.length) {
     findings.push({
@@ -71,7 +80,7 @@ export async function liveLlmsFindings(files: Pick<AgentFiles, "llms">, crawl: C
       scope: "site",
       title: "The site's llms.txt breaks the format's rules.",
       why: "Tools that read llms.txt expect a title line (# Name), then a summary, then sections of links. A file that breaks the rules may be read wrongly or not at all.",
-      fix: `Correct it: ${problems.map((issue) => issue.message).join(" ")} \`npx answerkit llms\` writes one that keeps the rules.`,
+      fix: `Correct it: ${problems.map((issue) => issue.message).join(" ")} \`npx answerkit llms\` writes one that keeps the rules.${byPlugin}`,
       pages: [],
     });
   }
@@ -127,7 +136,7 @@ export async function liveLlmsFindings(files: Pick<AgentFiles, "llms">, crawl: C
       scope: "pages",
       title: "Links in the site's llms.txt that don't answer.",
       why: "An assistant or agent that follows the file to these pages finds nothing, and may conclude the page (or what it offered) is gone.",
-      fix: "Point each link at the page's current address, or take it out. `npx answerkit llms` rebuilds the file from the latest crawl.",
+      fix: `Point each link at the page's current address, or take it out. \`npx answerkit llms\` rebuilds the file from the latest crawl.${byPlugin}`,
       pages: dead,
     });
   }
@@ -161,7 +170,7 @@ export async function liveLlmsFindings(files: Pick<AgentFiles, "llms">, crawl: C
       scope: "pages",
       title: outdated && absent.length ? "The site's llms.txt is out of date, and leaves out pages buyers land on." : outdated ? "The site's llms.txt points at addresses that moved or are hidden." : "The site's llms.txt leaves out pages buyers land on.",
       why: `${outdated ? "It points at addresses that moved or aren't meant to be indexed. " : ""}${absent.length ? "It leaves out pages a buyer's question lands on (prices, what's sold, comparisons, questions and answers, results, who it's for), so whatever reads the file doesn't know they're there. " : ""}A file kept for developers alone can say so in its summary; then these can be left out on purpose.`,
-      fix: "List the pages as they are now. `npx answerkit llms` rebuilds the file from the latest crawl, and the daily run keeps it current.",
+      fix: `List the pages as they are now. \`npx answerkit llms\` rebuilds the file from the latest crawl, and the daily run keeps it current.${byPlugin}`,
       pages: stale,
     });
   }
@@ -178,7 +187,7 @@ export async function liveLlmsFindings(files: Pick<AgentFiles, "llms">, crawl: C
         scope: "site",
         title: "The site's llms.txt states prices that aren't in facts.md.",
         why: "Assistants and agents that read the file repeat what it says. If it quotes an old price, buyers are told the wrong one, and the file disagrees with the site and the drafts.",
-        fix: "Find which is right. Correct the file, or correct facts.md (with its source). `npx answerkit llms` states only what facts.md and the pages say.",
+        fix: `Find which is right. Correct the file, or correct facts.md (with its source). \`npx answerkit llms\` states only what facts.md and the pages say.${byPlugin}`,
         pages: [{ url: llms.url, detail: `the file says ${differing.slice(0, 4).join(", ")}; facts.md says ${(options.factPrices ?? []).slice(0, 4).join(", ")}` }],
       });
     }

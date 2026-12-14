@@ -63,7 +63,11 @@ schedule:
   Next.js or Astro site with Markdown posts, that pull request adds
   routes that make the file from the posts each time the site is built;
   after it's merged a new post is listed without a run, and the run
-  sends only the kit's part (`answerkit/llms.json`). Free.
+  sends only the kit's part (`answerkit/llms.json`). On WordPress
+  (`publish: wordpress:`), the Answerkit llms.txt plugin makes the files
+  from the site's live content; the run sends it the kit's part only
+  with `llms: send: auto` (there is no pull request to ask with), and
+  otherwise `npx answerkit llms --send` does. Free.
 - **Cost.** Writing a page is about $0.04 to $0.10, a fix's suggestion a
   fraction of a cent, a round of topics a few cents, images nothing;
   checks are the expensive part.

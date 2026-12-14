@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { auditTarget } from "../audit/audit.ts";
+import { loadEnv } from "../env.ts";
 import type { AuditFetcher } from "../audit/http.ts";
 import { httpFetcher } from "../audit/http.ts";
 import { matchKey } from "../audit/order.ts";
@@ -17,6 +18,7 @@ import { answerTestLine, latestAnswerTest } from "./answer-test.ts";
 import { llmsLinks, parseLlms } from "./format.ts";
 import { robotsForAi, type RobotsForAi } from "./robots.ts";
 import { LIVE_FILES, LIVE_MARK, liveInstall, liveKitFile, liveKitFull, liveSetup, liveUpdate, NEXT_COPIES, type KitCollection, type LiveCollection, type LiveFramework, type LiveInstall } from "./serve.ts";
+import { sendLlmsToWordPress, WORDPRESS_PLUGIN, type WordPressLlms } from "./wordpress.ts";
 
 /* ---------------------------------------------------------------
    Keeping the site's llms.txt current: rebuilt after every crawl and
@@ -112,9 +114,11 @@ export type LlmsRefresh = {
   live: LivePlan | null;
   /** What went to the repository, when something was sent. */
   sent: RepoUpdate | null;
+  /** What the site's WordPress plugin was sent, on a WordPress site (publish: wordpress:). */
+  wordpress: WordPressLlms | null;
   /** Why nothing was sent, when sending was asked for. */
   held: string | null;
-  /** Sending was tried and git failed (held says how). */
+  /** Sending was tried and git (or WordPress) failed (held says how). */
   sendFailed: boolean;
 };
 
@@ -130,19 +134,45 @@ export type RefreshOptions = {
   push?: boolean;
   token?: string;
   repoFetcher?: typeof fetch;
+  /** The WordPress sign-in (a user and an application password); left out, WORDPRESS_USER and WORDPRESS_APP_PASSWORD from the environment. */
+  wordpress?: { user: string; password: string } | null;
+  wordpressFetcher?: typeof fetch;
 };
 
 const PLATFORMS = [
-  "On a server or a host with a file manager (WordPress included): upload it to the folder the site is served from, where robots.txt is (on WordPress, the one with wp-config.php).",
+  `On WordPress: the ${WORDPRESS_PLUGIN.name} plugin (${WORDPRESS_PLUGIN.source}) makes them from the site's live content, so a new post is listed as it's published, and takes the kit's part through the site's connection (publish: wordpress: in answerkit.yaml). Or upload them to the folder with wp-config.php.`,
+  "On a server or a host with a file manager: upload it to the folder the site is served from, where robots.txt is.",
   "On Webflow: Site settings → SEO → LLMs.txt (it takes a UTF-8 file under 100 KB, served once the site is published).",
   "On Shopify: a theme template named llms.txt.liquid (Templates → Add a new template) holding the file's text; without one, Shopify serves its own.",
+  "On Wix: Wix makes its own (SEO & GEO → Tools and settings → llms.txt); pasting this text there replaces it, and Wix stops updating it.",
+  "On Framer (Pro and Enterprise plans): Site settings → Hosting → Files, uploaded as llms.txt.",
 ];
 
-function whereLines(build: LlmsBuild, full: LlmsFull | null, robots: RobotsForAi | null, place: LlmsPlace | null, sent: RepoUpdate | null, held: string | null, settings: Settings, live: LivePlan | null = null) {
+/** Where the files go on a WordPress site: made by the plugin, which has (or needs) the kit's part. */
+function wordPressLines(wordpress: WordPressLlms | null, names: string) {
+  const plugin = `the ${WORDPRESS_PLUGIN.name} plugin`;
+  if (!wordpress) return [`- On WordPress, ${plugin} (${WORDPRESS_PLUGIN.source}) makes llms.txt, llms-full.txt and a Markdown copy of every post and page from the site's live content; \`npx answerkit llms --send\` sends it the kit's part. Or upload ${names} to the folder with wp-config.php.`];
+  if (wordpress.outcome === "sent" || wordpress.outcome === "unchanged") {
+    const lines = [`- llms.txt, llms-full.txt and a Markdown copy of every post and page: made by the site from its live content with ${plugin}${wordpress.plugin ? ` ${wordpress.plugin}` : ""}, which has the kit's part (${wordpress.outcome === "sent" ? "sent now" : "unchanged since it was sent"}). A new post is listed as it's published.`];
+    if (wordpress.other) lines.push(`- ${wordpress.other} makes /llms.txt on this site, so the plugin leaves that file to it and serves the rest. Turn ${wordpress.other}'s llms.txt off to have the plugin's.`);
+    return lines;
+  }
+  if (wordpress.outcome === "no plugin") return [`- The site can make them itself from its live content, so a new post is listed as it's published: install ${plugin} (${WORDPRESS_PLUGIN.source}), and the kit sends it its part through the site's connection. Until then, upload ${names} to the folder with wp-config.php.`];
+  return [`- Not sent to ${plugin}: ${wordpress.note}`];
+}
+
+function whereLines(build: LlmsBuild, full: LlmsFull | null, robots: RobotsForAi | null, place: LlmsPlace | null, sent: RepoUpdate | null, held: string | null, settings: Settings, live: LivePlan | null = null, wordpress: WordPressLlms | null = null) {
   const names = `llms.txt${full?.pages.length ? " and llms-full.txt" : ""}`;
   const lines: string[] = [];
+  if (!settings.publish.repo && settings.publish.wordpress) {
+    lines.push(...wordPressLines(wordpress, names));
+    if (robots?.changed) lines.push("- robots.txt: in place of the site's own (its lines at the end are the kit's; the rest is the site's as it was); on WordPress, an SEO plugin's robots.txt editor, or the file beside wp-config.php.");
+    // Once the plugin answered, its lines say what happened.
+    if (held && !wordpress) lines.push(`- Not sent: ${held}`);
+    return lines;
+  }
   if (!settings.publish.repo) {
-    lines.push(`- ${names}: as plain text at the site's root (${build.site || "the site"}/llms.txt).`, ...PLATFORMS.map((line) => `  - ${line}`));
+    lines.push(`- ${names}: as plain text at the site's root (${build.site || "the site"}/llms.txt). The text to paste is in ${LLMS_DIR}/ beside this report.`, ...PLATFORMS.map((line) => `  - ${line}`));
     if (robots?.changed) lines.push("- robots.txt: in place of the site's own (its lines at the end are the kit's; the rest is the site's as it was).");
     return lines;
   }
@@ -247,16 +277,40 @@ export async function refreshLlms(workspace: string, options: RefreshOptions = {
   let held: string | null = null;
   let sendFailed = false;
   let sent: RepoUpdate | null = null;
+  let wordpress: WordPressLlms | null = null;
+  // Whatever the place, a file that isn't ready doesn't go.
+  const notReady = options.offline
+    ? "it was written offline, with its links unchecked."
+    : !build.basis.crawl
+      ? "there's no crawl yet, so the file lists no pages (run npx answerkit audit)."
+      : problems.length
+        ? `the file breaks the format's rules (${problems.map((issue) => issue.message).join(" ")}).`
+        : dead.length
+          ? `${dead.length} of its links don't answer (${dead.slice(0, 3).map((link) => link.url).join(", ")}).`
+          : null;
   if (options.send) {
+    loadEnv();
+    const site = settings.publish.wordpress;
     if (choice.send === "off") held = "`llms: send: off` in answerkit.yaml.";
-    else if (!repo) held = "there's no repository to send it to (publish: repo: in answerkit.yaml); put it at the site's root (above).";
+    else if (!repo && site) {
+      // On WordPress the plugin makes the files from live content; the kit sends it its part.
+      const signIn =
+        options.wordpress !== undefined ? options.wordpress : process.env.WORDPRESS_USER && process.env.WORDPRESS_APP_PASSWORD ? { user: process.env.WORDPRESS_USER, password: process.env.WORDPRESS_APP_PASSWORD } : null;
+      if (notReady) held = notReady;
+      else if (!signIn) held = "WordPress needs a user and an application password: WORDPRESS_USER and WORDPRESS_APP_PASSWORD in the workspace's .env (an application password from Users → Profile), or the site's connection.";
+      else {
+        wordpress = await sendLlmsToWordPress({ siteUrl: site.url, user: signIn.user, password: signIn.password, build, full, fetcher: options.wordpressFetcher });
+        if (wordpress.outcome === "no plugin") held = `the site doesn't have the ${WORDPRESS_PLUGIN.name} plugin: install it (${WORDPRESS_PLUGIN.source}), and the next send gives it the kit's part.`;
+        else if (wordpress.outcome === "refused" || wordpress.outcome === "failed") {
+          held = wordpress.note;
+          sendFailed = true;
+        }
+      }
+    } else if (!repo) held = "there's no repository to send it to (publish: repo: in answerkit.yaml); put it at the site's root (above).";
     else if (!snapshot || !place) held = `the repository at ${repo.path} couldn't be read.`;
     else if (place.kind === "own") held = `the site makes its own llms.txt (${place.own.join(", ")}).`;
     else if (live?.mode === "off") held = `the site's own routes make llms.txt (${place.live.join(", ")}) and \`llms: live: no\` asks for a copy instead: take the routes out to go back to one.`;
-    else if (options.offline) held = "it was written offline, with its links unchecked.";
-    else if (!build.basis.crawl) held = "there's no crawl yet, so the file lists no pages (run npx answerkit audit).";
-    else if (problems.length) held = `the file breaks the format's rules (${problems.map((issue) => issue.message).join(" ")}).`;
-    else if (dead.length) held = `${dead.length} of its links don't answer (${dead.slice(0, 3).map((link) => link.url).join(", ")}).`;
+    else if (notReady) held = notReady;
     else {
       const at = (name: string) => (place.folder ? `${place.folder}/${name}` : name);
       let files: RepoFile[] = [{ path: at("llms.txt"), text: build.text }];
@@ -311,10 +365,10 @@ export async function refreshLlms(workspace: string, options: RefreshOptions = {
     }
   }
 
-  const where = whereLines(build, full, robots, place, sent, held, settings, live);
+  const where = whereLines(build, full, robots, place, sent, held, settings, live, wordpress);
   const tested = latestAnswerTest(workspace);
   const saved = saveLlms(workspace, build, links, now, { full, robots, where, answerTest: tested ? answerTestLine(tested, build.text) : null });
-  return { build, links, full, robots, file: saved.file, changes: saved.changes, changed: saved.changed, place, live, sent, held, sendFailed };
+  return { build, links, full, robots, file: saved.file, changes: saved.changes, changed: saved.changed, place, live, sent, wordpress, held, sendFailed };
 }
 
 export type LivePlan =

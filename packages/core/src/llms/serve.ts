@@ -269,17 +269,40 @@ export function postMatcher(collections: Pick<LiveCollection, "url">[]) {
  * sections without the posts (the site lists those from its files), each
  * folder of posts naming the section they go in.
  */
-export function liveKitFile(build: Pick<LlmsBuild, "site" | "name" | "summary" | "facts" | "ownNotes" | "sections">, collections: KitCollection[]) {
-  const isPost = postMatcher(collections);
-  const placed = collections.map((collection) => {
-    const one = postMatcher([collection]);
+export function liveKitFile(build: KitBuild, collections: KitCollection[]) {
+  // Only what the module reads: a count of posts here would change the file with every post.
+  const entries = collections.map(({ dir, url, section, limit, keys, jekyll, slugify }) => ({ entry: { dir, url, section, limit, keys, jekyll, slugify }, matches: postMatcher([{ url }]) }));
+  return kitFile(build, entries, "answerkit/llms.mjs makes llms.txt from it and the site's posts.");
+}
+
+/** The Answerkit WordPress plugin's part: the same, with the site's posts known by their addresses (from its REST API). */
+export function wordPressKitFile(build: KitBuild, postUrls: string[]) {
+  const known = new Set(postUrls.map((url) => postKey(url)));
+  return kitFile(build, [{ entry: { postType: "post", section: ARTICLES, limit: POST_LIMIT }, matches: (url) => known.has(postKey(url)) }], "The Answerkit plugin makes llms.txt from it and the site's posts.");
+}
+
+/** An address without its scheme, www., trailing slash or query: posts compare by it. */
+const postKey = (url: string) => {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.hostname.replace(/^www\./, "").toLowerCase()}${parsed.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return url.replace(/\/+$/, "");
+  }
+};
+
+type KitBuild = Pick<LlmsBuild, "site" | "name" | "summary" | "facts" | "ownNotes" | "sections">;
+
+function kitFile<T extends { section: string }>(build: KitBuild, collections: { entry: T; matches: (url: string) => boolean }[], maker: string) {
+  const isPost = (url: string) => collections.some((collection) => collection.matches(url));
+  const placed = collections.map(({ entry, matches }) => {
     const votes = new Map<string, number>();
     for (const section of build.sections) {
       if (section.title === "Optional") continue;
-      const count = section.links.filter((link) => one(link.url)).length;
+      const count = section.links.filter((link) => matches(link.url)).length;
       if (count) votes.set(section.title, count);
     }
-    return { ...collection, section: [...votes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ARTICLES };
+    return { ...entry, section: [...votes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ARTICLES };
   });
   const targets = new Set(placed.map((collection) => collection.section));
   const sections = build.sections
@@ -293,23 +316,23 @@ export function liveKitFile(build: Pick<LlmsBuild, "site" | "name" | "summary" |
   const details = [...build.facts.map((fact) => `- ${fact.text}`)];
   if (build.ownNotes) details.push(...(details.length ? [""] : []), ...build.ownNotes.split("\n"));
   const kit = {
-    answerkit: "Written by Answerkit, which keeps it current: lines of your own belong in llms/notes.md in the Answerkit workspace. answerkit/llms.mjs makes llms.txt from it and the site's posts.",
+    answerkit: `Written by Answerkit, which keeps it current: lines of your own belong in llms/notes.md in the Answerkit workspace. ${maker}`,
     format: 1,
     site: build.site,
     name: build.name,
     summary: build.summary?.text ?? "",
     details,
     sections,
-    collections: placed.map(({ dir, url, section, limit, keys, jekyll, slugify }) => ({ dir, url, section, limit, keys, jekyll, slugify })),
+    collections: placed,
     optionalLimit: OPTIONAL_LIMIT,
   };
   return `${JSON.stringify(kit, null, 2)}\n`;
 }
 
 /** answerkit/llms-full.md: the key pages' text from the kit's llms-full.txt, without its title and without the posts. */
-export function liveKitFull(full: Pick<LlmsFull, "text"> | null, collections: KitCollection[]) {
+export function liveKitFull(full: Pick<LlmsFull, "text"> | null, collections: KitCollection[] | ((url: string) => boolean)) {
   if (!full) return null;
-  const isPost = postMatcher(collections);
+  const isPost = typeof collections === "function" ? collections : postMatcher(collections);
   const blocks = full.text.replace(/\r\n/g, "\n").split(/\n(?=## )/).slice(1);
   const kept = blocks.filter((block) => {
     const source = block.match(/^Source: (\S+)$/m)?.[1];

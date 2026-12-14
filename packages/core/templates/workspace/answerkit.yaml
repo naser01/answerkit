@@ -68,6 +68,7 @@ caps:
 #   ai_answers: yes            # may AI assistants read your pages to answer people?
 #   ai_training: no            # may AI makers train their models on them?
 #   send: ask                  # ask: a draft pull request when it changes; auto: commit it without asking; off: only here
+#                              # (on WordPress the Answerkit llms.txt plugin takes the kit's part: by hand with ask, in the daily run with auto)
 #   live: yes                  # a Next.js or Astro site makes it from its own posts as they're published; no: a copy
 
 # Images for each piece: a cover drawn in the site's colours, and charts

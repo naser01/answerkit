@@ -285,7 +285,8 @@ what the kit knows and kept current.
   repository already has it as written. robots.txt is sent only where the
   repository keeps it as a file. Without a repository, `llms/report.md`
   says where to put the file: a host's file manager, Webflow's SEO
-  settings, or a Shopify theme template.
+  settings, a Shopify theme template, Wix's llms.txt setting (pasting
+  over Wix's own stops Wix updating it) or Framer's hosted files.
 - llms.txt made by the site itself. On a Next.js site (the app folder)
   or an Astro site whose posts are Markdown files in its repository, the
   pull request adds `answerkit/llms.mjs` (a small module with no
@@ -304,6 +305,29 @@ what the kit knows and kept current.
   request, even with `send: auto`. A static `public/llms.txt` is taken
   out, since it would clash with the route. `llms: live: no` keeps the
   copy instead. Other sites keep the copy.
+- llms.txt on WordPress, made by the site. The Answerkit llms.txt plugin
+  (`wordpress/answerkit-llms` in this repository, MIT like the kit)
+  serves llms.txt, llms-full.txt and a Markdown copy of every published
+  post and page (its address plus `.md`, also served when a request asks
+  for Markdown) from the site's live content, so a new post is listed as
+  it's published. Without the kit it lists the site's posts and pages
+  under its name and tagline. With `publish: wordpress:` set,
+  `npx answerkit llms --send` sends it the kit's part (the summary, the
+  facts, the key pages, the doors for agents) through the REST API and
+  the application password the site's connection already has, and only
+  when that part changed. The plugin keeps one option and nothing else;
+  deleting it deletes that option. Where Yoast SEO or Rank Math makes
+  llms.txt, the plugin leaves that file to it and serves the rest. The
+  daily run sends the kit's part only with `llms: send: auto`, since
+  WordPress has no pull request to ask with.
+- The audit names the SEO plugin that made a site's llms.txt (Yoast SEO,
+  Rank Math and others, from the line they sign it with), and its fixes
+  say where that plugin's llms.txt settings are, or to hand the file to
+  the Answerkit plugin.
+- `npx answerkit llms` reads the workspace's `.env`, as the other
+  commands do, so `--send` finds GITHUB_TOKEN (and the WordPress sign-in)
+  there. A run given sign-ins by whoever runs the kit uses only those for
+  llms.txt too.
 - The audit checks the live llms.txt. `llms-missing` is a suggestion,
   with no effect on the score. `llms-format` covers the format's rules.
   `llms-dead-links` lists the site's own links that don't answer (those

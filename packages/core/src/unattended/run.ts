@@ -452,7 +452,20 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
   const due = loaded.profile.site ? llmsDue(workspace) : null;
   if (due) {
     try {
-      const refreshed = await refreshLlms(workspace, { fetch: options.auditFetch, now, send: Boolean(loaded.settings.publish.repo), push: schedule.publish.includes("repo"), repoFetcher: options.publishFetcher });
+      // Given sign-ins are the only ones used (a service running many sites), as when publishing.
+      const given = options.publish?.credentials;
+      // A pull request is how `send: ask` asks; WordPress has none, so the run sends the plugin the kit's part only with `send: auto`.
+      const toWordPress = !loaded.settings.publish.repo && Boolean(loaded.settings.publish.wordpress);
+      const waits = toWordPress && loaded.settings.llms?.send !== "auto";
+      const refreshed = await refreshLlms(workspace, {
+        fetch: options.auditFetch,
+        now,
+        send: Boolean(loaded.settings.publish.repo) || (toWordPress && !waits),
+        push: schedule.publish.includes("repo"),
+        repoFetcher: options.publishFetcher,
+        wordpressFetcher: options.publishFetcher,
+        ...(given ? { token: given.github?.token ?? "", wordpress: given.wordpress ?? null } : {}),
+      });
       const links = refreshed.build.sections.reduce((sum, section) => sum + section.links.length, 0);
       const what = refreshed.changes.first ? "written" : refreshed.changes.added.length || refreshed.changes.removed.length ? `${refreshed.changes.added.length} added, ${refreshed.changes.removed.length} removed` : "no link changed";
       const sent = refreshed.sent
@@ -461,9 +474,13 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
           : refreshed.sent.mode === "branch"
             ? `; ${refreshed.sent.pullRequest ? `pull request ${refreshed.sent.pullRequest.url}` : `branch ${refreshed.sent.branch}${refreshed.sent.pushed ? "" : " (not pushed)"}`}`
             : `; ${refreshed.sent.note ?? "the repository already has it"}`
-        : refreshed.held
+        : refreshed.wordpress?.outcome === "sent" || refreshed.wordpress?.outcome === "unchanged"
+          ? `; ${refreshed.wordpress.outcome === "sent" ? "sent to" : "already on"} the site's WordPress plugin`
+          : refreshed.held
           ? `; not sent: ${refreshed.held}`
-          : "";
+          : waits && refreshed.changed && loaded.settings.llms?.send !== "off"
+            ? "; the WordPress plugin gets the kit's part from npx answerkit llms --send (send: auto sends it in the run)"
+            : "";
       steps.push({ job: "llms", outcome: "done", detail: `${due}: ${links} link(s), ${what}${sent}`, spentUsd: 0 });
       jobs.push("llms");
     } catch (error) {
