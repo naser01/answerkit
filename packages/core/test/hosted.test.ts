@@ -9,7 +9,7 @@ import { bundleFiles, BundleError, bundleSecrets, packWorkspace, readBundle, saf
 import { connectWorkspace, ConnectError } from "../src/hosted/connect.ts";
 import { hostedUrl, offerLine, offerLink } from "../src/hosted/offers.ts";
 import { FileCheckStore } from "../src/tracking/file-store.ts";
-import { reportHtml, reportMarkdown } from "../src/tracking/render.ts";
+import { reportHtml, reportMarkdown, reportSummaryHtml } from "../src/tracking/render.ts";
 import { createRun, questionId } from "../src/tracking/run.ts";
 import { loadView } from "../src/tracking/view.ts";
 import { parseSettings } from "../src/workspace/formats.ts";
@@ -91,6 +91,34 @@ describe("the way up: the report's footer", () => {
     const offered = { ...view, offer: offerLine("report", { offers: true }) };
     assert.match(reportMarkdown(offered), /Don't want to run this yourself\? Host it on Growth Avenue: https:\/\/hosted\.example\?from=kit-report · or have us do it: https:\/\/hosted\.example\/talk\?from=kit-report\n$/);
     assert.match(reportHtml(offered), /<a href="https:\/\/hosted\.example\?from=kit-report">see the plans<\/a>/);
+  });
+});
+
+describe("a service's clients: the report without the kit's commands", () => {
+  test("commands: false leaves out every npx answerkit, in the report and the summary", async () => {
+    const dir = workspace();
+    fs.rmSync(path.join(dir, "checks", "2026-12-01"), { recursive: true });
+    const parity = new URL("./fixtures/portal-parity/checks/2026-11-30/", import.meta.url);
+    const checks = path.join(dir, "checks", "2026-11-30");
+    fs.mkdirSync(checks, { recursive: true });
+    for (const file of fs.readdirSync(parity)) {
+      const text = fs.readFileSync(new URL(file, parity), "utf8");
+      // Left unfinished, so the report's notice about finishing it shows too.
+      fs.writeFileSync(path.join(checks, file), file === "run.json" ? text.replace('"status": "done"', '"status": "stopped"') : text);
+    }
+    fs.writeFileSync(path.join(dir, "profile.yaml"), fs.readFileSync(path.join(dir, "profile.yaml"), "utf8").replace(/^name: ""$/m, 'name: "Acme Analytics"'));
+    fs.writeFileSync(path.join(dir, "competitors.yaml"), "competitors:\n  - name: Crate\n");
+    const store = new FileCheckStore(dir);
+    const kit = (await loadView(store, "2026-11-30", new Date("2026-12-01T00:00:00Z")))!;
+    assert.match(reportHtml(kit), /npx answerkit (check --yes|plan|statements)/, "the kit's own report names its commands");
+    const hosted = (await loadView(store, "2026-11-30", new Date("2026-12-01T00:00:00Z"), { commands: false }))!;
+    assert.equal(hosted.dashboard.commands, false);
+    assert.ok(hosted.dashboard.todo.length > 0 && hosted.dashboard.todo.every((item) => item.command === null));
+    for (const html of [reportHtml(hosted), reportSummaryHtml(hosted)]) {
+      assert.doesNotMatch(html, /npx answerkit|answerkit (check|plan|statements|questions|competitors|gaps|reparse)\b/);
+    }
+    assert.match(reportHtml(hosted), /the next run finishes it/);
+    assert.ok(hosted.dashboard.alerts.every((alert) => !/npx/.test(alert.detail)));
   });
 });
 

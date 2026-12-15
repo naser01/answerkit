@@ -279,6 +279,24 @@ describe("tracking days", () => {
   });
 });
 
+describe("a service's limit on the cited pages read", () => {
+  test("citedPages: 0 reads none after a check; by default the cited page is read", async () => {
+    for (const [name, citedPages, expected] of [["cited-none", 0, 0], ["cited-default", undefined, 1]] as const) {
+      const dir = workspace(name);
+      const settings = path.join(dir, "answerkit.yaml");
+      fs.writeFileSync(settings, fs.readFileSync(settings, "utf8").replace("write: [monday, thursday]", "write: []"));
+      const { ask, extract } = assistants();
+      const fetched: string[] = [];
+      const counting = async (url: string) => (fetched.push(url), fetcher(url));
+      const report = await runScheduled(dir, { ask, extract, writer: null, fetcher: counting, now: at(7), ...(citedPages === undefined ? {} : { citedPages }) });
+      assert.equal(report.steps.find((step) => step.job === "check")?.outcome, "done");
+      assert.equal(fetched.filter((url) => url === "https://bolt.example/pricing").length, expected, name);
+      const cited = path.join(dir, "sources", "cited");
+      assert.equal(fs.existsSync(cited) ? fs.readdirSync(cited).length : 0, expected, name);
+    }
+  });
+});
+
 describe("re-check days, and the proof", () => {
   test("track: [rechecks] checks only when a published page's re-check is due; proof reads it honestly", async () => {
     const dir = workspace("rechecks");

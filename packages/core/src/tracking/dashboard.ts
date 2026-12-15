@@ -262,6 +262,8 @@ export type PauseCandidate = {
 
 export type Dashboard = {
   generatedAt: string;
+  /** Whether the report names the kit's commands (false for a service's clients). */
+  commands: boolean;
   check: { id: string; status: string };
   brand: { name: string; domains: string[] };
   filter: { assistant: string | null; intent: string | null; topic: string | null; tag: string | null };
@@ -387,6 +389,11 @@ export type DashboardInput = {
   questionTags?: { text: string; topic?: string | null; tags?: string[]; intent?: string | null; paused?: boolean }[];
   /** False: no alerts (answerkit.yaml's `alerts: false`). */
   alerts?: boolean;
+  /**
+   * False: the report names none of the kit's commands (npx answerkit ...),
+   * for a service that runs the kit for people who never type them.
+   */
+  commands?: boolean;
 };
 
 /* ---------- Small helpers ---------- */
@@ -1621,7 +1628,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
     // Wrong statements in the check's own answers: proposed by rules, or confirmed in its statements.yaml.
     for (const item of proposed ?? []) {
       if (item.kind !== "wrong" || item.check !== endRun.id) continue;
-      raised.push({ kind: "statement", key: `statement:${item.value.kind}:${item.value.key}`, title: `A wrong statement about you: “${item.says}”`, detail: `${item.assistant} said it, answering “${item.question}”; ${item.why}. A rule proposed it: confirm or turn it down with npx answerkit statements.`, causes: [] });
+      raised.push({ kind: "statement", key: `statement:${item.value.kind}:${item.value.key}`, title: `A wrong statement about you: “${item.says}”`, detail: `${item.assistant} said it, answering “${item.question}”; ${item.why}. A rule proposed it: confirm or turn it down${input.commands === false ? "" : " with npx answerkit statements"}.`, causes: [] });
     }
     for (const statement of periodChecks.find((check) => check.run.id === endRun.id)?.statements ?? []) {
       if (filter.assistant && !statement.answer.startsWith(`${filter.assistant}/`)) continue;
@@ -1693,8 +1700,11 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
     ],
   };
 
+  if (input.commands === false) for (const item of todo) item.command = null;
+
   return {
     generatedAt: input.now.toISOString(),
+    commands: input.commands !== false,
     check: { id: endRun.id, status: endRun.status },
     brand: { name: brandName, domains: ownDomains },
     filter,

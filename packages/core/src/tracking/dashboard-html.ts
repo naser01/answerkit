@@ -140,7 +140,7 @@ function saidHtml(d: Dashboard) {
   if (!d.said.length) return "";
   const you = d.said.find((item) => item.you);
   const rivals = d.said.filter((item) => !item.you && item.judged);
-  const partly = d.reading.toned < d.reading.answers ? ` ${d.reading.toned} of the period's ${d.reading.answers} answers were read for tone; \`npx answerkit reparse\` reads the rest.` : "";
+  const partly = d.reading.toned < d.reading.answers ? ` ${d.reading.toned} of the period's ${d.reading.answers} answers were read for tone${d.commands ? "; `npx answerkit reparse` reads the rest" : ""}.` : "";
   return (
     `<div class="card" style="margin-top:12px"><h3>What the answers say</h3><p class="muted">${esc(`The points answers make about each brand, with their own words. Sentiment is the favourable share of the answers that judge a brand at all.${partly}`)}</p>` +
     (you
@@ -161,9 +161,9 @@ function saidHtml(d: Dashboard) {
 function gapsHtml(d: Dashboard) {
   const read = d.sources.read;
   const status = read
-    ? `${read.read} cited ${read.read === 1 ? "page" : "pages"} read${read.refused ? `; ${read.refused} wouldn't be read` : ""}${read.failed ? `; ${read.failed} couldn't be fetched` : ""}${read.unread ? `; ${read.unread} cited often and not read yet (npx answerkit gaps)` : ""}.`
+    ? `${read.read} cited ${read.read === 1 ? "page" : "pages"} read${read.refused ? `; ${read.refused} wouldn't be read` : ""}${read.failed ? `; ${read.failed} couldn't be fetched` : ""}${read.unread ? `; ${read.unread} cited often and not read yet${d.commands ? " (npx answerkit gaps)" : ""}` : ""}.`
     : "";
-  if (!read) return `<div class="card" style="margin-top:12px"><h3>Where competitors are named and you aren't</h3>${empty("The pages cited haven't been read yet, so it isn't known which name you. npx answerkit gaps reads the 50 cited most, free.")}</div>`;
+  if (!read) return `<div class="card" style="margin-top:12px"><h3>Where competitors are named and you aren't</h3>${empty(d.commands ? "The pages cited haven't been read yet, so it isn't known which name you. npx answerkit gaps reads the 50 cited most, free." : "The pages cited haven't been read yet, so it isn't known which name you. They're read after the next check.")}</div>`;
   return (
     `<div class="card" style="margin-top:12px"><h3>Where competitors are named and you aren't</h3><p class="muted">${esc(`Pages cited for your questions that name a competitor and not you, by gap score: the competitors named in the answers citing the page that don't name you, added up (as Peec counts it). ${status}`)}</p>` +
     (d.sources.gaps.length
@@ -179,7 +179,7 @@ function gapsHtml(d: Dashboard) {
 function proposedHtml(d: Dashboard) {
   if (!d.proposed?.length) return "";
   return (
-    `<div class="card" style="margin-top:12px"><h3>Proposed, to check</h3><p class="muted">Prices, numbers and product names said about you that facts.md doesn't have, or has differently. A rule found them; nothing is wrong until you or your agent confirm it: <code>npx answerkit statements</code>.</p><div class="scroll"><table class="tw"><thead><tr><th>Assistant</th><th>It said</th><th>Why it's proposed</th><th>Probably from</th></tr></thead><tbody>${d.proposed
+    `<div class="card" style="margin-top:12px"><h3>Proposed, to check</h3><p class="muted">Prices, numbers and product names said about you that facts.md doesn't have, or has differently. A rule found them; nothing is wrong until ${d.commands ? "you or your agent confirm it: <code>npx answerkit statements</code>" : "it's confirmed"}.</p><div class="scroll"><table class="tw"><thead><tr><th>Assistant</th><th>It said</th><th>Why it's proposed</th><th>Probably from</th></tr></thead><tbody>${d.proposed
       .slice(0, 20)
       .map((item) => `<tr><td><b>${esc(item.assistant)}</b><div class="muted" style="font-size:12.5px">${esc(item.question)}</div><div class="muted" style="font-size:12px">${esc(shortDay(item.day))}</div></td><td>“${esc(item.says)}”</td><td>${esc(item.why)}${item.fact ? `<div class="muted" style="font-size:12.5px">${esc(item.fact)}</div>` : ""}</td><td>${item.source ? `<span class="url">${esc(item.source)}</span>` : "–"}</td></tr>`)
       .join("")}</tbody></table></div></div>`
@@ -612,7 +612,7 @@ function suggestCard(d: Dashboard) {
   const { add, pause } = d.suggest;
   if (!add.length && !pause.length) return "";
   const adding = add.length
-    ? `<h3>Questions worth adding</h3><p class="muted">Proposals only: none is asked until you or your agent add it (<code>npx answerkit questions --add n</code>; <code>--reject n</code> and it isn't proposed again). Impressions are Google's, where a Search Console search matches; no volume is given where none does.</p>` +
+    ? `<h3>Questions worth adding</h3><p class="muted">Proposals only: none is asked until ${d.commands ? "you or your agent add it (<code>npx answerkit questions --add n</code>; <code>--reject n</code> and it isn't proposed again)" : "it's added"}. Impressions are Google's, where a Search Console search matches; no volume is given where none does.</p>` +
       `<div class="scroll"><table class="tw"><thead><tr><th class="n">#</th><th>Question</th><th>Intent</th><th>From</th><th>What it rests on</th><th class="n">Impressions</th></tr></thead><tbody>${add
         .map(
           (item, index) =>
@@ -621,7 +621,7 @@ function suggestCard(d: Dashboard) {
         .join("")}</tbody></table></div>`
     : "";
   const pausing = pause.length
-    ? `<h3${add.length ? ' style="margin-top:18px"' : ""}>Worth pausing</h3><p class="muted">Eight weeks of answers that never name you, or always do, on every assistant: they've stopped telling you much. Pause one with <code>npx answerkit questions --pause n</code>; <code>--keep n</code> keeps it asked.</p><ol class="notes">${pause
+    ? `<h3${add.length ? ' style="margin-top:18px"' : ""}>Worth pausing</h3><p class="muted">Eight weeks of answers that never name you, or always do, on every assistant: they've stopped telling you much. ${d.commands ? "Pause one with <code>npx answerkit questions --pause n</code>; <code>--keep n</code> keeps it asked." : "Pausing one saves what it costs; it can be asked again later."}</p><ol class="notes">${pause
         .map((item) => `<li><b>${esc(item.text)}</b> <span class="muted">${esc(`${item.evidence}${item.perCheckUsd > 0 ? ` Pausing it saves about $${item.perCheckUsd.toFixed(2)} a check.` : ""}`)}</span></li>`)
         .join("")}</ol>`
     : "";
@@ -630,7 +630,7 @@ function suggestCard(d: Dashboard) {
 
 function notices(d: Dashboard) {
   const out: string[] = [];
-  if (d.check.status !== "done") out.push(`This check isn't finished (${d.check.status}). The numbers cover the answers stored so far; run npx answerkit check --yes to finish it.`);
+  if (d.check.status !== "done") out.push(`This check isn't finished (${d.check.status}). The numbers cover the answers stored so far; ${d.commands ? "run npx answerkit check --yes to finish it" : "the next run finishes it"}.`);
   if (d.damaged) out.push(`${plural(d.damaged, "stored line")} couldn't be read (a write cut off by a crash) and ${d.damaged === 1 ? "is" : "are"} left out.`);
   return out.map((text) => `<p class="notice">${esc(text)}</p>`).join("");
 }
@@ -734,9 +734,9 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
                 .map((item) => `<tr><td>${esc(item.name)}${item.aliases?.length ? `<div class="muted" style="font-size:12px">${esc(`also written ${item.aliases.join(", ")}`)}</div>` : ""}</td><td class="n">${item.recommended}</td><td class="n">${item.named}</td><td class="n">${item.questions}</td><td><code class="line">${esc(item.line ?? `- name: ${item.name}`)}</code></td></tr>`)
                 .join("")}</tbody></table></div>`
             : empty("No brand outside competitors.yaml was recommended in two answers or more.")
-        }${d.untracked.length ? `<p class="muted small" style="margin:12px 0 0">Not a competitor? <code>npx answerkit competitors --reject "Name"</code> and it isn't proposed again.</p>` : ""}${
+        }${d.untracked.length && d.commands ? `<p class="muted small" style="margin:12px 0 0">Not a competitor? <code>npx answerkit competitors --reject "Name"</code> and it isn't proposed again.</p>` : ""}${
           d.aliases.length
-            ? `<h3 style="margin-top:18px">Spellings that look like a tracked brand</h3><p class="muted">Add the right ones to the brand's aliases, so the answers that use them count; <code>npx answerkit competitors</code> lists them.</p><ul class="notes">${d.aliases.map((item) => `<li>${esc(`“${item.alias}” for ${item.brand}`)} <span class="muted">${esc(`(${item.answers} ${item.answers === 1 ? "answer" : "answers"})`)}</span></li>`).join("")}</ul>`
+            ? `<h3 style="margin-top:18px">Spellings that look like a tracked brand</h3><p class="muted">Add the right ones to the brand's aliases, so the answers that use them count${d.commands ? "; <code>npx answerkit competitors</code> lists them" : ""}.</p><ul class="notes">${d.aliases.map((item) => `<li>${esc(`“${item.alias}” for ${item.brand}`)} <span class="muted">${esc(`(${item.answers} ${item.answers === 1 ? "answer" : "answers"})`)}</span></li>`).join("")}</ul>`
             : ""
         }</div>` + saidHtml(d),
     ),
@@ -803,7 +803,7 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
         `<div><div class="q-rate"><b>${pct(question.you)}</b> <span class="muted">${esc(`${question.you.n} of ${question.you.of}`)}</span>${question.before ? `<div class="muted" style="font-size:12px">${esc(`before: ${question.before.n} of ${question.before.of}`)}</div>` : ""}</div><div class="q-dots">${dots}</div></div>` +
         `</summary><div class="q-body"><div class="q-facts">` +
         `<div><b>Named most here</b>${question.top.length ? question.top.map((item) => (item.you ? `<mark class="you-mark">${esc(item.name)}</mark> ${item.n}` : `${esc(item.name)} ${item.n}`)).join(" · ") : `<span class="muted">No brand named.</span>`}</div>` +
-        `<div><b>Plan piece aimed at it</b>${question.piece ? `${esc(question.piece.title)} <span class="muted">(${esc(question.piece.status)})</span>` : `<span class="muted">None yet. <code>npx answerkit plan</code> adds one when it's a gap.</span>`}</div>` +
+        `<div><b>Plan piece aimed at it</b>${question.piece ? `${esc(question.piece.title)} <span class="muted">(${esc(question.piece.status)})</span>` : `<span class="muted">None yet.${d.commands ? " <code>npx answerkit plan</code> adds one when it's a gap." : ""}</span>`}</div>` +
         `<div><b>Answers below</b>${esc(`The ${question.answers.length} from the latest check that asked it (${shortDay(question.latest)}); earlier checks are counted above.`)}</div>` +
         `</div>${question.answers.map((answer) => answerBlock(answer, markers)).join("")}</div></details>`
       );
@@ -885,7 +885,7 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
         ? `<div class="card"><div class="scroll"><table class="sortable tw"><thead><tr><th>Search</th><th class="n">Times</th><th>From the questions</th>${states ? "<th>For your site</th>" : ""}</tr></thead><tbody>${d.searches.rows
             .slice(0, 40)
             .map((row) => `<tr><td>“${esc(row.query)}”</td><td class="n">${row.times}</td><td>${row.questions.map((question) => `<div style="font-size:13px">${esc(question)}</div>`).join("")}</td>${states ? `<td>${row.state ? chip(SEARCH_STATE_LABELS[row.state]) : "–"}${row.detail ? `<div class="muted" style="font-size:12.5px;margin-top:4px">${esc(row.detail)}</div>` : ""}</td>` : ""}</tr>`)
-            .join("")}</tbody></table></div>${d.searches.rows.length > 40 ? `<p class="muted small" style="margin:12px 0 0">${esc(`The 40 run most; ${d.searches.rows.length - 40} more in the CSV (npx answerkit report --csv).`)}</p>` : ""}</div>`
+            .join("")}</tbody></table></div>${d.searches.rows.length > 40 ? `<p class="muted small" style="margin:12px 0 0">${esc(`The 40 run most; ${d.searches.rows.length - 40} more ${d.commands ? "in the CSV (npx answerkit report --csv)" : "not shown"}.`)}</p>` : ""}</div>`
         : empty("No searches kept in the period: only ChatGPT's answers say what it searched, and the kit keeps them from its answers on."),
     ),
   );
@@ -946,7 +946,7 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
       "From the add-ons that are on: the 28 days to the latest check, against the 28 before.",
       cards.length
         ? `<div class="grid2">${cards.join("")}</div>`
-        : empty("No add-on is on. Google Search, Google Analytics and Bing each add a card here once set up in answerkit.yaml; npx answerkit crawlers adds what AI crawlers fetched from your server logs."),
+        : empty(d.commands ? "No add-on is on. Google Search, Google Analytics and Bing each add a card here once set up in answerkit.yaml; npx answerkit crawlers adds what AI crawlers fetched from your server logs." : "No add-on is on. Google Search, Google Analytics and Bing each add a card here once connected."),
     ),
   );
 
@@ -966,14 +966,14 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
                     .join("")}</span></td><td>${esc(row.verdict)}</td></tr>`,
               )
               .join("")}</tbody></table></div>`
-          : empty("No page has gone live through the kit yet. npx answerkit published records one, and its re-checks follow.")
+          : empty(d.commands ? "No page has gone live through the kit yet. npx answerkit published records one, and its re-checks follow." : "No page has gone live yet. When one does, its re-checks follow.")
       }</div>` +
         `<div class="card"><h3>Fixes</h3>${
           d.done.fixes.length
             ? `<div class="scroll"><table class="tw"><thead><tr><th>Fix</th><th>Done</th><th>Counted on</th><th class="n">Clicks before</th><th class="n">After</th><th>So far</th></tr></thead><tbody>${d.done.fixes
                 .map((fix) => `<tr><td><b>${esc(fix.title)}</b></td><td style="white-space:nowrap">${esc(longDay(fix.done))}</td><td class="url">${esc(fix.where)}</td><td class="n">${fix.before ?? "–"}</td><td class="n">${fix.after ?? "–"}</td><td>${esc(fix.verdict)}</td></tr>`)
                 .join("")}</tbody></table></div>`
-            : empty("No fix marked done yet. npx answerkit fixes shows the queue.")
+            : empty(d.commands ? "No fix marked done yet. npx answerkit fixes shows the queue." : "No fix marked done yet.")
         }</div>`,
     ),
   );

@@ -498,6 +498,11 @@ and why, raises alerts and proposes the questions worth asking.
   against the monthly cap. `--track daily` (or days such as
   `monday,thursday`) quotes it first and changes only the `track:` line
   of answerkit.yaml, with `--yes`.
+- For a service running the kit for other people: `loadView(..., {
+  commands: false })` draws the report and its summary without the kit's
+  commands (`npx answerkit ...`), for readers who never type them; and
+  `runScheduled`'s `citedPages` sets how many cited pages are read after
+  a check (50 by default, 0 for none).
 - Fixed: tracking days closer than four days apart (daily, or Monday and
   Thursday) each get their check. A check in the last four days skipped
   the next tracking day, so `track: daily` checked about twice a week.

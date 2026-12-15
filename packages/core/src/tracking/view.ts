@@ -59,7 +59,15 @@ function readJson<T>(store: FileCheckStore, id: string, name: string): T | null 
 const readSearch = (store: FileCheckStore, id: string) => readJson<SearchConsoleData>(store, id, CHECK_FILES.searchConsole);
 
 /** What the report covers: the days up to the check (28 by default), and only one assistant, intent, topic or tag. */
-export type ReportOptions = { days?: number; assistant?: string | null; intent?: string | null; topic?: string | null; tag?: string | null };
+export type ReportOptions = {
+  days?: number;
+  assistant?: string | null;
+  intent?: string | null;
+  topic?: string | null;
+  tag?: string | null;
+  /** False: the report names none of the kit's commands (for a service's clients). */
+  commands?: boolean;
+};
 
 /** A workspace file the dashboard reads, or the fallback when it is missing or can't be read. */
 function attempt<T>(read: () => T, fallback: T): T {
@@ -153,6 +161,7 @@ export async function loadView(store: FileCheckStore, id: string, now = new Date
     tag: options.tag ?? null,
     now,
     ...workspaceInputs(workspace, now),
+    commands: options.commands !== false,
     plan: attempt(() => loadPlan(workspace), null),
     fixes: fixes.fixes,
     fixesMade: fixes.audit !== null,

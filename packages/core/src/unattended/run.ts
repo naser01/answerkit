@@ -99,6 +99,8 @@ export type RunOptions = {
   envFile?: string | null;
   /** Ask at most this many buyer questions (the first ones not paused) in a check. */
   questions?: number;
+  /** Read at most this many new cited pages after a check (default 50; 0 reads none). */
+  citedPages?: number;
   /**
    * Where approved pieces go and with which sign-ins, given by whoever runs
    * the kit (a service publishing for many sites), instead of answerkit.yaml's
@@ -209,7 +211,7 @@ async function runCheck(workspace: string, loaded: Workspace, startNew: boolean,
   // the assistants and gives no fetcher reads none.
   const fetcher = options.fetcher ?? (options.ask ? null : fetchPage);
   if (result.status === "done" && fetcher) {
-    const read = await readCheckPages(workspace, { records: await store.records(run.id), ownDomains: loaded.profile.domains }, { fetcher, log: options.log }).catch(() => null);
+    const read = await readCheckPages(workspace, { records: await store.records(run.id), ownDomains: loaded.profile.domains }, { fetcher, limit: options.citedPages, log: options.log }).catch(() => null);
     if (read) options.log?.(`Cited pages: ${read.read} read, ${read.refused} refused, ${read.failed} failed, ${read.kept} kept from earlier.`);
   }
   // Re-checks first, so the report's "what was done" sees their results.
