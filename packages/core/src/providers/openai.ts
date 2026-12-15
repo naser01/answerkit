@@ -1,6 +1,6 @@
 import { requireEnv } from "../env.ts";
 import { costUsd } from "../pricing.ts";
-import { dedupeCitations, sleep, type AskParams, type AskResult, type Usage } from "./types.ts";
+import { dedupeCitations, sleep, userLocation, type AskParams, type AskResult, type Usage } from "./types.ts";
 
 const API = "https://api.openai.com/v1/responses";
 
@@ -84,7 +84,7 @@ export async function ask(params: AskParams): Promise<AskResult> {
     model: params.model,
     input: params.question,
     ...(params.web === "tool"
-      ? { tools: [{ type: "web_search" }], include: ["web_search_call.action.sources"] }
+      ? { tools: [{ type: "web_search", ...(params.market ? { user_location: userLocation(params.market) } : {}) }], include: ["web_search_call.action.sources"] }
       : {}),
   });
   const latencyMs = Date.now() - started;

@@ -1,10 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import { extractionUsd } from "../pricing.ts";
-import type { AskResult } from "../providers/types.ts";
+import type { AskResult, Market } from "../providers/types.ts";
 import { NO_AI_OVERVIEW } from "../providers/dataforseo.ts";
-import { askOn, getSurface, SURFACES, typicalFor, worstCaseFor, type Surface } from "../surfaces.ts";
+import { askOn, getSurface, marketTaken, SURFACES, typicalFor, worstCaseFor, type Surface } from "../surfaces.ts";
 import type { Workspace } from "../workspace/load.ts";
-import { DEFAULT_EXTRACT_MODEL, extractMentions, matchBrand, nameKey, textNames, type Mention, type TrackedBrand } from "./mentions.ts";
+import { DEFAULT_EXTRACT_MODEL, extractMentions, matchBrand, nameKey, READING, textNames, TONES, type Mention, type TrackedBrand } from "./mentions.ts";
 import {
   CHECK_FORMAT,
   jobKey,
@@ -85,12 +85,15 @@ export function planFromWorkspace(workspace: Workspace, options: PlanOptions = {
     text: question.text,
     intent: question.intent,
     language: question.language,
+    ...(question.topic ? { topic: question.topic } : {}),
+    ...(question.tags?.length ? { tags: question.tags } : {}),
   }));
   const surfaces = options.surfaces ?? workspace.settings.assistants;
   const attempts = options.answers ?? workspace.settings.answersPerQuestion;
   const plan: PlanItem[] = surfaces.map((surface) => ({ surface, attempts, questions: questions.map((question) => question.id) }));
   const locale = { location: workspace.settings.keywords.location, language: workspace.settings.keywords.language ?? workspace.profile.languages[0]?.split("-")[0] ?? "en" };
-  return { questions, plan, brands: brandsFromWorkspace(workspace), locale };
+  const market = workspace.settings.market ?? null;
+  return { questions, plan, brands: brandsFromWorkspace(workspace), locale, ...(market ? { market } : {}) };
 }
 
 /** A new check's name: the day's date, with -2, -3 ... if that day already has one. */
@@ -121,6 +124,7 @@ export function createRun(params: {
   brands: TrackedBrand[];
   extractModel?: string;
   locale?: { location: string; language: string };
+  market?: Market | null;
   now?: Date;
 }): CheckRun {
   return {
@@ -136,6 +140,7 @@ export function createRun(params: {
     questions: params.questions,
     plan: params.plan,
     ...(params.locale ? { locale: params.locale } : {}),
+    ...(params.market ? { market: params.market } : {}),
   };
 }
 
@@ -318,7 +323,7 @@ export function matchMentions(mentions: Mention[], brands: TrackedBrand[], answe
     const key = nameKey(mention.name);
     const brand = matchBrand(key, brands);
     if (brand?.role === "self" && position === null) position = index + 1;
-    return {
+    const record: MentionRecord = {
       name: mention.name,
       key,
       kind: mention.kind ?? null,
@@ -327,6 +332,17 @@ export function matchMentions(mentions: Mention[], brands: TrackedBrand[], answe
       role: brand?.role ?? null,
       snippet: String(mention.snippet ?? "").slice(0, 280),
     };
+    // Tone and points are kept for tracked brands only, as the reading was asked.
+    if (brand && mention.tone !== undefined) {
+      record.tone = (TONES as readonly string[]).includes(mention.tone) ? (mention.tone as MentionRecord["tone"]) : null;
+      record.points = (mention.points ?? []).slice(0, 4).map((point) => ({
+        point: String(point.point ?? "").slice(0, 120),
+        theme: point.theme,
+        tone: point.tone,
+        quote: String(point.quote ?? "").slice(0, 240),
+      }));
+    }
+    return record;
   });
   const self = brands.filter((brand) => brand.role === "self" && brand.name);
   const named = position !== null || self.some((brand) => textNames(answerText, brand));
@@ -334,7 +350,7 @@ export function matchMentions(mentions: Mention[], brands: TrackedBrand[], answe
 }
 
 export type Asker = (surface: Surface, question: string) => Promise<AskResult>;
-export type Extractor = (params: { model: string; question: string; answer: string }) => Promise<{ mentions: Mention[]; costUsd: number; model?: string }>;
+export type Extractor = (params: { model: string; question: string; answer: string; brands: Pick<TrackedBrand, "name" | "aliases">[] }) => Promise<{ mentions: Mention[]; costUsd: number; model?: string }>;
 
 export type ProcessOptions = {
   /** USD this run may spend (see allowance()). Jobs that could cross it are not started. */
@@ -377,7 +393,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 export async function processCheck(store: CheckStore, id: string, options: ProcessOptions): Promise<ProcessResult> {
   const log = options.log ?? (() => {});
   const now = options.now ?? (() => new Date());
-  const ask: Asker = options.ask ?? ((surface, question) => askOn(surface, question, run.locale));
+  const ask: Asker = options.ask ?? ((surface, question) => askOn(surface, question, run.locale, run.market));
   // An AI Overview Google didn't show names nobody: no need to pay to read it.
   const extract = options.extract ?? ((params) => (params.answer === NO_AI_OVERVIEW ? Promise.resolve({ mentions: [], costUsd: 0, model: "none" }) : extractMentions(params)));
   const deadline = options.deadlineMs ? Date.now() + options.deadlineMs : Infinity;
@@ -442,7 +458,7 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
 
   async function parse(job: JobState, text: string) {
     const extraction = await call(job, "extract", extractMax, async (callRef) => {
-      const result = await extract({ model: extractModel, question: job.question.text, answer: text });
+      const result = await extract({ model: extractModel, question: job.question.text, answer: text, brands: run.brands });
       const matched = matchMentions(result.mentions, run.brands, text);
       await store.addExtraction(id, {
         call: callRef,
@@ -450,6 +466,7 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
         at: now().toISOString(),
         model: result.model ?? extractModel,
         costUsd: result.costUsd,
+        reading: READING,
         ...matched,
       });
       return { costUsd: result.costUsd, ...matched };
@@ -510,6 +527,7 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
               costSource: answer.costSource,
               latencyMs: answer.latencyMs,
               raw: answer.raw,
+              ...(run.market && marketTaken(surface) ? { market: run.market } : {}),
             });
             return answer;
           });

@@ -6,16 +6,19 @@ import { buildReport, countedRows, type Report } from "../tracking/report.ts";
 import type { SearchConsoleData } from "../tracking/search-console.ts";
 import { loadWorkspace } from "../workspace/load.ts";
 import { latestAudit } from "../audit/audit.ts";
-import { auditRefreshes, changedFacts, gapsFromReport, searchOpportunities } from "./gaps.ts";
+import { loadView } from "../tracking/view.ts";
+import { auditRefreshes, changedFacts, gapsFromReport, placementsFromGaps, searchesForPlan, searchOpportunities, withPlacements } from "./gaps.ts";
 import { loadPlan, rank, refreshPlan, savePlan, schedule, WEEKDAYS, type Pace, type Piece, type Plan, type PieceStatus } from "./plan.ts";
 import { sitePages, type OwnPage } from "./research.ts";
 
 /**
  * `answerkit plan`: the content plan from everything the workspace knows:
  * the latest check's gaps (questions where AI doesn't name you, sites it
- * relies on), Google searches just off the first page and slipping pages
- * (when checks carry Search Console data), and facts that changed while
- * your pages still state the old ones.
+ * relies on, and the cited pages, as read, that name competitors and not
+ * you), the searches assistants ran where you have nothing, Google
+ * searches just off the first page and slipping pages (when checks carry
+ * Search Console data), and facts that changed while your pages still
+ * state the old ones.
  */
 
 /** The latest check with counted answers, and Search Console data from it and the one before. */
@@ -56,10 +59,29 @@ export async function makePlan(workspace: string, options: { now?: Date } = {}) 
   const current = loaded.facts.filter((fact) => fact.status !== "never-claim").map((fact) => ({ section: fact.section, text: fact.text }));
   const pages = sitePages(workspace);
   const facts = previous ? changedFacts(previous.facts, current).map((change) => ({ change, pages: pagesStating(change.markers, pages) })).filter((item) => item.pages.length) : [];
+  // What reading the whole answer found, over the report's period: pages to get named on, and searches with nothing of yours.
+  let tracked: Awaited<ReturnType<typeof loadView>> = null;
+  if (report) {
+    try {
+      tracked = await loadView(new FileCheckStore(workspace), report.check.id, options.now ?? new Date());
+    } catch {
+      tracked = null;
+    }
+  }
+  const runAt = report ? new Date(report.check.finishedAt ?? report.check.createdAt).toISOString() : "";
+  const placements = report && tracked ? placementsFromGaps(tracked.dashboard.sources.gaps, { runId: report.check.id, runAt, brand: report.brand.name }) : [];
+  const brandWords = [loaded.profile.name, ...loaded.profile.aliases, ...loaded.profile.domains.map((domain) => domain.split(".")[0])].filter(Boolean);
 
   const result = refreshPlan(
     previous,
-    { gaps: report ? gapsFromReport(report) : [], search: searchOpportunities(searchNow, searchBefore), facts, topics: loadTopics(workspace).topics, audit: auditRefreshes(latestAudit(workspace)?.result ?? null) },
+    {
+      gaps: report ? withPlacements(gapsFromReport(report), placements) : [],
+      search: searchOpportunities(searchNow, searchBefore),
+      facts,
+      topics: loadTopics(workspace).topics,
+      audit: auditRefreshes(latestAudit(workspace)?.result ?? null),
+      searches: tracked ? searchesForPlan(tracked.dashboard.searches.rows, brandWords) : [],
+    },
     { pace: loaded.settings.content, check: report?.check.id ?? previous?.basedOn.check ?? null, facts: current, now: options.now },
   );
   savePlan(workspace, result.plan, planMarkdown(result.plan, loaded.profile.name || "your business", options.now));

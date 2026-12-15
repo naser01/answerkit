@@ -145,6 +145,61 @@ describe("report, answers and doctor on a stored check", () => {
   });
 });
 
+describe("kind, competitors, statements and reparse on a stored check", () => {
+  const project = workspace("a20");
+  const dir = path.join(project, "answerkit");
+  const checks = path.join(dir, "checks", "2026-11-30");
+  fs.mkdirSync(checks, { recursive: true });
+  for (const file of fs.readdirSync(PARITY)) fs.copyFileSync(path.join(PARITY, file), path.join(checks, file));
+  const tracking = () => fs.readFileSync(path.join(dir, "tracking.yaml"), "utf8");
+
+  test("kind reads a site's kind and keeps a correction in tracking.yaml", () => {
+    assert.match(run(project, "kind", "www.g2.com").out, /www\.g2\.com: Reviews and directories\./);
+    assert.match(run(project, "kind", "https://www.reddit.com/r/x/comments/abc/which_tool/").out, /Forums and communities; the page: discussion\./);
+    const set = run(project, "kind", "listly.example", "news");
+    assert.equal(set.code, 0, set.err);
+    assert.match(set.out, /Kept in tracking\.yaml: listly\.example is News and magazines/);
+    assert.match(tracking(), /kinds:\n  sites:\n    listly\.example: news/);
+    assert.equal(run(project, "kind", "listly.example", "blog").code, 2);
+    assert.equal(run(project, "kind").code, 2);
+  });
+
+  test("competitors proposes, and a rejection is remembered", () => {
+    const listed = JSON.parse(run(project, "competitors", "--json").out);
+    assert.ok(Array.isArray(listed.untracked) && Array.isArray(listed.aliases));
+    const rejected = run(project, "competitors", "--reject", "Dynamo");
+    assert.equal(rejected.code, 0, rejected.err);
+    assert.match(rejected.out, /Dynamo isn't a competitor\. It won't be proposed again\./);
+    assert.match(run(project, "competitors", "--reject", "dynamo").out, /already turned down/);
+    assert.match(tracking(), /not_competitors:\n  - Dynamo/);
+    assert.equal(run(project, "competitors", "--alias", "Nothing Like It").code, 2);
+  });
+
+  test("statements: nothing read for points yet, and a number out of range is refused", () => {
+    assert.match(run(project, "statements").out, /No answer in the period was read for the points made about you\. Read them: npx answerkit reparse/);
+    assert.deepEqual(JSON.parse(run(project, "statements", "--json").out).proposed, []);
+    assert.equal(run(project, "statements", "--reject", "1").code, 2);
+  });
+
+  test("reparse quotes the reading and spends nothing without --yes, or without a key", () => {
+    const quote = JSON.parse(run(project, "reparse", "--json").out);
+    // Every stored answer: the 24 read before, and the one whose reading failed.
+    assert.equal(quote.quote.answers, 25);
+    assert.ok(quote.quote.maxUsd > 0 && quote.quote.maxUsd < 1);
+    assert.match(run(project, "reparse").out, /nothing is asked again[\s\S]*Nothing has been spent\. To start: npx answerkit reparse --yes/);
+    const keyless = run(project, "reparse", "--yes");
+    assert.notEqual(keyless.code, 0);
+    assert.match(keyless.err + keyless.out, /needs OPENAI_API_KEY or OPENROUTER_API_KEY/);
+    assert.equal(run(project, "reparse", "2025-01-01").code, 2);
+    assert.equal(fs.readFileSync(path.join(checks, "mentions.jsonl"), "utf8"), fs.readFileSync(path.join(PARITY, "mentions.jsonl"), "utf8"));
+  });
+
+  test("report --topic and --tag must name one questions.yaml has", () => {
+    assert.equal(run(project, "report", "--topic", "nope").code, 2);
+    assert.equal(run(project, "report", "--tag", "nope").code, 2);
+  });
+});
+
 describe("audit", () => {
   test("needs a site, an http(s) address and a sensible page limit", () => {
     const project = fresh("audit");

@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { BRAND, COLORS, tokensCss, WORDMARK } from "../brand.ts";
 import { barRows, CHART_INK, chartEscape as esc, lineChart, mixColor, sparkline } from "./charts.ts";
 import { longDay, type AnswerView, type Cell, type Dashboard, type Figure, type Moved, type Tally, type TodoItem } from "./dashboard.ts";
+import { PAGE_KIND_LABELS } from "./kinds.ts";
+import { SEARCH_STATE_LABELS } from "./search-states.ts";
 
 /* ---------------------------------------------------------------
    The dashboard report: one file, nothing fetched, readable with
@@ -130,6 +132,59 @@ function fontFaces() {
 
 const chip = (text: string, cls = "") => `<span class="chip${cls ? ` ${cls}` : ""}">${esc(text)}</span>`;
 const empty = (text: string) => `<p class="muted none">${esc(text)}</p>`;
+
+const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+/** What the answers say about you, point by point with their words; one line for each competitor. */
+function saidHtml(d: Dashboard) {
+  if (!d.said.length) return "";
+  const you = d.said.find((item) => item.you);
+  const rivals = d.said.filter((item) => !item.you && item.judged);
+  const partly = d.reading.toned < d.reading.answers ? ` ${d.reading.toned} of the period's ${d.reading.answers} answers were read for tone; \`npx answerkit reparse\` reads the rest.` : "";
+  return (
+    `<div class="card" style="margin-top:12px"><h3>What the answers say</h3><p class="muted">${esc(`The points answers make about each brand, with their own words. Sentiment is the favourable share of the answers that judge a brand at all.${partly}`)}</p>` +
+    (you
+      ? `<h3 style="font-size:15px;margin-top:14px">About you${you.judged ? ` <span class="muted" style="font-weight:400">${esc(`favourable in ${you.favourable} of ${you.judged}`)}</span>` : ""}</h3>${
+          you.points.length
+            ? `<ul class="said">${you.points.map((point) => `<li class="t-${esc(point.tone)}"><b>${esc(point.point)}</b> <span class="muted" style="font-size:12.5px">${esc(`${point.theme} · ${point.tone} · ${point.n} ${point.n === 1 ? "answer" : "answers"}`)}</span>${point.quotes.map((quote) => `<q title="${esc(`${quote.assistant}, asked “${quote.question}”`)}">${esc(quote.quote)}</q>`).join("")}</li>`).join("")}</ul>`
+            : empty("No answer read for tone says anything about you.")
+        }`
+      : "") +
+    (rivals.length
+      ? `<h3 style="font-size:15px;margin-top:16px">About competitors</h3><ul class="notes">${rivals.map((item) => `<li><b>${esc(item.brand)}</b> ${esc(`${Math.round((100 * item.favourable) / item.judged)} (favourable in ${item.favourable} of ${item.judged})`)}${item.points.length ? `<span class="muted">: ${esc(item.points.slice(0, 3).map((point) => `${point.point} (${point.n})`).join("; "))}</span>` : ""}</li>`).join("")}</ul>`
+      : "") +
+    `</div>`
+  );
+}
+
+/** Pages that name competitors and not you, by gap score, with the move for each. */
+function gapsHtml(d: Dashboard) {
+  const read = d.sources.read;
+  const status = read
+    ? `${read.read} cited ${read.read === 1 ? "page" : "pages"} read${read.refused ? `; ${read.refused} wouldn't be read` : ""}${read.failed ? `; ${read.failed} couldn't be fetched` : ""}${read.unread ? `; ${read.unread} cited often and not read yet (npx answerkit gaps)` : ""}.`
+    : "";
+  if (!read) return `<div class="card" style="margin-top:12px"><h3>Where competitors are named and you aren't</h3>${empty("The pages cited haven't been read yet, so it isn't known which name you. npx answerkit gaps reads the 50 cited most, free.")}</div>`;
+  return (
+    `<div class="card" style="margin-top:12px"><h3>Where competitors are named and you aren't</h3><p class="muted">${esc(`Pages cited for your questions that name a competitor and not you, by gap score: the competitors named in the answers citing the page that don't name you, added up (as Peec counts it). ${status}`)}</p>` +
+    (d.sources.gaps.length
+      ? `<div class="scroll"><table class="sortable tw"><thead><tr><th>Page</th><th>Kind</th><th class="n">Answers</th><th class="n">Questions</th><th>It names</th><th class="n">Gap score</th><th>The move</th></tr></thead><tbody>${d.sources.gaps
+          .map((gap) => `<tr><td><div class="url">${esc(gap.url)}</div>${gap.title ? `<div class="muted" style="font-size:12.5px">${esc(gap.title)}</div>` : ""}</td><td>${chip(PAGE_KIND_LABELS[gap.kind] ?? gap.kind)}</td><td class="n">${gap.answers}</td><td class="n">${gap.questions}</td><td>${esc(gap.names.join(", "))} <span class="not-you">not you</span></td><td class="n">${gap.score}</td><td>${esc(gap.move.charAt(0).toUpperCase() + gap.move.slice(1))}</td></tr>`)
+          .join("")}</tbody></table></div>`
+      : empty("No page read names a competitor without naming you."))
+    + `</div>`
+  );
+}
+
+/** Wrong statements proposed by rules, to confirm or turn down. */
+function proposedHtml(d: Dashboard) {
+  if (!d.proposed?.length) return "";
+  return (
+    `<div class="card" style="margin-top:12px"><h3>Proposed, to check</h3><p class="muted">Prices, numbers and product names said about you that facts.md doesn't have, or has differently. A rule found them; nothing is wrong until you or your agent confirm it: <code>npx answerkit statements</code>.</p><div class="scroll"><table class="tw"><thead><tr><th>Assistant</th><th>It said</th><th>Why it's proposed</th><th>Probably from</th></tr></thead><tbody>${d.proposed
+      .slice(0, 20)
+      .map((item) => `<tr><td><b>${esc(item.assistant)}</b><div class="muted" style="font-size:12.5px">${esc(item.question)}</div><div class="muted" style="font-size:12px">${esc(shortDay(item.day))}</div></td><td>“${esc(item.says)}”</td><td>${esc(item.why)}${item.fact ? `<div class="muted" style="font-size:12.5px">${esc(item.fact)}</div>` : ""}</td><td>${item.source ? `<span class="url">${esc(item.source)}</span>` : "–"}</td></tr>`)
+      .join("")}</tbody></table></div></div>`
+  );
+}
 
 function section(id: string, title: string, lede: string, body: string) {
   return `<section id="${id}" class="block"><h2>${esc(title)}</h2>${lede ? `<p class="lede">${lede}</p>` : ""}${body}</section>`;
@@ -386,6 +441,15 @@ dl.defs{display:grid;grid-template-columns:minmax(140px,200px) 1fr;gap:10px 18px
 dl.defs dt{font-weight:600}
 dl.defs dd{margin:0;color:var(--color-ink-soft)}
 ul.notes{margin:0;padding-left:18px;color:var(--color-ink-soft)}
+.said{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.said li{border-left:3px solid var(--color-stone);padding:2px 0 2px 12px}
+.said li.t-favourable{border-left-color:#00b894}
+.said li.t-unfavourable{border-left-color:#ec4647}
+.said q{display:block;font-size:13px;color:var(--color-ink-soft);margin-top:3px;quotes:"“" "”"}
+.said q::before{content:open-quote}.said q::after{content:close-quote}
+.not-you{color:var(--color-ink-muted);font-size:12.5px;white-space:nowrap}
+tr.topic-row td{font-weight:600;font-size:12.5px;letter-spacing:.02em;color:var(--color-ink-soft);background:var(--color-porcelain);padding-top:10px}
+code.line{white-space:pre;display:inline-block}
 ul.notes li{margin:5px 0}
 footer{margin-top:64px;padding-top:20px;border-top:1px solid var(--color-stone);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;color:var(--color-ink-muted);font-size:13px}
 @media (max-width:1000px){.figs{grid-template-columns:repeat(var(--rest,4),minmax(0,1fr))}.fig-hero{grid-column:1/-1}}
@@ -585,10 +649,14 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
         `<div class="card"><h3>Named often, not tracked</h3>${
           d.untracked.length
             ? `<p class="muted">Recommended in two answers or more and not in competitors.yaml. Add the ones that are your competitors, so they get their own line.</p><div class="scroll"><table class="tw-s"><thead><tr><th>Brand</th><th class="n">Recommended in</th><th class="n">Named in</th><th class="n">Questions</th><th>To track it, in competitors.yaml</th></tr></thead><tbody>${d.untracked
-                .map((item) => `<tr><td>${esc(item.name)}</td><td class="n">${item.recommended}</td><td class="n">${item.named}</td><td class="n">${item.questions}</td><td><code>${esc(`- name: ${item.name}`)}</code></td></tr>`)
+                .map((item) => `<tr><td>${esc(item.name)}${item.aliases?.length ? `<div class="muted" style="font-size:12px">${esc(`also written ${item.aliases.join(", ")}`)}</div>` : ""}</td><td class="n">${item.recommended}</td><td class="n">${item.named}</td><td class="n">${item.questions}</td><td><code class="line">${esc(item.line ?? `- name: ${item.name}`)}</code></td></tr>`)
                 .join("")}</tbody></table></div>`
             : empty("No brand outside competitors.yaml was recommended in two answers or more.")
-        }</div>`,
+        }${d.untracked.length ? `<p class="muted small" style="margin:12px 0 0">Not a competitor? <code>npx answerkit competitors --reject "Name"</code> and it isn't proposed again.</p>` : ""}${
+          d.aliases.length
+            ? `<h3 style="margin-top:18px">Spellings that look like a tracked brand</h3><p class="muted">Add the right ones to the brand's aliases, so the answers that use them count; <code>npx answerkit competitors</code> lists them.</p><ul class="notes">${d.aliases.map((item) => `<li>${esc(`“${item.alias}” for ${item.brand}`)} <span class="muted">${esc(`(${item.answers} ${item.answers === 1 ? "answer" : "answers"})`)}</span></li>`).join("")}</ul>`
+            : ""
+        }</div>` + saidHtml(d),
     ),
   );
 
@@ -625,7 +693,7 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
       `How often each assistant named you for each question, over the period. Darker means named more often; hover a cell for the brand named most there.${d.totals.branded.questions && !d.totals.branded.counted ? " Questions that name you come last and aren't in the totals." : ""}`,
       d.grid.rows.length
         ? `<div class="card" style="padding:0"><div class="scroll"><table class="heat-table"><thead><tr><th class="q-col">Question</th>${d.grid.assistants.map((name) => `<th class="n">${esc(name)}</th>`).join("")}<th class="n">All</th></tr></thead><tbody>${d.grid.rows
-            .map((row) => `<tr><td class="q-col"><a href="#${esc(row.id)}" style="color:inherit;text-decoration:none">${esc(row.text)}</a>${row.branded ? ` ${chip("branded")}` : ""}</td>${row.cells.map((cell, index) => heatCell(cell, d.grid.assistants[index])).join("")}${heatCell(row.all, "All assistants")}</tr>`)
+            .map((row, index, rows) => `${row.topic && !row.branded && row.topic !== rows[index - 1]?.topic ? `<tr class="topic-row"><td colspan="${d.grid.assistants.length + 2}">${esc(row.topic)}</td></tr>` : ""}<tr><td class="q-col"><a href="#${esc(row.id)}" style="color:inherit;text-decoration:none">${esc(row.text)}</a>${row.branded ? ` ${chip("branded")}` : ""}</td>${row.cells.map((cell, index) => heatCell(cell, d.grid.assistants[index])).join("")}${heatCell(row.all, "All assistants")}</tr>`)
             .join("")}</tbody><tfoot><tr><td class="q-col">${d.totals.branded.questions && !d.totals.branded.counted ? "All, without branded" : "All questions"}</td>${d.grid.totals.map((cell, index) => heatCell(cell, d.grid.assistants[index])).join("")}${heatCell(d.grid.all, "Everything counted")}</tr></tfoot></table></div></div><div class="scale">Named in none ${scale} all of the answers</div>`
         : empty("No answers in the period."),
     ),
@@ -638,16 +706,18 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
     ["named", "Named you at least once"],
     ["not-named", "Never named you"],
     ...intents.map((intent): [string, string] => [`intent-${intent.replace(/\s+/g, "-")}`, `Intent: ${intent}`]),
+    ...[...new Set(d.questions.map((question) => question.topic).filter((topic): topic is string => Boolean(topic)))].map((topic): [string, string] => [`topic-${slug(topic)}`, `Topic: ${topic}`]),
+    ...[...new Set(d.questions.flatMap((question) => question.tags))].map((tag): [string, string] => [`tag-${slug(tag)}`, `Tag: ${tag}`]),
   ];
   const questionHtml = d.questions
     .map((question) => {
-      const filter = [question.you.n ? "named" : "not-named", question.intent ? `intent-${question.intent.replace(/\s+/g, "-")}` : ""].filter(Boolean).join(" ");
+      const filter = [question.you.n ? "named" : "not-named", question.intent ? `intent-${question.intent.replace(/\s+/g, "-")}` : "", question.topic ? `topic-${slug(question.topic)}` : "", ...question.tags.map((tag) => `tag-${slug(tag)}`)].filter(Boolean).join(" ");
       const dots = question.byAssistant
         .map((cell, index) => `<i title="${esc(`${d.grid.assistants[index]}: ${cell.of ? `${cell.n} of ${cell.of}` : "not asked"}`)}" style="background:${cell.of ? (cell.n ? heatFill(cell.n / cell.of) : "#ebe9e2") : "transparent"}"></i>`)
         .join("");
       return (
         `<details class="q" id="${esc(question.id)}" data-text="${esc(question.text.toLowerCase())}" data-filter="${esc(filter)}"><summary>` +
-        `<div><div class="q-text">${esc(question.text)}</div><div class="q-chips">${question.intent ? chip(question.intent) : ""}${question.branded ? `<span class="chip" title="Names your brand, so counted apart from the headline">branded</span>` : ""}</div></div>` +
+        `<div><div class="q-text">${esc(question.text)}</div><div class="q-chips">${question.topic ? chip(question.topic) : ""}${question.intent ? chip(question.intent) : ""}${question.tags.map((tag) => chip(`#${tag}`)).join("")}${question.branded ? `<span class="chip" title="Names your brand, so counted apart from the headline">branded</span>` : ""}</div></div>` +
         `<div><div class="q-rate"><b>${pct(question.you)}</b> <span class="muted">${esc(`${question.you.n} of ${question.you.of}`)}</span>${question.before ? `<div class="muted" style="font-size:12px">${esc(`before: ${question.before.n} of ${question.before.of}`)}</div>` : ""}</div><div class="q-dots">${dots}</div></div>` +
         `</summary><div class="q-body"><div class="q-facts">` +
         `<div><b>Named most here</b>${question.top.length ? question.top.map((item) => (item.you ? `<mark class="you-mark">${esc(item.name)}</mark> ${item.n}` : `${esc(item.name)} ${item.n}`)).join(" · ") : `<span class="muted">No brand named.</span>`}</div>` +
@@ -698,10 +768,11 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
           ? `<div class="card"><h3>Pages cited most</h3><div class="scroll"><table class="sortable tw"><thead><tr><th>Page</th><th class="n">Answers</th><th class="n">They name you</th><th class="n">Questions</th>${pageExtras ? "<th>Kind</th><th>Names</th><th>The move</th>" : ""}</tr></thead><tbody>${d.sources.pages
               .map(
                 (row) =>
-                  `<tr class="${row.own ? "you-row" : ""}"><td><div class="url">${esc(row.url)}</div>${row.title ? `<div class="muted" style="font-size:12.5px">${esc(row.title)}</div>` : ""}</td><td class="n">${row.answers}</td><td class="n" data-v="${row.named}">${esc(`${row.named} of ${row.answers}`)}</td><td class="n">${row.questions}</td>${pageExtras ? `<td>${row.kind ? chip(row.kind) : "–"}</td><td>${row.names ? esc(row.names.join(", ")) : "–"}</td><td>${row.move ? esc(row.move) : "–"}</td>` : ""}</tr>`,
+                  `<tr class="${row.own ? "you-row" : ""}"><td><div class="url">${esc(row.url)}</div>${row.title ? `<div class="muted" style="font-size:12.5px">${esc(row.title)}</div>` : ""}</td><td class="n">${row.answers}</td><td class="n" data-v="${row.named}">${esc(`${row.named} of ${row.answers}`)}</td><td class="n">${row.questions}</td>${pageExtras ? `<td>${row.kind ? chip(PAGE_KIND_LABELS[row.kind] ?? row.kind) : "–"}</td><td>${row.status === "refused" ? `<span class="muted">wouldn't be read</span>` : row.names ? (row.names.length ? `${esc(row.names.join(", "))}${!row.own && !row.names.includes(d.brand.name) ? ` <span class="not-you">not you</span>` : ""}` : `<span class="muted">no tracked brand</span>`) : "–"}</td><td>${row.move ? esc(row.move) : "–"}</td>` : ""}</tr>`,
               )
               .join("")}</tbody></table></div></div>`
           : "") +
+        gapsHtml(d) +
         `<div class="grid2" style="margin-top:12px"><div class="card"><h3>Your pages, cited or read</h3><p class="muted">Read: a page ChatGPT opened while searching, whether or not it cited it.</p>${
           d.sources.own.length
             ? `<div class="scroll"><table class="tw-s"><thead><tr><th>Page</th><th class="n">Cited</th><th class="n">Read</th><th class="n">Questions</th></tr></thead><tbody>${d.sources.own
@@ -731,7 +802,7 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
       d.searches.rows.length
         ? `<div class="card"><div class="scroll"><table class="sortable tw"><thead><tr><th>Search</th><th class="n">Times</th><th>From the questions</th>${states ? "<th>For your site</th>" : ""}</tr></thead><tbody>${d.searches.rows
             .slice(0, 40)
-            .map((row) => `<tr><td>“${esc(row.query)}”</td><td class="n">${row.times}</td><td>${row.questions.map((question) => `<div style="font-size:13px">${esc(question)}</div>`).join("")}</td>${states ? `<td>${row.state ? chip(row.state) : "–"}</td>` : ""}</tr>`)
+            .map((row) => `<tr><td>“${esc(row.query)}”</td><td class="n">${row.times}</td><td>${row.questions.map((question) => `<div style="font-size:13px">${esc(question)}</div>`).join("")}</td>${states ? `<td>${row.state ? chip(SEARCH_STATE_LABELS[row.state]) : "–"}${row.detail ? `<div class="muted" style="font-size:12.5px;margin-top:4px">${esc(row.detail)}</div>` : ""}</td>` : ""}</tr>`)
             .join("")}</tbody></table></div>${d.searches.rows.length > 40 ? `<p class="muted small" style="margin:12px 0 0">${esc(`The 40 run most; ${d.searches.rows.length - 40} more in the CSV (npx answerkit report --csv).`)}</p>` : ""}</div>`
         : empty("No searches kept in the period: only ChatGPT's answers say what it searched, and the kit keeps them from its answers on."),
     ),
@@ -743,13 +814,13 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
       "statements",
       "Wrong statements",
       "What answers said about you that your fact base contradicts. Nothing is marked wrong by a model alone: your agent checks the answers that name you against facts.md.",
-      d.statements === null
+      (d.statements === null
         ? empty("Not reviewed yet: ask your agent to check the answers that name you against facts.md (the answerkit-tracking skill).")
         : !d.statements.length
           ? empty("Reviewed: no answer said anything about you that your fact base contradicts.")
           : `<div class="card"><div class="scroll"><table class="tw"><thead><tr><th>Assistant</th><th>It said</th><th>Your fact base</th><th>Kind</th></tr></thead><tbody>${d.statements
               .map((statement) => `<tr><td><b>${esc(statement.assistant)}</b><div class="muted" style="font-size:12.5px">${esc(statement.question)}</div><div class="muted" style="font-size:12px">${esc(shortDay(statement.day))}</div></td><td>“${esc(statement.says)}”</td><td>${esc(statement.fact)}</td><td>${esc(statement.kind)}</td></tr>`)
-              .join("")}</tbody></table></div></div>`,
+              .join("")}</tbody></table></div></div>`) + proposedHtml(d),
     ),
   );
 

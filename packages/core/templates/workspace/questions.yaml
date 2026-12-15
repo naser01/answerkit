@@ -7,6 +7,8 @@
 #   intent    recommendation, comparison, alternatives, pricing or problem
 #   language  optional; a code such as en or ar (defaults to your first language)
 #   source    optional; where the question came from
+#   topic     optional; one topic, to group questions in the report
+#   tags      optional; a list of tags, such as [shortlist, uk]
 #
 # For example:
 #
@@ -16,5 +18,7 @@
 #     source: "sales call notes, November"
 #   - text: "How much does bookkeeping cost for a startup in the UAE?"
 #     intent: pricing
+#     topic: pricing
+#     tags: [startups]
 
 questions: []

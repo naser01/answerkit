@@ -14,6 +14,7 @@ import { extractRoute } from "../tracking/mentions.ts";
 import { buildReport } from "../tracking/report.ts";
 import { reportHtml, reportMarkdown } from "../tracking/render.ts";
 import { ageInDays, allowance, askedQuestions, createRun, jobStates, localDay, mergeRun, monthStart, newCheckId, planFromWorkspace, processCheck, type Asker, type Extractor } from "../tracking/run.ts";
+import { readCheckPages } from "../tracking/cited-pages.ts";
 import { loadView } from "../tracking/view.ts";
 import { fetchExtras } from "../addons/extras.ts";
 import { appendLog, FILES } from "../workspace/files.ts";
@@ -193,6 +194,13 @@ async function runCheck(workspace: string, loaded: Workspace, startNew: boolean,
   // Search and visit numbers from the add-ons that are set up, then the report, with published pieces' before and after.
   const extras = result.status === "done" ? await fetchExtras(store, run.id, loaded.settings, { now }) : [];
   for (const line of extras) options.log?.(line);
+  // The pages the answers cite most, read for who they name (free; at most 50, kept a month). A test that fakes
+  // the assistants and gives no fetcher reads none.
+  const fetcher = options.fetcher ?? (options.ask ? null : fetchPage);
+  if (result.status === "done" && fetcher) {
+    const read = await readCheckPages(workspace, { records: await store.records(run.id), ownDomains: loaded.profile.domains }, { fetcher, log: options.log }).catch(() => null);
+    if (read) options.log?.(`Cited pages: ${read.read} read, ${read.refused} refused, ${read.failed} failed, ${read.kept} kept from earlier.`);
+  }
   // Re-checks first, so the report's "what was done" sees their results.
   const published = await recheckStatus(workspace, now);
   const view = await loadView(store, run.id, now);

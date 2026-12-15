@@ -100,10 +100,44 @@ Commands:
       --period <days> The days it covers, such as 7, 28 or 90 (default: 28)
       --assistant <key>  Only one assistant
       --intent <intent>  Only questions with this intent
+      --topic <topic>    Only questions with this topic (questions.yaml)
+      --tag <tag>        Only questions with this tag
       --summary       Also write a one-page summary, for email
       --csv           Also write the answers, brands, questions, sources and
                       searches as CSV
       --json          Print the report data as JSON
+  gaps [check]    Read the pages the answers cite most (free; at most 50 new
+                  ones a check, kept a month) and show where competitors are
+                  named and you aren't, with the move for each.
+      --pages <n>     At most n new pages, 0 to 50 (default: 50)
+      --json          Print what was read and the gaps as JSON
+  kind <address> [kind]
+                  Say what kind a site or page is, or correct it (kept in
+                  tracking.yaml). Sites: yours, competitor, reviews, forums,
+                  news, reference, social, edu, company, other. Pages: home,
+                  product, pricing, comparison, best-of, alternatives,
+                  review, discussion, how-to, article, documentation.
+  competitors     Brands the answers recommend that you don't track, and
+                  spellings that look like a tracked brand's.
+      --add <name>    Add one to competitors.yaml
+      --alias <spelling>  Add a proposed spelling to its brand's aliases
+      --reject <name> Not a competitor ("A = B": not one brand); remembered
+      --json          Print the proposals as JSON
+  statements [check]
+                  Wrong statements proposed by rules: prices, numbers and
+                  product names said about you that facts.md doesn't have,
+                  or has differently. Nothing is wrong until confirmed.
+      --add <n>       Confirm proposal n into the check's statements.yaml
+      --reject <n>    Not wrong; remembered in tracking.yaml
+      --json          Print the proposals as JSON
+  reparse [check...]
+                  Read stored answers again with this kit's reading (tone
+                  and the points made about each brand): the reading call
+                  only, nothing asked again. Without --yes it only shows
+                  what that would cost.
+      --all           Every answer, not only those read by an older kit
+      --yes           Spend, within the caps in answerkit.yaml
+      --json          Print the quote (or the result) as JSON
   answers [check] Print a check's answers, for reading or review.
       --named         Only answers that name you
       --question <n>  Only question n (as numbered in questions.yaml)

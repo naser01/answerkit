@@ -18,10 +18,44 @@ Its measures, for the business and each competitor:
 - **First place**: answers that name the brand first.
 - **Recommended**: answers that present it as something to hire or buy.
 - **Your site cited**: answers citing one of the business's domains.
+- **Sentiment**: of the answers that judge the brand (favourable,
+  unfavourable or mixed), the share that are favourable, 0 to 100.
+  Neutral answers are left out. Only answers read for tone count: older
+  checks need `npx answerkit reparse`, and the figure says how many were.
 
 Its first part, "What to do next", lists what the kit found worth doing,
 biggest first, each with the evidence and the command; use it for step 5
 below. In the questions grid, each question opens to its answers.
+
+The dashboard also shows:
+
+- **What the answers say.** The points made about the business and each
+  competitor (price, features, ease, support, audience, trust,
+  weaknesses), each with how many answers made it and the answer's own
+  words.
+- **Kinds of sites and pages.** Each cited site is the business's, a
+  competitor's, another company's, reviews and directories, forums, news,
+  reference, social, education or other; each page a home page, product,
+  pricing, comparison, "best of" list, alternatives, review, discussion,
+  how-to, article or documentation. Read by rules: correct a wrong one
+  with `npx answerkit kind <address> <kind>`.
+- **Where competitors are named and you aren't.** Cited pages, as read,
+  that name a competitor and not the business, by gap score: for each
+  answer citing the page that doesn't name the business, the competitors
+  it names, added up. Each comes with its move: get listed (a list or a
+  directory), answer in the thread (a forum), pitch the writer (news),
+  correct the entry (reference), or write the better page (a
+  competitor's own page).
+- **The searches behind the answers.** What ChatGPT searched to answer,
+  and for each search: the business's site cited, Google shows it
+  (Search Console), it has a page Google doesn't show for it (the audit's
+  crawl), or nothing yet.
+- **Topics.** Where `questions.yaml` gives questions a `topic`, the rate
+  per topic; `--topic` and `--tag` report on one.
+- **Wrong statements, proposed.** A price, number or product name said
+  about the business that `facts.md` doesn't have, or has differently,
+  with the cited page it probably came from. Confirm or turn each down
+  with `npx answerkit statements`; none is wrong until confirmed.
 
 The sections below are the check's own report, in the Markdown and the
 JSON's `report`.
@@ -64,6 +98,12 @@ Write for the owner, not for an analyst. Three to five sentences:
 5. The one or two next steps most likely to help, with the evidence:
    - a question with 0 named and clear rivals: a page that answers that
      question directly;
+   - a page that leads "where competitors are named and you aren't":
+     its move, named plainly ("ask listly's editor to add you; it's
+     cited in 4 answers to 3 questions");
+   - a search the assistants ran where the business has nothing, or a
+     page Google doesn't show: a page that answers it, or that page made
+     to answer it;
    - a site cited often where the business is absent: get listed,
      reviewed or featured there;
    - no answer cites the business's site: clear pages on pricing,

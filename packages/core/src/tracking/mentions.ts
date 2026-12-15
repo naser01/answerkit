@@ -53,12 +53,29 @@ export function textNames(text: string, brand: Pick<TrackedBrand, "name" | "alia
 export const MENTION_KINDS = ["agency", "software", "platform", "publication", "other"] as const;
 export type MentionKind = (typeof MENTION_KINDS)[number];
 
+export const TONES = ["favourable", "neutral", "unfavourable", "mixed"] as const;
+export type Tone = (typeof TONES)[number];
+export const POINT_THEMES = ["price", "features", "ease", "support", "audience", "trust", "weakness", "other"] as const;
+export type PointTheme = (typeof POINT_THEMES)[number];
+
+/** Something an answer says about a brand: "no free plan", "best for small studios". */
+export type Point = { point: string; theme: PointTheme; tone: "favourable" | "neutral" | "unfavourable"; quote: string };
+
 export type Mention = {
   name: string;
   kind: MentionKind;
   recommended: boolean;
   snippet: string;
+  /** How the answer speaks of it: only for tracked brands ("none" for the rest), from reading 2 on. */
+  tone?: Tone | "none";
+  points?: Point[];
 };
+
+/**
+ * The reading's version. 1: the brands named, in order, and whether each
+ * is recommended. 2 adds, for tracked brands, the tone and the points made.
+ */
+export const READING = 2;
 
 export const EXTRACT_INSTRUCTIONS = `You extract brand mentions from an answer written by an AI assistant.
 
@@ -76,7 +93,16 @@ For each mention:
 - name: as written, without legal suffixes like Inc. or Ltd.
 - kind: agency, software, platform, publication or other
 - recommended: true only if the answer presents it as a provider, product or service the reader could hire, buy or sign up for to get what the question asks for. Tools the reader would only use to check their own website (such as Google Search Console) are not recommendations unless the question asks for tools. When unsure, use false.
-- snippet: up to 140 characters of the answer around its first mention`;
+- snippet: up to 140 characters of the answer around its first mention
+
+The input also lists the tracked brands. For each mention that is a tracked brand (by its name or another name listed for it), also say how the answer speaks of it:
+- tone: favourable, neutral, unfavourable or mixed. Neutral when the answer names it without judging it; mixed when it weighs strengths against weaknesses.
+- points: what the answer says about it, at most four, each with
+  - point: a few plain words ("no free plan", "best for small studios")
+  - theme: price, features, ease, support, audience (who it is for), trust, weakness or other
+  - tone: favourable, neutral or unfavourable
+  - quote: the answer's own words the point rests on, copied exactly, up to 160 characters
+For every other mention, tone is "none" and points is an empty list.`;
 
 export const EXTRACT_SCHEMA = {
   type: "object",
@@ -88,12 +114,27 @@ export const EXTRACT_SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["name", "kind", "recommended", "snippet"],
+        required: ["name", "kind", "recommended", "snippet", "tone", "points"],
         properties: {
           name: { type: "string" },
           kind: { type: "string", enum: [...MENTION_KINDS] },
           recommended: { type: "boolean" },
           snippet: { type: "string" },
+          tone: { type: "string", enum: [...TONES, "none"] },
+          points: {
+            type: "array",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["point", "theme", "tone", "quote"],
+              properties: {
+                point: { type: "string" },
+                theme: { type: "string", enum: [...POINT_THEMES] },
+                tone: { type: "string", enum: ["favourable", "neutral", "unfavourable"] },
+                quote: { type: "string" },
+              },
+            },
+          },
         },
       },
     },
@@ -125,14 +166,22 @@ export function uniqueMentions(mentions: Mention[]): Mention[] {
   });
 }
 
-export async function extractMentions(params: { model?: string; question: string; answer: string }) {
+/** The brands a reading is told to judge: yours and your competitors, with their other names. */
+export function trackedList(brands: Pick<TrackedBrand, "name" | "aliases">[]) {
+  return brands
+    .filter((brand) => brand.name)
+    .map((brand) => `- ${brand.name}${brand.aliases.length ? ` (also: ${brand.aliases.join(", ")})` : ""}`)
+    .join("\n");
+}
+
+export async function extractMentions(params: { model?: string; question: string; answer: string; brands?: Pick<TrackedBrand, "name" | "aliases">[] }) {
   const route = extractRoute(params.model);
   if (!route) throw new Error("Finding brands in answers needs OPENAI_API_KEY or OPENROUTER_API_KEY in the workspace's .env file.");
   const call = route.provider === "openai" ? structuredOpenAI : structuredOpenRouter;
   const { data, costUsd } = await call<{ mentions: Mention[] }>({
     model: route.model,
     instructions: EXTRACT_INSTRUCTIONS,
-    input: `<question>\n${params.question}\n</question>\n\n<answer>\n${params.answer}\n</answer>`,
+    input: `<question>\n${params.question}\n</question>\n\n<tracked_brands>\n${trackedList(params.brands ?? []) || "(none)"}\n</tracked_brands>\n\n<answer>\n${params.answer}\n</answer>`,
     name: "brand_mentions",
     schema: EXTRACT_SCHEMA,
   });

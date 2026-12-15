@@ -49,31 +49,47 @@ explaining.
    so it may stop early with answers left. If it stops (the cap, no credit,
    Ctrl-C, a crash), run the same command again later: nothing already
    answered is asked twice, and a call that was cut off counts against the
-   cap at the most it could have cost.
+   cap at the most it could have cost. When it finishes it reads the 50
+   pages the answers cite most (free; `npx answerkit gaps` does it again).
 5. **Check what assistants say about the business.** Run
-   `npx answerkit answers --named` and compare every claim about the
-   business with `facts.md`. Write each one that the fact base
-   contradicts into the check's `statements.yaml`
-   (`answerkit/checks/<check>/statements.yaml`), following
+   `npx answerkit statements`: it lists the prices, numbers and product
+   names said about the business that `facts.md` doesn't have, or has
+   differently. Read each in its answer; confirm a wrong one with
+   `--add <n>`, turn down a right one with `--reject <n>` (remembered).
+   Then run `npx answerkit answers --named` for what a rule can't catch,
+   and write each claim the fact base contradicts into the check's
+   `statements.yaml` (`answerkit/checks/<check>/statements.yaml`), following
    [references/statements.md](references/statements.md). If none does,
    write `statements: []` so the report shows it was reviewed. Run
    `npx answerkit doctor` to check the file.
-6. **Write the report:** `npx answerkit report`. It writes
+6. **Settle what tracking proposes,** with the owner's say:
+   `npx answerkit competitors` lists brands recommended in two answers or
+   more that aren't tracked (`--add "Name"`, or `--reject "Name"`, which is
+   remembered in `tracking.yaml`), and spellings that look like a tracked
+   brand. Where a site or page has the wrong kind, `npx answerkit kind
+   <address> <kind>` corrects it for every report.
+7. **Write the report:** `npx answerkit report`. It writes
    `answerkit/reports/<check>.md` and `.html`, a dashboard of the 28 days
    up to the check. `--period 7` or `--period 90` changes the days,
-   `--assistant` and `--intent` narrow it, `--summary` adds a one-page
+   `--assistant`, `--intent`, `--topic` and `--tag` narrow it, `--summary` adds a one-page
    summary for email and `--csv` the data for a spreadsheet.
-7. **Explain it to the owner** following
+8. **Explain it to the owner** following
    [references/reading-the-report.md](references/reading-the-report.md):
    three to five plain sentences, the numbers with their sample sizes,
    then the one or two things most worth doing next. Point them to the
    HTML report for the detail.
+
+Checks from before this kit read answers for brands only. `npx answerkit
+reparse` reads stored answers again for tone and the points made: the
+reading call alone, nothing asked again. Quote it and get the owner's OK
+first, as for a check.
 
 ## Reference
 
 - Reading and explaining the report:
   [references/reading-the-report.md](references/reading-the-report.md)
 - Wrong statements: [references/statements.md](references/statements.md)
+- Your answers to what tracking proposes: `answerkit/tracking.yaml`
 - Where checks are stored: `answerkit/checks/<check>/` (see
   [the workspace files](../answerkit-setup/references/workspace-files.md))
 - `npx answerkit help` lists every option.

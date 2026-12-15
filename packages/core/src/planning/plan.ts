@@ -3,7 +3,7 @@ import path from "node:path";
 import { localDay } from "../tracking/run.ts";
 import { slugify } from "../workspace/sources.ts";
 import { matchKey } from "../audit/order.ts";
-import { rewriteWords, type AuditRefresh, type ChangedFact, type Gap, type SearchOpportunity } from "./gaps.ts";
+import { rewriteWords, type AssistantSearch, type AuditRefresh, type ChangedFact, type Gap, type SearchOpportunity } from "./gaps.ts";
 import { sameTopicAs, topicScore, type Topic } from "./topics.ts";
 
 /* ---------------------------------------------------------------
@@ -25,7 +25,7 @@ export const PLAN_FORMAT = 1;
 export type PieceKind = "new_page" | "refresh" | "placement";
 export const PIECE_STATUSES = ["planned", "researched", "writing", "review", "approved", "published", "dismissed"] as const;
 export type PieceStatus = (typeof PIECE_STATUSES)[number];
-export type PieceSource = "ai-gap" | "ai-source" | "search" | "fact" | "keyword" | "audit";
+export type PieceSource = "ai-gap" | "ai-source" | "ai-search" | "search" | "fact" | "keyword" | "audit";
 
 export type Piece = {
   /** A short name, also the folder under content/. */
@@ -94,6 +94,8 @@ export type PlanInputs = {
   topics?: Topic[];
   /** Pages the latest site audit says need rewriting (auditRefreshes). */
   audit?: AuditRefresh[];
+  /** Searches assistants ran where the site has nothing, or a page Google doesn't show for it (searchesForPlan). */
+  searches?: AssistantSearch[];
 };
 
 type Candidate = Omit<Piece, "id" | "status" | "date" | "pinned" | "addedAt" | "updatedAt" | "research">;
@@ -177,6 +179,27 @@ export function candidates(inputs: PlanInputs): Candidate[] {
         serp: topic.serp.slice(0, 5),
         checkedAt: topic.foundAt,
       },
+    });
+  }
+  // Searches the assistants ran to answer your questions: a page to write, or yours made to answer it.
+  for (const item of inputs.searches ?? []) {
+    const asked = item.questions[0] ? `, answering “${item.questions[0]}”` : "";
+    let where = item.page ?? "";
+    try {
+      where = item.page ? new URL(item.page).pathname : "";
+    } catch {}
+    out.push({
+      fingerprint: `ai-search:${item.query.toLowerCase().replace(/\s+/g, " ").trim()}`,
+      kind: item.state === "page" && item.page ? "refresh" : "new_page",
+      source: "ai-search",
+      title: item.state === "page" && item.page ? `Make ${where} answer “${item.query}”` : item.query.charAt(0).toUpperCase() + item.query.slice(1),
+      targetQuestions: [{ id: null, text: item.query }],
+      format: item.state === "page" && item.page ? "Page improvement" : formatFor(null, item.query),
+      reason: `AI assistants searched “${item.query}” in ${item.times} answers${asked}; ${item.detail}.`,
+      score: Math.min(58, 40 + 6 * (item.times - 1)),
+      intent: null,
+      page: item.state === "page" ? item.page : null,
+      evidence: { query: item.query, times: item.times, questions: item.questions, state: item.state, detail: item.detail },
     });
   }
   // A page the audit says needs rewriting: one refresh, joined to one the search data asks for on the same page.
@@ -279,7 +302,7 @@ export function refreshPlan(
   for (const item of found) {
     if (old.some((piece) => piece.fingerprint === item.fingerprint)) continue;
     // Never two pages on one topic: a keyword topic that repeats a piece already in the plan is left out.
-    if (item.source === "keyword" && sameTopicAs(item.targetQuestions[0]?.text ?? item.title, pieces.filter((piece) => piece.status !== "dismissed").flatMap((piece) => [piece.title, ...piece.targetQuestions.map((question) => question.text)]))) continue;
+    if ((item.source === "keyword" || item.source === "ai-search") && sameTopicAs(item.targetQuestions[0]?.text ?? item.title, pieces.filter((piece) => piece.status !== "dismissed").flatMap((piece) => [piece.title, ...piece.targetQuestions.map((question) => question.text)]))) continue;
     const piece: Piece = { id: uniqueId(item.title, taken), ...item, status: "planned", date: null, pinned: false, addedAt: stamp, updatedAt: stamp, research: null };
     added.push(piece);
     pieces.push(piece);

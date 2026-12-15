@@ -6,8 +6,14 @@ import type { FixRecord } from "../fixes/fixes.ts";
 import type { FixWatch } from "../fixes/watch.ts";
 import type { Plan } from "../planning/plan.ts";
 import type { PublishRecord } from "../publishing/publish.ts";
+import type { Fact as BaseFact } from "../workspace/formats.ts";
 import { chartEscape, OTHER_COLOR, RIVAL_COLORS } from "./charts.ts";
-import { matchBrand, nameKey, textNames, type TrackedBrand } from "./mentions.ts";
+import type { CitedPageRecord } from "./cited-pages.ts";
+import { claimsOf, indexFacts, type ProposedStatement } from "./claims.ts";
+import { NO_DECISIONS, type TrackingDecisions } from "./decisions.ts";
+import { hostOf, kindReader, moveFor, placeable, type SourcePageKind, type SiteKind } from "./kinds.ts";
+import { matchBrand, nameKey, textNames, type Point, type Tone, type TrackedBrand } from "./mentions.ts";
+import { searchJoiner, searchWanted, type SearchState, type SitePageTitle } from "./search-states.ts";
 import { countedRows, isOwnDomain, rateChange } from "./report.ts";
 import type { SearchConsoleData } from "./search-console.ts";
 import type { Statement } from "./statements.ts";
@@ -82,11 +88,39 @@ export type BrandRow = {
   first: Tally;
   recommended: Tally;
   cited: Tally;
-  /** Filled from stage A20. */
+  /** Of the answers that judge the brand (favourable, unfavourable or mixed), the favourable share, 0 to 100. Null when no answer was read for tone. */
   sentiment: { score: number; favourable: number; judged: number } | null;
 };
 
-export type Untracked = { name: string; recommended: number; named: number; questions: number };
+/** A brand the answers recommend that isn't tracked: proposed for competitors.yaml, with spellings that look like it. */
+export type Untracked = { name: string; recommended: number; named: number; questions: number; aliases?: string[]; line?: string };
+
+/** What the answers say about a brand, by point, with the words they rest on. */
+export type SaidPoint = { point: string; theme: string; tone: string; n: number; quotes: { quote: string; assistant: string; question: string }[] };
+export type Said = { brand: string; you: boolean; favourable: number; judged: number; points: SaidPoint[] };
+
+/** A page cited for your questions that names competitors and not you. */
+export type GapRow = {
+  url: string;
+  title: string | null;
+  domain: string;
+  site: SiteKind;
+  kind: SourcePageKind;
+  /** Answers in the period that cite it, and the questions they answer. */
+  answers: number;
+  questions: number;
+  questionTexts: string[];
+  /** Those questions, with their ids (for the plan's placement briefs). */
+  asked: { id: string; text: string }[];
+  /** The tracked competitors the page names. */
+  names: string[];
+  /** Peec's gap score: the competitor mentions in the answers citing it that don't name you, added up. */
+  score: number;
+  /** Answers citing it that don't name you. */
+  missed: number;
+  move: string;
+  short: string;
+};
 
 export type AssistantCard = {
   key: string;
@@ -123,6 +157,8 @@ export type QuestionView = {
   id: string;
   text: string;
   intent: string | null;
+  topic: string | null;
+  tags: string[];
   branded: boolean;
   you: Tally;
   before: Tally | null;
@@ -136,8 +172,8 @@ export type QuestionView = {
 
 export type SiteRow = {
   domain: string;
-  /** Filled from stage A20. */
-  kind: string | null;
+  /** The kind of site (kinds.ts), by rules and the owner's corrections. */
+  kind: SiteKind | null;
   own: boolean;
   answers: number;
   /** Of those answers, how many name you. */
@@ -154,13 +190,17 @@ export type PageRow = {
   answers: number;
   named: number;
   questions: number;
-  /** Filled from stage A20: the page's kind, the brands it names, and the move. */
-  kind: string | null;
+  /** The kind of its site and of the page; the tracked brands it names (null until it is read); what to do when it names competitors and not you. */
+  site?: SiteKind | null;
+  kind: SourcePageKind | null;
   names: string[] | null;
   move: string | null;
+  /** The page was read and names no tracked brand: null. Refused: it wouldn't be read. */
+  status?: "read" | "refused" | "failed" | null;
 };
 
-export type SearchQuery = { query: string; times: number; questions: string[]; /** Filled from stage A20. */ state: string | null };
+/** A search an assistant ran, joined to your site (search-states.ts). */
+export type SearchQuery = { query: string; times: number; questions: string[]; state: SearchState | null; detail: string | null; page?: string | null };
 
 export type DashboardStatement = { assistant: string; question: string; says: string; fact: string; kind: string; day: string };
 
@@ -168,7 +208,7 @@ export type Dashboard = {
   generatedAt: string;
   check: { id: string; status: string };
   brand: { name: string; domains: string[] };
-  filter: { assistant: string | null; intent: string | null };
+  filter: { assistant: string | null; intent: string | null; topic: string | null; tag: string | null };
   period: {
     days: number;
     start: string;
@@ -198,12 +238,24 @@ export type Dashboard = {
   };
   brands: BrandRow[];
   untracked: Untracked[];
+  /** Spellings that look like a tracked brand, proposed as its aliases. */
+  aliases: { brand: string; alias: string; answers: number }[];
+  /** What the answers say about you and each competitor, from the answers read for tone. */
+  said: Said[];
+  /** Answers in the period, and how many were read for tone and points (reading 2 on: `answerkit reparse` reads older ones again). */
+  reading: { answers: number; toned: number };
+  /** Topics, as questions.yaml gives them: questions and your rate in each. */
+  topics: { name: string; questions: number; you: Tally }[];
   assistants: AssistantCard[];
-  grid: { keys: string[]; assistants: string[]; rows: { id: string; text: string; branded: boolean; cells: Cell[]; all: Cell }[]; totals: Cell[]; all: Cell };
+  grid: { keys: string[]; assistants: string[]; rows: { id: string; text: string; branded: boolean; topic: string | null; cells: Cell[]; all: Cell }[]; totals: Cell[]; all: Cell };
   questions: QuestionView[];
   sources: {
-    /** Filled from stage A20: whose pages are cited. */
-    kinds: { kind: string; share: number; own?: boolean }[] | null;
+    /** Whose pages are cited: each kind of site's share of all citations. */
+    kinds: { kind: SiteKind; share: number; own?: boolean }[] | null;
+    /** Pages that name competitors and not you, by gap score. */
+    gaps: GapRow[];
+    /** The cited pages read for names (`answerkit gaps`): read, refused, failed, and cited most but not read yet. Null when none was read. */
+    read: { read: number; refused: number; failed: number; unread: number } | null;
     cited: number;
     sites: SiteRow[];
     pages: PageRow[];
@@ -214,6 +266,8 @@ export type Dashboard = {
   searches: { total: number; answersWith: number; answersFrom: string[]; rows: SearchQuery[] };
   /** Null until a check in the period has been reviewed. */
   statements: DashboardStatement[] | null;
+  /** Wrong statements proposed by rules (claims.ts), to confirm into statements.yaml or turn down. Null when no answer was read for points. */
+  proposed: ProposedStatement[] | null;
   data: {
     google: { start: string; end: string; clicks: number; clicksBefore: number | null; impressions: number; impressionsBefore: number | null; position: number; pages: { page: string; clicks: number; before: number | null }[] } | null;
     visits: { start: string; end: string; total: number; ai: number; aiBefore: number | null; by: { name: string; n: number }[] } | null;
@@ -240,6 +294,9 @@ export type DashboardInput = {
   /** Only this assistant (a surface key) or this intent. */
   assistant?: string | null;
   intent?: string | null;
+  /** Only questions with this topic or this tag (questions.yaml). */
+  topic?: string | null;
+  tag?: string | null;
   now: Date;
   plan?: Plan | null;
   fixes?: FixRecord[];
@@ -253,11 +310,27 @@ export type DashboardInput = {
   analytics?: { now: AnalyticsData; before: AnalyticsData | null } | null;
   bing?: { now: BingData; before: BingData | null } | null;
   crawlers?: CrawlerReport | null;
+  /** The cited pages read (`answerkit gaps`), by address. */
+  cited?: Map<string, CitedPageRecord> | null;
+  /** Your site's pages, from the latest crawl: for the searches' states. */
+  sitePages?: SitePageTitle[] | null;
+  /** tracking.yaml: kinds corrected, competitors and statements turned down. */
+  decisions?: TrackingDecisions;
+  /** facts.md and profile text, for proposed wrong statements. */
+  factBase?: BaseFact[];
+  profileText?: string;
+  /** The brands as the workspace has them now (yours and your competitors): counted in every check in the period. Default: the check's own. */
+  brands?: TrackedBrand[];
+  /** Topics and tags as questions.yaml has them now: past checks gain them by the question's text. */
+  questionTags?: { text: string; topic?: string | null; tags?: string[] }[];
 };
 
 /* ---------- Small helpers ---------- */
 
 const questionKey = (text: string) => text.trim().toLowerCase().replace(/\s+/g, " ");
+
+/** The tones that judge a brand: neutral and unknown ones don't count toward sentiment. */
+const JUDGED = new Set(["favourable", "unfavourable", "mixed"]);
 const brandKey = (brand: Pick<TrackedBrand, "name">) => `brand:${nameKey(brand.name)}`;
 const ratio = (tally: Tally) => (tally.of ? tally.n / tally.of : 0);
 const pct = (value: number) => `${Math.round(value * 100)}%`;
@@ -274,6 +347,47 @@ export function longDay(day: string) {
   if (Number.isNaN(date.getTime())) return day;
   return `${date.getUTCDate()} ${date.toLocaleString("en", { month: "short", timeZone: "UTC" })} ${date.getUTCFullYear()}`;
 }
+const squashName = (text: string) => nameKey(text).replace(/[^a-z0-9]+/g, "");
+
+function editDistance(a: string, b: string) {
+  const row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    let previous = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const kept = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
+      previous = kept;
+    }
+  }
+  return row[b.length];
+}
+
+/**
+ * Two spellings that look like one brand: the same letters ("Honey Book",
+ * "HoneyBook"), one with a short word added ("Acme", "Acme App"), or one
+ * letter apart in a long name. Short names (under five letters) only match exactly.
+ */
+export function looksAlike(a: string, b: string) {
+  const x = squashName(a);
+  const y = squashName(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  if (short.length >= 5 && long.startsWith(short) && long.length - short.length <= 4) return true;
+  return short.length >= 7 && Math.abs(x.length - y.length) <= 1 && editDistance(x, y) <= 1;
+}
+
+/** Rows grouped by topic, in the order each topic first comes; rows with none last. The order within a topic is kept. */
+function groupByTopic<T extends { topic: string | null }>(rows: T[]): T[] {
+  const order = [...new Set(rows.map((row) => row.topic).filter((topic): topic is string => Boolean(topic)))];
+  if (!order.length) return rows;
+  return [...order.flatMap((topic) => rows.filter((row) => row.topic === topic)), ...rows.filter((row) => !row.topic)];
+}
+
+/** A name as YAML text: bare when that reads back the same, quoted otherwise. */
+const yamlText = (text: string) => (/^[A-Za-z0-9][A-Za-z0-9 .&'()-]*$/.test(text) && !/^(yes|no|true|false|null|on|off)$/i.test(text) ? text : JSON.stringify(text));
+
 const mean = (values: number[]) => (values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null);
 
 function tallyMove(now: Tally, before: Tally): Moved {
@@ -293,7 +407,7 @@ function placeMove(now: number[], before: number[]): Moved | null {
 
 /* ---------- Each answer, read once ---------- */
 
-type Named = { key: string; name: string; brand: TrackedBrand | null; self: boolean; recommended: boolean; rank: number | null };
+type Named = { key: string; name: string; brand: TrackedBrand | null; self: boolean; recommended: boolean; rank: number | null; tone: Tone | null; points: Point[] };
 
 type Fact = {
   run: CheckRun;
@@ -312,6 +426,10 @@ type Fact = {
   cites: { url: string; domain: string; title: string | null }[];
   searches: string[];
   read: string[];
+  /** The reading's version: 2 on has tone and points. */
+  reading: number;
+  topic: string | null;
+  tags: string[];
 };
 
 function searchesOf(answer: AnswerRecord) {
@@ -336,7 +454,7 @@ const domainOf = (url: string) => {
   }
 };
 
-function readFact(run: CheckRun, row: ReturnType<typeof countedRows>[number], tracked: TrackedBrand[], self: TrackedBrand | undefined): Fact {
+function readFact(run: CheckRun, row: ReturnType<typeof countedRows>[number], tracked: TrackedBrand[], self: TrackedBrand | undefined, tags?: { topic?: string | null; tags?: string[] }): Fact {
   const { answer, extraction, question } = row;
   const names = new Map<string, Named>();
   for (const mention of extraction.mentions ?? []) {
@@ -347,19 +465,19 @@ function readFact(run: CheckRun, row: ReturnType<typeof countedRows>[number], tr
       seen.recommended ||= Boolean(mention.recommended);
       continue;
     }
-    names.set(key, { key, name: brand?.name ?? mention.name, brand: brand ?? null, self: brand?.role === "self", recommended: Boolean(mention.recommended), rank: names.size + 1 });
+    names.set(key, { key, name: brand?.name ?? mention.name, brand: brand ?? null, self: brand?.role === "self", recommended: Boolean(mention.recommended), rank: names.size + 1, tone: brand ? (mention.tone ?? null) : null, points: brand ? (mention.points ?? []) : [] });
   }
   // You: as the check found you (the model's list, or plain text search), or in the list by a newer alias.
   const selfKey = self ? brandKey(self) : null;
   const named = Boolean(extraction.named) || (selfKey !== null && names.has(selfKey));
   if (selfKey && self) {
     if (!named) names.delete(selfKey);
-    else if (!names.has(selfKey)) names.set(selfKey, { key: selfKey, name: self.name, brand: self, self: true, recommended: false, rank: null });
+    else if (!names.has(selfKey)) names.set(selfKey, { key: selfKey, name: self.name, brand: self, self: true, recommended: false, rank: null, tone: null, points: [] });
   }
   // Competitors named in the text but missed by the model's list: counted, without a place.
   for (const brand of tracked) {
     if (brand.role === "self" || names.has(brandKey(brand))) continue;
-    if (textNames(answer.text ?? "", brand)) names.set(brandKey(brand), { key: brandKey(brand), name: brand.name, brand, self: false, recommended: false, rank: null });
+    if (textNames(answer.text ?? "", brand)) names.set(brandKey(brand), { key: brandKey(brand), name: brand.name, brand, self: false, recommended: false, rank: null, tone: null, points: [] });
   }
   const seenUrls = new Set<string>();
   const cites: Fact["cites"] = [];
@@ -386,12 +504,19 @@ function readFact(run: CheckRun, row: ReturnType<typeof countedRows>[number], tr
     cites,
     searches: queries,
     read,
+    reading: extraction.reading ?? 1,
+    topic: tags?.topic ?? question.topic ?? null,
+    tags: tags?.tags ?? question.tags ?? [],
   };
 }
 
 /* ---------- The measures, over a set of answers ---------- */
 
 type Measures = {
+  /** Answers read for tone, the answers among them that judge the brand, and the favourable ones. */
+  toned: number;
+  judged: number;
+  favourable: number;
   answers: number;
   named: Tally;
   share: Tally;
@@ -409,9 +534,17 @@ function measure(facts: Fact[], brand: TrackedBrand, tracked: TrackedBrand[]): M
   let first = 0;
   let recommended = 0;
   let cited = 0;
+  let toned = 0;
+  let judged = 0;
+  let favourable = 0;
   const ranks: number[] = [];
   for (const fact of facts) {
     const entry = fact.byKey.get(key);
+    if (fact.reading >= 2) toned += 1;
+    if (entry?.tone && JUDGED.has(entry.tone)) {
+      judged += 1;
+      if (entry.tone === "favourable") favourable += 1;
+    }
     for (const name of fact.names) if (trackedKeys.has(name.key)) mentions += 1;
     if (entry) {
       named += 1;
@@ -422,7 +555,7 @@ function measure(facts: Fact[], brand: TrackedBrand, tracked: TrackedBrand[]): M
     if (brand.domains.length && fact.cites.some((cite) => isOwnDomain(cite.domain, brand.domains))) cited += 1;
   }
   const of = facts.length;
-  return { answers: of, named: { n: named, of }, share: { n: named, of: mentions }, ranks, first: { n: first, of }, recommended: { n: recommended, of }, cited: { n: cited, of } };
+  return { toned, judged, favourable, answers: of, named: { n: named, of }, share: { n: named, of: mentions }, ranks, first: { n: first, of }, recommended: { n: recommended, of }, cited: { n: cited, of } };
 }
 
 /**
@@ -442,16 +575,19 @@ function collect(input: DashboardInput) {
   if (endIndex < 0) throw new Error(`No check "${input.id}".`);
   const endRun = input.checks[endIndex].run;
   const endAt = Date.parse(endRun.createdAt);
-  const tracked = endRun.brands.filter((brand) => brand.name);
+  const tracked = (input.brands?.some((brand) => brand.role === "self" && brand.name) ? input.brands : endRun.brands).filter((brand) => brand.name);
   const self = tracked.find((brand) => brand.role === "self");
-  const filter = { assistant: input.assistant || null, intent: input.intent || null };
+  const filter = { assistant: input.assistant || null, intent: input.intent || null, topic: input.topic || null, tag: input.tag || null };
+  const tagsByText = new Map((input.questionTags ?? []).map((question) => [questionKey(question.text), question]));
   const checks = input.checks.slice(0, endIndex + 1).filter((check) => Date.parse(check.run.createdAt) <= endAt);
   const facts: Fact[] = [];
   for (const check of checks) {
     for (const row of countedRows(check.run, check.records)) {
-      const fact = readFact(check.run, row, tracked, self);
+      const fact = readFact(check.run, row, tracked, self, tagsByText.get(questionKey(row.question.text)));
       if (filter.assistant && fact.surface !== filter.assistant) continue;
       if (filter.intent && (fact.question.intent ?? "") !== filter.intent) continue;
+      if (filter.topic && (fact.topic ?? "").toLowerCase() !== filter.topic.toLowerCase()) continue;
+      if (filter.tag && !fact.tags.some((tag) => tag.toLowerCase() === filter.tag!.toLowerCase())) continue;
       facts.push(fact);
     }
   }
@@ -481,6 +617,10 @@ export type AnswerRow = {
   cited: string[];
   searches: string[];
   text: string;
+  topic: string | null;
+  tags: string[];
+  /** How the answer speaks of you, when it was read for tone. */
+  tone: string | null;
 };
 
 export function answerRows(input: DashboardInput): AnswerRow[] {
@@ -503,6 +643,9 @@ export function answerRows(input: DashboardInput): AnswerRow[] {
     cited: fact.cites.map((cite) => cite.url),
     searches: fact.searches,
     text: fact.answer.text ?? "",
+    topic: fact.topic,
+    tags: fact.tags,
+    tone: fact.byKey.get(selfKey)?.tone ?? null,
   }));
 }
 
@@ -604,6 +747,28 @@ export function buildDashboard(input: DashboardInput): Dashboard {
     rateFigure("cited", "Your site cited", (m) => m.cited, (t) => `in ${t.n} of ${plural(t.of, "answer")}`),
     rateFigure("recommended", "Recommended", (m) => m.recommended, (t) => `in ${t.n} of ${plural(t.of, "answer")}`),
   ];
+  // Sentiment: of the answers read for tone that judge you at all, the favourable share (0 to 100).
+  if (youNow && youNow.toned > 0) {
+    const toneTally = (m: Measures): Tally => ({ n: m.favourable, of: m.judged });
+    const score = (tally: Tally) => String(Math.round((100 * tally.n) / tally.of));
+    const tally = toneTally(youNow);
+    const likeTally = youLikeNow && youLikeNow.judged ? toneTally(youLikeNow) : null;
+    const beforeTally = youLikeBefore && youLikeBefore.judged ? toneTally(youLikeBefore) : null;
+    const partly = youNow.toned < youNow.answers ? ` (${youNow.toned} of ${youNow.answers} answers read for tone)` : "";
+    figures.push({
+      key: "sentiment",
+      label: "Sentiment",
+      value: tally.of ? score(tally) : "–",
+      number: tally.of ? ratio(tally) : null,
+      tally,
+      detail: tally.of ? `favourable in ${tally.n} of ${plural(tally.of, "answer")} that judge you${partly}` : `no answer judges you${partly}`,
+      before: beforeTally ? score(beforeTally) : null,
+      beforeNumber: beforeTally ? ratio(beforeTally) : null,
+      nowLike: beforeTally && likeTally && differs ? score(likeTally) : null,
+      moved: beforeTally && likeTally ? { ...tallyMove(likeTally, beforeTally), unit: "points" } : null,
+      trend: youTrend.map((m) => (m && m.judged ? m.favourable / m.judged : null)),
+    });
+  }
 
   /* Brands */
   const brands: BrandRow[] = tracked
@@ -627,7 +792,7 @@ export function buildDashboard(input: DashboardInput): Dashboard {
         first: m.first,
         recommended: m.recommended,
         cited: m.cited,
-        sentiment: null,
+        sentiment: m.toned && m.judged ? { score: Math.round((100 * m.favourable) / m.judged), favourable: m.favourable, judged: m.judged } : null,
       };
     })
     .sort((a, b) => b.visibility.n - a.visibility.n || Number(b.you) - Number(a.you) || (a.name < b.name ? -1 : 1));
@@ -644,11 +809,43 @@ export function buildDashboard(input: DashboardInput): Dashboard {
       untrackedMap.set(name.key, entry);
     }
   }
-  const untracked = [...untrackedMap.values()]
-    .filter((entry) => entry.recommended >= 2)
-    .map(({ qs, ...entry }) => ({ ...entry, questions: qs.size }))
+  const decisions = input.decisions ?? NO_DECISIONS;
+  const turnedDown = new Set(decisions.notCompetitors.map(nameKey));
+  const notAlias = new Set(decisions.notAliases.map(([a, b]) => [nameKey(a), nameKey(b)].sort().join("=")));
+  const pairKey = (a: string, b: string) => [nameKey(a), nameKey(b)].sort().join("=");
+  // Spellings that look like one brand ("Acme" and "Acme App", "Honeybook" and "Honey Book") are proposed together.
+  const merged: (Untracked & { qs: Set<string> })[] = [];
+  for (const entry of [...untrackedMap.values()].sort((a, b) => b.recommended - a.recommended || b.named - a.named || (a.name < b.name ? -1 : 1))) {
+    const home = merged.find((other) => looksAlike(other.name, entry.name) && !notAlias.has(pairKey(other.name, entry.name)));
+    if (home) {
+      home.aliases = [...(home.aliases ?? []), entry.name];
+      home.recommended += entry.recommended;
+      home.named += entry.named;
+      for (const q of entry.qs) home.qs.add(q);
+    } else merged.push({ ...entry, aliases: [], qs: new Set(entry.qs) });
+  }
+  const untracked = merged
+    .filter((entry) => entry.recommended >= 2 && !turnedDown.has(nameKey(entry.name)) && !(entry.aliases ?? []).some((alias) => turnedDown.has(nameKey(alias))))
+    .map(({ qs, ...entry }) => ({
+      ...entry,
+      questions: qs.size,
+      line: `- name: ${yamlText(entry.name)}${entry.aliases?.length ? `\n  aliases: [${entry.aliases.map(yamlText).join(", ")}]` : ""}`,
+    }))
     .sort((a, b) => b.recommended - a.recommended || b.named - a.named || (a.name < b.name ? -1 : 1))
     .slice(0, 10);
+  // A name in the answers that looks like a tracked brand's but isn't one of its spellings yet.
+  const aliasMap = new Map<string, { brand: string; alias: string; answers: number }>();
+  for (const fact of period) {
+    for (const mention of fact.extraction.mentions ?? []) {
+      if (matchBrand(mention.key, tracked)) continue;
+      const brand = tracked.find((item) => [item.name, ...item.aliases].some((name) => looksAlike(name, mention.name)));
+      if (!brand || notAlias.has(pairKey(brand.name, mention.name))) continue;
+      const entry = aliasMap.get(mention.key) ?? { brand: brand.name, alias: mention.name, answers: 0 };
+      entry.answers += 1;
+      aliasMap.set(mention.key, entry);
+    }
+  }
+  const aliases = [...aliasMap.values()].sort((a, b) => b.answers - a.answers || (a.alias < b.alias ? -1 : 1)).slice(0, 10);
 
   /* Who's named most, in a set of answers */
   const topNames = (set: Fact[], limit: number, withYou = true) => {
@@ -709,6 +906,8 @@ export function buildDashboard(input: DashboardInput): Dashboard {
       id: anchor(index),
       text: sample.question.text,
       intent: sample.question.intent,
+      topic: sample.topic,
+      tags: sample.tags,
       branded: sample.branded,
       you: { n: set.filter((fact) => fact.named).length, of: set.length },
       before: beforeSet.length && likeSet.length ? { n: beforeSet.filter((fact) => fact.named).length, of: beforeSet.length } : null,
@@ -740,18 +939,19 @@ export function buildDashboard(input: DashboardInput): Dashboard {
   /* Grid: questions against assistants */
   const gridRows = questions.map((question, index) => {
     const set = period.filter((fact) => fact.qkey === qkeys[index]);
-    return { id: question.id, text: question.text, branded: question.branded && !everyBranded, cells: question.byAssistant, all: cell(set) };
+    return { id: question.id, text: question.text, branded: question.branded && !everyBranded, topic: question.topic, cells: question.byAssistant, all: cell(set) };
   });
   const grid = {
     keys: surfaces,
     assistants: surfaces.map(nameOf),
-    rows: [...gridRows.filter((row) => !row.branded), ...gridRows.filter((row) => row.branded)],
+    // Grouped by topic where questions.yaml gives them (in the order topics first come), branded questions last.
+    rows: [...groupByTopic(gridRows.filter((row) => !row.branded)), ...gridRows.filter((row) => row.branded)],
     totals: surfaces.map((key) => cell(now.filter((fact) => fact.surface === key))),
     all: cell(now),
   };
 
   /* Sources: every answer in the period, branded or not */
-  const siteMap = new Map<string, { answers: Set<Fact>; named: number; questions: Set<string>; assistants: Set<string>; recommends: Map<string, { name: string; n: number }> }>();
+  const siteMap = new Map<string, { url: string; answers: Set<Fact>; named: number; questions: Set<string>; assistants: Set<string>; recommends: Map<string, { name: string; n: number }> }>();
   const pageMap = new Map<string, { title: string | null; answers: number; named: number; questions: Set<string> }>();
   const ownMap = new Map<string, { cited: number; read: number; questions: Set<string> }>();
   const citedNotNamed = new Map<string, number>();
@@ -763,7 +963,7 @@ export function buildDashboard(input: DashboardInput): Dashboard {
     if (ownCited && !fact.named) citedNotNamed.set(fact.question.text, (citedNotNamed.get(fact.question.text) ?? 0) + 1);
     if (!ownCited && fact.named) namedNotCited.set(fact.question.text, (namedNotCited.get(fact.question.text) ?? 0) + 1);
     for (const domain of new Set(fact.cites.map((cite) => cite.domain).filter(Boolean))) {
-      const entry = siteMap.get(domain) ?? { answers: new Set<Fact>(), named: 0, questions: new Set<string>(), assistants: new Set<string>(), recommends: new Map() };
+      const entry = siteMap.get(domain) ?? { url: fact.cites.find((cite) => cite.domain === domain)!.url, answers: new Set<Fact>(), named: 0, questions: new Set<string>(), assistants: new Set<string>(), recommends: new Map() };
       entry.answers.add(fact);
       if (fact.named) entry.named += 1;
       entry.questions.add(fact.qkey);
@@ -798,10 +998,13 @@ export function buildDashboard(input: DashboardInput): Dashboard {
       ownMap.set(url, own);
     }
   }
+  // Kinds, by rules: the brand files, the kit's list of known sites, the address and the title; the owner's corrections first.
+  const companies = [...new Set(period.flatMap((fact) => (fact.extraction.mentions ?? []).filter((mention) => (mention.kind === "agency" || mention.kind === "software") && !mention.brand).map((mention) => mention.name)))];
+  const kinds = kindReader({ own: ownDomains, competitors: rivals, companies, corrections: decisions.corrections });
   const sites: SiteRow[] = [...siteMap.entries()]
     .map(([domain, entry]) => ({
       domain,
-      kind: null,
+      kind: kinds.site(entry.url),
       own: isOwnDomain(domain, ownDomains),
       answers: entry.answers.size,
       named: entry.named,
@@ -811,14 +1014,83 @@ export function buildDashboard(input: DashboardInput): Dashboard {
     }))
     .sort((a, b) => b.answers - a.answers || (a.domain < b.domain ? -1 : 1))
     .slice(0, 25);
+  // What each cited page names, where it was read (`answerkit gaps`): yours and your competitors' names, by plain text search.
+  const cited = input.cited ?? null;
+  const pageNames = (url: string) => {
+    const page = cited?.get(url);
+    if (!page || page.status !== "read") return null;
+    return tracked.filter((brand) => brand.name && textNames(page.text, brand));
+  };
+  const gapOf = (url: string, title: string | null) => {
+    const names = pageNames(url);
+    if (!names || names.some((brand) => brand.role === "self") || !names.some((brand) => brand.role === "competitor")) return null;
+    const site = kinds.site(url);
+    if (site === "yours") return null;
+    return { names: names.map((brand) => brand.name), site, kind: kinds.page(url, title) };
+  };
   const pages: PageRow[] = [...pageMap.entries()]
-    .map(([url, entry]) => ({ url, title: entry.title, own: isOwnDomain(domainOf(url), ownDomains), answers: entry.answers, named: entry.named, questions: entry.questions.size, kind: null, names: null, move: null }))
+    .map(([url, entry]) => {
+      const names = pageNames(url);
+      const gap = gapOf(url, entry.title);
+      return {
+        url,
+        title: entry.title,
+        own: isOwnDomain(domainOf(url), ownDomains),
+        answers: entry.answers,
+        named: entry.named,
+        questions: entry.questions.size,
+        site: kinds.site(url),
+        kind: kinds.page(url, entry.title),
+        names: names ? names.map((brand) => brand.name) : null,
+        move: gap ? moveFor(gap.site, gap.kind).short : null,
+        status: cited?.get(url)?.status ?? null,
+      };
+    })
     .sort((a, b) => b.answers - a.answers || (a.url < b.url ? -1 : 1))
     .slice(0, 25);
+  // Whose pages are cited: each kind of site's share of every citation in the period.
+  const kindCounts = new Map<SiteKind, number>();
+  let citations = 0;
+  for (const fact of period) {
+    for (const cite of fact.cites) {
+      const kind = kinds.site(cite.url);
+      kindCounts.set(kind, (kindCounts.get(kind) ?? 0) + 1);
+      citations += 1;
+    }
+  }
+  const siteKinds = citations
+    ? [...kindCounts.entries()].map(([kind, n]) => ({ kind, share: n / citations, ...(kind === "yours" ? { own: true } : {}) })).sort((a, b) => b.share - a.share || (a.kind < b.kind ? -1 : 1))
+    : null;
+  // Gaps: pages that name competitors and not you, by Peec's gap score: for each answer citing the
+  // page that doesn't name you, the tracked competitors it names, added up.
+  const rivalKeys = new Set(rivals.map(brandKey));
+  const gaps: GapRow[] = [...pageMap.entries()]
+    .flatMap(([url, entry]) => {
+      const gap = gapOf(url, entry.title);
+      if (!gap) return [];
+      const citing = period.filter((fact) => fact.cites.some((cite) => cite.url === url));
+      const score = citing.filter((fact) => !fact.named).reduce((sum, fact) => sum + fact.names.filter((name) => rivalKeys.has(name.key)).length, 0);
+      const move = moveFor(gap.site, gap.kind);
+      return [{ url, title: entry.title, domain: hostOf(url), site: gap.site, kind: gap.kind, answers: entry.answers, questions: entry.questions.size, questionTexts: [...new Set(citing.map((fact) => fact.question.text))].slice(0, 3), asked: [...new Map(citing.map((fact) => [fact.question.id, { id: fact.question.id, text: fact.question.text }])).values()], names: gap.names, score, missed: citing.filter((fact) => !fact.named).length, move: move.move, short: move.short }];
+    })
+    .sort((a, b) => b.score - a.score || b.questions - a.questions || b.answers - a.answers || (a.url < b.url ? -1 : 1))
+    .slice(0, 25);
+  // The cited pages read so far, and the ones cited most that aren't yet.
+  const readStatus = (() => {
+    if (!cited || !cited.size) return null;
+    const external = [...pageMap.entries()].filter(([url]) => !isOwnDomain(domainOf(url), ownDomains)).sort((a, b) => b[1].answers - a[1].answers);
+    const counts = { read: 0, refused: 0, failed: 0, unread: 0 };
+    for (const [url] of external) {
+      const page = cited.get(url);
+      if (page) counts[page.status] += 1;
+      else if (counts.read + counts.refused + counts.failed + counts.unread < 50) counts.unread += 1;
+    }
+    return counts;
+  })();
   const byCount = (map: Map<string, number>) => [...map.entries()].map(([question, n]) => ({ question, n })).sort((a, b) => b.n - a.n || (a.question < b.question ? -1 : 1));
 
   /* Searches the assistants ran */
-  const queryMap = new Map<string, { query: string; times: number; questions: Set<string> }>();
+  const queryMap = new Map<string, { query: string; times: number; questions: Set<string>; answers: Set<Fact> }>();
   let answersWith = 0;
   const searchers = new Set<string>();
   for (const fact of period) {
@@ -827,14 +1099,20 @@ export function buildDashboard(input: DashboardInput): Dashboard {
     searchers.add(fact.assistant);
     for (const query of fact.searches) {
       const key = query.toLowerCase().replace(/\s+/g, " ");
-      const entry = queryMap.get(key) ?? { query, times: 0, questions: new Set<string>() };
+      const entry = queryMap.get(key) ?? { query, times: 0, questions: new Set<string>(), answers: new Set<Fact>() };
       entry.times += 1;
       entry.questions.add(fact.question.text);
+      entry.answers.add(fact);
       queryMap.set(key, entry);
     }
   }
-  const searchRows = [...queryMap.values()]
-    .map((entry) => ({ query: entry.query, times: entry.times, questions: [...entry.questions].slice(0, 3), state: null }))
+  const joinSearch = searchJoiner({ console: input.search?.now ?? null, pages: input.sitePages ?? [] });
+  const searchRows: SearchQuery[] = [...queryMap.values()]
+    .map((entry) => {
+      const citedOwn = [...entry.answers].filter((fact) => fact.cites.some((cite) => isOwnDomain(cite.domain, ownDomains))).length;
+      const joined = joinSearch(entry.query, entry.answers.size, citedOwn);
+      return { query: entry.query, times: entry.times, questions: [...entry.questions].slice(0, 3), state: joined.state, detail: joined.detail, page: joined.page };
+    })
     .sort((a, b) => b.times - a.times || (a.query < b.query ? -1 : 1));
 
   /* Wrong statements, from every reviewed check in the period */
@@ -846,6 +1124,83 @@ export function buildDashboard(input: DashboardInput): Dashboard {
           .map((statement) => ({ assistant: statement.assistant, question: statement.question, says: statement.says, fact: statement.fact, kind: statement.kind, day: dayOf(check.run.createdAt) })),
       )
     : null;
+
+  /* Wrong statements proposed by rules: points made about you that facts.md doesn't have, or has differently */
+  const toned = period.filter((fact) => fact.reading >= 2);
+  const realFacts = (input.factBase ?? []).filter((fact) => fact.status !== "never-claim");
+  let proposed: ProposedStatement[] | null = null;
+  if (self && toned.length && realFacts.length) {
+    const index = indexFacts(input.factBase ?? [], input.profileText ?? "");
+    const rejected = new Set(decisions.notWrong.map((text) => text.replace(/\s+/g, " ").trim().toLowerCase()));
+    const confirmed = new Set(periodChecks.flatMap((check) => (check.statements ?? []).map((statement) => `${statement.answer}|${statement.says.replace(/\s+/g, " ").trim().toLowerCase()}`)));
+    const seen = new Set<string>();
+    proposed = [];
+    for (const fact of toned) {
+      const points = fact.byKey.get(brandKey(self))?.points ?? [];
+      if (!points.length) continue;
+      const found = claimsOf(
+        { check: fact.run.id, answer: fact.answer.job, assistant: fact.assistant, question: fact.question.text, day: fact.day, text: fact.answer.text ?? "", points, pages: fact.cites.map((cite) => cited?.get(cite.url) ?? null) },
+        self,
+        index,
+        rejected,
+      );
+      for (const item of found) {
+        const key = `${item.value.kind}:${item.value.key}`;
+        if (seen.has(key) || confirmed.has(`${item.answer}|${item.says.toLowerCase()}`)) continue;
+        seen.add(key);
+        proposed.push(item);
+      }
+    }
+    proposed.sort((a, b) => Number(b.kind === "wrong") - Number(a.kind === "wrong") || (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
+  }
+
+  /* What the answers say about each brand, from the answers read for tone */
+  const said: Said[] = [];
+  if (now.some((fact) => fact.reading >= 2)) {
+    for (const brand of [...(self ? [self] : []), ...rivals]) {
+      const key = brandKey(brand);
+      const points = new Map<string, SaidPoint>();
+      let favourable = 0;
+      let judged = 0;
+      for (const fact of now) {
+        const entry = fact.byKey.get(key);
+        if (!entry) continue;
+        if (entry.tone && JUDGED.has(entry.tone)) {
+          judged += 1;
+          if (entry.tone === "favourable") favourable += 1;
+        }
+        for (const point of entry.points) {
+          const text = point.point.trim();
+          if (!text) continue;
+          const pointKey = `${point.tone}|${text.toLowerCase()}`;
+          const item = points.get(pointKey) ?? { point: text, theme: point.theme, tone: point.tone, n: 0, quotes: [] };
+          item.n += 1;
+          if (item.quotes.length < 3 && point.quote) item.quotes.push({ quote: point.quote, assistant: fact.assistant, question: fact.question.text });
+          points.set(pointKey, item);
+        }
+      }
+      if (!judged && !points.size) continue;
+      said.push({
+        brand: brand.name,
+        you: brand.role === "self",
+        favourable,
+        judged,
+        points: [...points.values()].sort((a, b) => b.n - a.n || (a.tone === "unfavourable" ? -1 : 0) - (b.tone === "unfavourable" ? -1 : 0) || (a.point < b.point ? -1 : 1)).slice(0, 8),
+      });
+    }
+  }
+
+  /* Topics, as questions.yaml gives them */
+  const topicMap = new Map<string, { questions: Set<string>; named: number; of: number }>();
+  for (const fact of now) {
+    if (!fact.topic) continue;
+    const entry = topicMap.get(fact.topic) ?? { questions: new Set<string>(), named: 0, of: 0 };
+    entry.questions.add(fact.qkey);
+    entry.of += 1;
+    if (fact.named) entry.named += 1;
+    topicMap.set(fact.topic, entry);
+  }
+  const topics = [...topicMap.entries()].map(([name, entry]) => ({ name, questions: entry.questions.size, you: { n: entry.named, of: entry.of } })).sort((a, b) => b.you.of - a.you.of || (a.name < b.name ? -1 : 1));
 
   /* Over time */
   const lines = [
@@ -992,7 +1347,7 @@ export function buildDashboard(input: DashboardInput): Dashboard {
   }
 
   /* What to do next */
-  const todo = todoList({ now, period, self, ownDomains, rivals, pieces: input.plan?.pieces ?? [], fixes: input.fixes ?? [], fixesMade: Boolean(input.fixesMade), audited: Boolean(input.audited), statements, untracked });
+  const todo = todoList({ now, period, self, ownDomains, rivals, pieces: input.plan?.pieces ?? [], fixes: input.fixes ?? [], fixesMade: Boolean(input.fixesMade), audited: Boolean(input.audited), statements, untracked, gaps, searches: searchRows, proposed, siteKind: (url) => kinds.site(url), pageKind: (url, title) => kinds.page(url, title), read: Boolean(cited?.size) });
 
   /* How the numbers are made */
   const method = {
@@ -1047,11 +1402,17 @@ export function buildDashboard(input: DashboardInput): Dashboard {
     series: { days: perCheck.map(({ check }) => dayOf(check.run.createdAt)), lines, events },
     brands,
     untracked,
+    aliases,
+    said,
+    reading: { answers: period.length, toned: toned.length },
+    topics,
     assistants,
     grid,
     questions,
     sources: {
-      kinds: null,
+      kinds: siteKinds,
+      gaps,
+      read: readStatus,
       cited: citing,
       sites,
       pages,
@@ -1061,6 +1422,7 @@ export function buildDashboard(input: DashboardInput): Dashboard {
     },
     searches: { total: searchRows.reduce((sum, row) => sum + row.times, 0), answersWith, answersFrom: [...searchers], rows: searchRows },
     statements,
+    proposed,
     data: { google, visits, bing, crawlers },
     done: { pages: donePages, fixes: doneFixes },
     cost: { ...spend, perAnswer: allAnswers ? spend.total / allAnswers : 0 },
@@ -1070,6 +1432,14 @@ export function buildDashboard(input: DashboardInput): Dashboard {
 }
 
 /* ---------- What to do next ---------- */
+
+const pathOnly = (url: string) => {
+  try {
+    return new URL(url).pathname || "/";
+  } catch {
+    return url;
+  }
+};
 
 const NEXT_STEP: Record<string, { how: string; command: (id: string) => string | null }> = {
   planned: { how: "Gather the sources it will rest on.", command: (id) => `npx answerkit research ${id}` },
@@ -1093,6 +1463,13 @@ function todoList(params: {
   audited: boolean;
   statements: DashboardStatement[] | null;
   untracked: Untracked[];
+  gaps: GapRow[];
+  searches: SearchQuery[];
+  proposed: ProposedStatement[] | null;
+  siteKind: (url: string) => SiteKind;
+  pageKind: (url: string, title: string | null) => SourcePageKind;
+  /** Cited pages have been read, so gaps are known page by page. */
+  read: boolean;
 }): TodoItem[] {
   const { now, period, ownDomains, rivals, fixes, fixesMade, audited, statements } = params;
   const pieces = params.pieces.filter((piece) => piece.status !== "dismissed");
@@ -1210,10 +1587,45 @@ function todoList(params: {
       .slice(0, -1)
       .map((label) => label.replace(/-/g, ""))
       .some((label) => brandWords.some((word) => label === word || (word.length >= 6 && label.includes(word)) || (label.length >= 5 && word.startsWith(label))));
+  // Pages that name competitors and not you (when read): the move that fits each page's kind.
+  const placementFor = (domain: string) => pieces.find((piece) => piece.kind === "placement" && piece.fingerprint?.toLowerCase() === `site:${domain}`);
+  const gapDomains = new Set<string>();
+  const gapTitle: Record<string, (page: string) => string> = {
+    "Get listed": (page) => `Get listed on ${page}`,
+    "Pitch the writer": (page) => `Pitch the writer of ${page}`,
+    "Answer in the thread": (page) => `Answer in the thread on ${page}`,
+    "Correct the entry": (page) => `Correct the entry on ${page}`,
+    "Write the better page": (page) => `Write a better page than ${page}`,
+  };
+  // A company's own home, product, pricing or help page (a competitor's, or one the answers name or not) names
+  // it and not you as a matter of course: it stays in the gaps table, but isn't a thing to do. Their lists,
+  // comparisons and articles are, and so is a directory's product page.
+  const ownPage = (gap: GapRow) => !placeable(gap.site, gap.kind, gap.url) && ["home", "product", "pricing", "documentation"].includes(gap.kind);
+  for (const gap of params.gaps.filter((item) => !ownPage(item)).slice(0, 8)) {
+    if (gapDomains.size >= 3) break;
+    const domain = gap.domain;
+    if (gapDomains.has(domain) || isOwnDomain(domain, planned.filter((site) => !placementFor(site)))) continue;
+    gapDomains.add(domain);
+    const elsewhere = placeable(gap.site, gap.kind, gap.url);
+    const piece = placementFor(domain);
+    const step = piece && NEXT_STEP[piece.status];
+    const page = gap.title ? `${domain}: “${gap.title.length > 70 ? `${gap.title.slice(0, 69)}…` : gap.title}”` : gap.url;
+    items.push({
+      group: elsewhere ? "elsewhere" : "own-pages",
+      title: (gapTitle[gap.short] ?? ((text: string) => `${gap.short} on ${text}`))(page),
+      evidence: `Cited in ${plural(gap.answers, "answer")} to ${plural(gap.questions, "question")}; the page names ${list(gap.names)}, not you. Gap score ${gap.score} (the competitors named in the ${plural(gap.missed, "answer")} citing it that don't name you).`,
+      how: `${gap.move.charAt(0).toUpperCase()}${gap.move.slice(1)}.${elsewhere ? "" : " Their page won't name you; yours can answer the same question better."}`,
+      command: step ? step.command(piece!.id) : "npx answerkit plan",
+      stake: gap.missed,
+    });
+  }
+
+  // Sites cited in answers that don't name you, where a page has the kind you can be named on.
   const elsewhere = new Map<string, { answers: number; recommends: Map<string, number> }>();
   for (const fact of unnamed) {
     for (const domain of new Set(fact.cites.map((cite) => cite.domain).filter(Boolean))) {
-      if (isOwnDomain(domain, ownDomains) || isOwnDomain(domain, rivalDomains) || isOwnDomain(domain, planned) || brandSite(domain)) continue;
+      if (isOwnDomain(domain, ownDomains) || isOwnDomain(domain, rivalDomains) || isOwnDomain(domain, planned) || brandSite(domain) || gapDomains.has(domain)) continue;
+      if (!fact.cites.some((cite) => cite.domain === domain && placeable(params.siteKind(cite.url), params.pageKind(cite.url, cite.title), cite.url))) continue;
       const entry = elsewhere.get(domain) ?? { answers: 0, recommends: new Map() };
       entry.answers += 1;
       for (const name of fact.names) if (name.recommended) entry.recommends.set(name.name, (entry.recommends.get(name.name) ?? 0) + 1);
@@ -1233,6 +1645,23 @@ function todoList(params: {
     });
   }
 
+  // Searches assistants ran where you have nothing, or a page Google doesn't show.
+  let searchItems = 0;
+  for (const search of params.searches) {
+    if (searchItems >= 2) break;
+    if ((search.state !== "none" && search.state !== "page") || search.times < 2 || !searchWanted(search.query)) continue;
+    searchItems += 1;
+    const asked = search.questions[0];
+    items.push({
+      group: "own-pages",
+      title: search.state === "page" && search.page ? `Make ${pathOnly(search.page)} answer “${search.query}”` : `Write a page for “${search.query}”`,
+      evidence: `Assistants searched it ${plural(search.times, "time")}${asked ? `, answering “${asked}”` : ""}; ${search.detail ?? "nothing of yours is found for it"}.`,
+      how: search.state === "page" ? "Say it in the page's title and opening, and answer it plainly." : "A page that answers it plainly gives assistants something of yours to find.",
+      command: "npx answerkit plan",
+      stake: search.times,
+    });
+  }
+
   // Wrong statements found in the answers.
   for (const statement of (statements ?? []).slice(0, 3)) {
     items.push({
@@ -1241,6 +1670,18 @@ function todoList(params: {
       evidence: `${statement.assistant} said it (${statement.kind}), asked “${statement.question}”. Your fact base: ${statement.fact}`,
       how: "Say the right fact plainly on your own pages, and fix the page it probably came from if it's yours.",
       command: null,
+      stake: 1,
+    });
+  }
+
+  // Wrong statements proposed by rules: to confirm or turn down.
+  for (const item of (params.proposed ?? []).slice(0, Math.max(0, 3 - (statements ?? []).length))) {
+    items.push({
+      group: "wrong",
+      title: `Check: “${item.says.length > 90 ? `${item.says.slice(0, 89)}…` : item.says}”`,
+      evidence: `${item.assistant} said it, asked “${item.question}”. ${item.why.charAt(0).toUpperCase()}${item.why.slice(1)}.${item.source ? ` It probably comes from ${item.source}.` : ""}`,
+      how: item.kind === "wrong" ? "If it's wrong, confirm it, then say the right fact plainly on your own pages." : "If it's wrong, confirm it; if it's right, add it to facts.md or turn it down.",
+      command: "npx answerkit statements",
       stake: 1,
     });
   }

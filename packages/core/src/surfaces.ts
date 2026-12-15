@@ -1,7 +1,7 @@
 import { loadEnv } from "./env.ts";
 import { ask as askOpenAI } from "./providers/openai.ts";
-import { ask as askOpenRouter, openRouterBalance } from "./providers/openrouter.ts";
-import type { AskResult, WebMode } from "./providers/types.ts";
+import { ask as askOpenRouter, openRouterBalance, takesMarket } from "./providers/openrouter.ts";
+import type { AskResult, Market, WebMode } from "./providers/types.ts";
 import { askGoogle, GOOGLE_AI_PRICES, type GoogleLocale } from "./providers/dataforseo.ts";
 import { typicalUsd, worstCaseUsd } from "./pricing.ts";
 
@@ -142,9 +142,16 @@ export async function runnableSurfaces(keys: string[]) {
   return { surfaces, skipped };
 }
 
-export function askOn(surface: Surface, question: string, locale?: GoogleLocale): Promise<AskResult> {
+/** True when this assistant's access takes a market (a location to search from). Google's AI answers take the keywords' locale instead. */
+export function marketTaken(surface: Surface) {
+  if (surface.provider === "openai") return surface.web === "tool";
+  if (surface.provider === "openrouter") return takesMarket(surface);
+  return false;
+}
+
+export function askOn(surface: Surface, question: string, locale?: GoogleLocale, market?: Market | null): Promise<AskResult> {
   if (surface.provider === "dataforseo") return askGoogle(surface.model as keyof typeof GOOGLE_AI_PRICES, question, { locale });
-  const params = { model: surface.model, question, web: surface.web };
+  const params = { model: surface.model, question, web: surface.web, market: market && marketTaken(surface) ? market : null };
   return surface.provider === "openai" ? askOpenAI(params) : askOpenRouter(params);
 }
 

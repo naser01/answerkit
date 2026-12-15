@@ -28,6 +28,8 @@ Run it again at any time: it adds missing files and never overwrites.
 | `exports/facts.md`, `exports/facts.json` | The fact base, clean, for other tools | `answerkit export` |
 | `checks/<check>/` | One AI visibility check: every answer, the brands and pages in each, its cost | `answerkit check` |
 | `checks/<check>/statements.yaml` | Answers that contradict the fact base | The agent |
+| `tracking.yaml` | The owner's answers to what tracking proposes: kinds corrected, brands and wrong statements turned down | `answerkit kind`, `competitors`, `statements`, or the owner |
+| `sources/cited/` | The pages the answers cite, as read, kept a month (not committed) | `answerkit check`, `answerkit gaps` |
 | `reports/<check>.md`, `.html` | The report for a check | `answerkit check`, `answerkit report` |
 | `plan.json`, `plan.md` | The content plan: every piece with its evidence, status and date | `answerkit plan` (the agent records progress with it) |
 | `content/<piece>/research.md` | A piece's research pack | `answerkit research`, finished by the agent |
@@ -66,6 +68,8 @@ answers_per_question: 2       # 1 to 10; answers vary, so ask more than once
 caps:
   per_run_usd: 2              # one check never spends more than this
   per_month_usd: 10           # nor do all checks in a calendar month (UTC)
+market:                       # optional; where questions are asked from (ChatGPT, Perplexity, Claude)
+  country: GB                 # two letters; region, city and language if wanted
 search_console: sc-domain:example.com   # optional; Google Search data in each check
 content:
   per_week: 2                 # pieces of writing a week in the content plan (0 to 20)
@@ -153,6 +157,8 @@ questions:
     intent: recommendation    # recommendation, comparison, alternatives, pricing or problem
     language: en              # optional; defaults to the first profile language
     source: "sales call notes" # optional
+    topic: choosing           # optional; groups questions in the report
+    tags: [small-shops]       # optional; report on one with --tag
   - text: "Which bookkeeping app do online shops in Dubai use?"
     paused: true              # optional; kept, but not asked in new checks
   - "A question can also be written as plain text"

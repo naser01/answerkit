@@ -186,7 +186,7 @@ describe("the period and its measures, worked out by hand", () => {
     assert.equal(byName.Crate.position, 1.5);
     assert.deepEqual(byName.Crate.first, { n: 1, of: 7 });
     assert.deepEqual(byName.Crate.recommended, { n: 1, of: 7 });
-    assert.deepEqual(d.untracked, [{ name: "Dyno", recommended: 2, named: 2, questions: 2 }]);
+    assert.deepEqual(d.untracked, [{ name: "Dyno", recommended: 2, named: 2, questions: 2, aliases: [], line: "- name: Dyno" }]);
   });
 
   test("the chart's lines, the grid and the assistants", () => {
@@ -233,7 +233,11 @@ describe("the period and its measures, worked out by hand", () => {
     ]);
     assert.deepEqual(d.sources.citedNotNamed, []);
     assert.deepEqual(d.sources.namedNotCited, [{ question: "Is Acme any good?", n: 2 }, { question: "Which tool should I use?", n: 2 }]);
-    assert.deepEqual(d.searches, { total: 3, answersWith: 2, answersFrom: ["ChatGPT"], rows: [{ query: "Best tool", times: 2, questions: ["Which tool should I use?"], state: null }, { query: "acme reviews", times: 1, questions: ["Which tool should I use?"], state: null }] });
+    assert.deepEqual(d.searches, { total: 3, answersWith: 2, answersFrom: ["ChatGPT"], rows: [
+        { query: "Best tool", times: 2, questions: ["Which tool should I use?"], state: "cited", detail: "cited in 1 of the 2 answers that ran it", page: null },
+        { query: "acme reviews", times: 1, questions: ["Which tool should I use?"], state: "cited", detail: "cited in the one answer that ran it", page: null },
+      ],
+    });
     assert.equal(d.cost.total.toFixed(3), "0.099");
     assert.equal(d.cost.perAnswer.toFixed(3), "0.011");
   });
@@ -317,10 +321,10 @@ describe("the page", () => {
 describe("a brand named nowhere", () => {
   test("still gets its competitors, sources, searches and three things to do", () => {
     const specs: Spec[] = [
-      { q: "q1", s: S1, named: false, mentions: [["Bolt", true], ["Dyno", true]], cites: ["https://review.example/a", "https://forum.example/t"], searches: [{ queries: ["best tool"], sources: ["https://review.example/a"] }] },
-      { q: "q1", s: S2, named: false, mentions: [["Crate", true]], cites: ["https://review.example/a"] },
-      { q: "q3", s: S1, named: false, mentions: [["Dyno", true], ["Bolt", false]], cites: ["https://forum.example/t"] },
-      { q: "q3", s: S2, named: false, mentions: [["Bolt", true]], cites: ["https://review.example/b"] },
+      { q: "q1", s: S1, named: false, mentions: [["Bolt", true], ["Dyno", true]], cites: ["https://review.example/best-tools", "https://forum.example/t/which-tool/12"], searches: [{ queries: ["best tool"], sources: ["https://review.example/best-tools"] }] },
+      { q: "q1", s: S2, named: false, mentions: [["Crate", true]], cites: ["https://review.example/best-tools"] },
+      { q: "q3", s: S1, named: false, mentions: [["Dyno", true], ["Bolt", false]], cites: ["https://forum.example/t/which-tool/12"] },
+      { q: "q3", s: S2, named: false, mentions: [["Bolt", true]], cites: ["https://review.example/top-10-tools"] },
     ];
     const check = makeCheck("2026-12-01", "2026-12-01T09:00:00.000Z", specs);
     const d = buildDashboard({ id: "2026-12-01", checks: [check], now: NOW });
@@ -354,8 +358,8 @@ describe("a brand named nowhere", () => {
 
   test("a competitor's own site, tracked or not, isn't a place to get named", () => {
     const specs: Spec[] = [
-      { q: "q1", s: S1, named: false, mentions: [["Dyno", true], ["Omniscient Digital", true], ["Listly", true, "platform"]], cites: ["https://help.dyno.example/a", "https://beomniscient.example/b", "https://listly.example/c", "https://bolt.example/d", "https://quoter.example/f"] },
-      { q: "q3", s: S1, named: false, mentions: [["Dyno", false], ["Listly", false, "platform"], ["Quoter Studio", true]], cites: ["https://help.dyno.example/a", "https://beomniscient.example/b", "https://listly.example/c", "https://bolt.example/d", "https://quoter.example/f"] },
+      { q: "q1", s: S1, named: false, mentions: [["Dyno", true], ["Omniscient Digital", true], ["Listly", true, "platform"]], cites: ["https://help.dyno.example/a", "https://beomniscient.example/b", "https://listly.example/best-quote-tools", "https://bolt.example/d", "https://quoter.example/f"] },
+      { q: "q3", s: S1, named: false, mentions: [["Dyno", false], ["Listly", false, "platform"], ["Quoter Studio", true]], cites: ["https://help.dyno.example/a", "https://beomniscient.example/b", "https://listly.example/best-quote-tools", "https://bolt.example/d", "https://quoter.example/f"] },
     ];
     const d = buildDashboard({ id: "2026-12-01", checks: [makeCheck("2026-12-01", "2026-12-01T09:00:00.000Z", specs)], now: NOW });
     const sites = d.todo.filter((item) => item.title.startsWith("Get named on ")).map((item) => item.title.slice("Get named on ".length));
@@ -418,7 +422,7 @@ describe("the written report", () => {
     assert.ok(sheets.answers.startsWith("﻿check,day,question,"));
     assert.equal(sheets.answers.trimEnd().split("\r\n").length, 10);
     assert.match(sheets.answers, /=HYPERLINK\(""http:\/\/x\.example""\)"/, "inside a quoted cell");
-    assert.match(sheets.brands, /\r\nAcme,yes,57\.1,4,7,16\.7,no,36\.4,1\.67,3,28\.6,2,42\.9,3,28\.6,2\r\n/);
+    assert.match(sheets.brands, /\r\nAcme,yes,57\.1,4,7,16\.7,no,36\.4,1\.67,3,28\.6,2,42\.9,3,28\.6,2,,,\r\n/, "sentiment empty: no answer read for tone");
     assert.equal(csvCell("=1+1"), "'=1+1");
     assert.equal(csvCell("+1"), "'+1");
     assert.equal(csvCell("-1"), "'-1");

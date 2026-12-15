@@ -16,7 +16,20 @@ export type Usage = {
   reasoningTokens: number;
 };
 
-export type AskParams = { model: string; question: string; web: WebMode };
+/**
+ * Where a question is asked from: a country (ISO 3166 two letters), and a
+ * region and city if wanted. Passed to each assistant whose access takes
+ * one (ChatGPT's web search; Claude's and Grok's native search and
+ * Perplexity's, through OpenRouter). Gemini's takes none.
+ */
+export type Market = { country: string; region: string | null; city: string | null; language: string | null };
+
+export type AskParams = { model: string; question: string; web: WebMode; market?: Market | null };
+
+/** The approximate location assistants' search tools take, from a market. */
+export function userLocation(market: Market) {
+  return { type: "approximate" as const, country: market.country, ...(market.region ? { region: market.region } : {}), ...(market.city ? { city: market.city } : {}) };
+}
 
 export type AskResult = {
   /** Model id the provider reports back (may include a dated snapshot). */

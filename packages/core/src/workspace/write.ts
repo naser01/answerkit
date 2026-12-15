@@ -46,7 +46,7 @@ function check<T>(file: string, text: string, parse: (text: string) => { value: 
 
 /** questions.yaml for these questions. Throws WriteError if the result wouldn't load cleanly. */
 export function questionsYaml(questions: Question[]) {
-  const items = questions.map((question) => omitEmpty({ text: question.text, intent: question.intent, language: question.language, source: question.source, paused: question.paused }));
+  const items = questions.map((question) => omitEmpty({ text: question.text, intent: question.intent, language: question.language, topic: question.topic, tags: question.tags, source: question.source, paused: question.paused }));
   return check(FILES.questions, listFile("questions.yaml", "questions", items), parseQuestions);
 }
 

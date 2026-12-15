@@ -9,7 +9,8 @@ version, and so does the kit (`kit.md`).
 Images that reach every site, the kit in full Kit Standard v1, the
 audit's crawl kept on file and read by the rest of the kit, its fix
 list in order of what is at stake, the site's llms.txt written from what
-the kit knows and kept current, and the report redrawn as a dashboard.
+the kit knows and kept current, the report redrawn as a dashboard, and
+tracking that reads the whole answer.
 
 - A piece's cover and charts go with its draft to every target. WordPress
   gets them in the media library with their alt text, the cover as the
@@ -413,6 +414,61 @@ the kit knows and kept current, and the report redrawn as a dashboard.
 - The re-checks of published pieces are brought up to date before the
   report is written, by `answerkit report` and by the daily run, so the
   report's "what was done" sees their latest results.
+- Tracking reads the whole answer. The reading of each answer (reading 2)
+  adds, for you and each tracked competitor, the tone (favourable,
+  neutral, unfavourable or mixed) and up to four points made, each with
+  its theme and the answer's own words. The report gains Sentiment (the
+  favourable share of the answers that judge you, neutral left out) and
+  "What the answers say about you" and about each competitor. The newest
+  reading of an answer is the one counted.
+- `answerkit reparse [check...]` reads stored answers again for the new
+  reading: the reading call alone, nothing asked again, quoted first and
+  within the caps (`--yes` to spend, `--all` to read every answer again).
+- The pages the answers cite are read after each check (the 50 cited
+  most, free, one request at a time per site; kept a month in
+  `sources/cited/`, not committed; a refusal is kept, a failure tried
+  again the next day). `answerkit gaps` reads them on demand.
+- Each cited site and page has a kind (sites: yours, a competitor's,
+  another company's, reviews and directories, forums, news, reference,
+  social, education, other; pages: home, product, pricing, comparison,
+  "best of" list, alternatives, review, discussion, how-to, article,
+  documentation), read by rules. `answerkit kind <address> <kind>`
+  corrects one, kept in `tracking.yaml` for every report.
+- "Where competitors are named and you aren't": cited pages that name a
+  competitor and not you, by gap score (the competitors named in the
+  answers citing the page that don't name you, added up), each with its
+  move: get listed, answer in the thread, pitch the writer, correct the
+  entry, or write the better page. The leading ones go to what to do
+  next; app stores' one-app pages, documentation and price lists aren't
+  proposed as places to be named.
+- The searches behind the answers are joined to your site: your site
+  cited, Google shows you (Search Console), you have a page Google
+  doesn't show for it (the audit's crawl), or nothing yet. A search run
+  twice or more where you have nothing goes to what to do next.
+- Wrong statements are proposed by rules: a price, number or product
+  name said about you that `facts.md` doesn't have, or has differently,
+  with the cited page it probably came from. `answerkit statements`
+  lists them; `--add <n>` confirms one into the check's
+  `statements.yaml`, `--reject <n>` remembers it as right.
+- `answerkit competitors` lists brands recommended in two answers or more
+  that aren't tracked, with their other spellings, and spellings that
+  look like a tracked brand. `--add "Name"` adds one to competitors.yaml,
+  `--alias "Spelling"` adds a spelling, `--reject "Name"` (or `"A = B"`)
+  remembers the answer in `tracking.yaml`.
+- `market:` in answerkit.yaml (a country, and a region, city and language
+  if wanted) is where the questions are asked from: ChatGPT's web search,
+  and Perplexity's and Claude's through OpenRouter, take it as the
+  searcher's location; Gemini doesn't. The check and each answer asked
+  with it keep it.
+- `topic` and `tags` on questions in questions.yaml: the report shows the
+  rate per topic and groups the grid by topic; `answerkit report
+  --topic <topic>` and `--tag <tag>` report on one. Past checks gain them
+  by the question's text.
+- The CSVs gain columns at the end: the answers' topic, tags and your
+  tone; the brands' sentiment; the sources' site and page kinds, the
+  brands a page names, its gap score and move; the searches' state for
+  your site. Words from answers and web pages in the Markdown report are
+  written as text, so markup or links in them do nothing.
 - Fixed: the audit's requests refuse a private address written as
   numbers (`http://10.0.0.5/`, `http://[::ffff:7f00:1]/`), in a link or
   a redirect. Only names were checked, as they resolve; an address in

@@ -2,6 +2,8 @@ import { BRAND } from "../brand.ts";
 import { NO_AI_OVERVIEW } from "../providers/dataforseo.ts";
 import { SURFACES } from "../surfaces.ts";
 import { longDay, type Dashboard, type Tally } from "./dashboard.ts";
+import { PAGE_KIND_LABELS, SITE_KIND_LABELS } from "./kinds.ts";
+import { SEARCH_STATE_LABELS } from "./search-states.ts";
 import { dashboardHtml, summaryHtml, TODO_GROUPS } from "./dashboard-html.ts";
 import type { Rate } from "./report.ts";
 import type { SearchRow } from "./search-console.ts";
@@ -66,6 +68,9 @@ function caveats(view: ReportView) {
 /* ---------------------------------------------------------------
    Markdown
    --------------------------------------------------------------- */
+
+/** Words from answers and web pages, as text: no markup, links or emphasis of their own. */
+const words = (text: string) => text.replace(/\s+/g, " ").trim().replace(/[\\`*_[\]<>]/g, (c) => (c === "<" ? "&lt;" : c === ">" ? "&gt;" : `\\${c}`));
 
 const cell = (value: string | number) => String(value).replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
 function table(head: string[], rows: (string | number)[][]) {
@@ -161,16 +166,18 @@ function periodTodo(d: Dashboard) {
   return [
     "## What to do next",
     "",
-    ...d.todo.map((item, index) => `${index + 1}. **${item.title}** (${TODO_GROUPS[item.group].toLowerCase()}). ${item.evidence} ${item.how}${item.command ? ` \`${item.command}\`` : ""}`),
+    ...d.todo.map((item, index) => `${index + 1}. **${words(item.title)}** (${TODO_GROUPS[item.group].toLowerCase()}). ${words(item.evidence)} ${item.how}${item.command ? ` \`${item.command}\`` : ""}`),
   ];
 }
 
 function periodBrands(d: Dashboard) {
+  const sentiment = d.brands.some((brand) => brand.sentiment);
+  const you = d.said.find((item) => item.you);
   return [
     `## The brands, over ${over(d)}`,
     "",
     table(
-      ["Brand", "Visibility", "Change", "Share of voice", "Position", "First place", "Recommended", "Site cited"],
+      ["Brand", "Visibility", "Change", "Share of voice", "Position", "First place", "Recommended", "Site cited", ...(sentiment ? ["Sentiment"] : [])],
       d.brands.map((brand) => [
         brand.you ? `**${brand.name}** (you)` : brand.name,
         tallyText(brand.visibility),
@@ -180,9 +187,22 @@ function periodBrands(d: Dashboard) {
         tallyText(brand.first),
         tallyText(brand.recommended),
         tallyText(brand.cited),
+        ...(sentiment ? [brand.sentiment ? `${brand.sentiment.score} (${brand.sentiment.favourable} of ${brand.sentiment.judged})` : "–"] : []),
       ]),
     ),
-    ...(d.untracked.length ? ["", `Recommended often, not in competitors.yaml: ${list(d.untracked.slice(0, 6).map((item) => `${item.name} (${item.recommended})`))}.`] : []),
+    ...(d.untracked.length
+      ? ["", `Recommended often, not in competitors.yaml: ${list(d.untracked.slice(0, 6).map((item) => `${words(item.name)} (${item.recommended})`))}. To track one, add its lines to competitors.yaml (\`npx answerkit competitors --add "Name"\`); to stop it being proposed, \`npx answerkit competitors --reject "Name"\`.`]
+      : []),
+    ...(d.aliases.length ? ["", `Spellings that look like a tracked brand: ${list(d.aliases.map((item) => `“${words(item.alias)}” for ${item.brand} (${item.answers})`))}.`] : []),
+    ...(you?.points.length
+      ? [
+          "",
+          `### What the answers say about you${you.judged ? ` (favourable in ${you.favourable} of ${you.judged} that judge you)` : ""}`,
+          "",
+          ...you.points.slice(0, 6).map((point) => `- **${words(point.point)}** (${point.theme}, ${point.tone}, ${point.n} ${point.n === 1 ? "answer" : "answers"})${point.quotes[0] ? `: “${words(point.quotes[0].quote)}” (${point.quotes[0].assistant})` : ""}`),
+        ]
+      : []),
+    ...(d.reading.toned < d.reading.answers && d.reading.toned ? ["", `${d.reading.toned} of the ${d.reading.answers} answers in the period were read for tone and points; \`npx answerkit reparse\` reads the rest.`] : []),
   ];
 }
 
@@ -195,7 +215,7 @@ function periodGrid(d: Dashboard) {
     table(
       ["Question", ...d.grid.assistants, "All"],
       [
-        ...d.grid.rows.map((row) => [`${row.text}${row.branded ? " (branded)" : ""}`, ...row.cells.map(cell), cell(row.all)]),
+        ...d.grid.rows.map((row) => [`${row.topic ? `[${row.topic}] ` : ""}${row.text}${row.branded ? " (branded)" : ""}`, ...row.cells.map(cell), cell(row.all)]),
         [d.totals.branded.questions && !d.totals.branded.counted ? "**All, without branded**" : "**All questions**", ...d.grid.totals.map(cell), cell(d.grid.all)],
       ],
     ),
@@ -205,8 +225,26 @@ function periodGrid(d: Dashboard) {
 function periodSources(d: Dashboard) {
   const out: string[] = [];
   if (d.sources.pages.length) {
-    out.push(`## Pages AI relies on, over ${over(d)}`, "", table(["Page", "Answers citing it", "Of those, naming you"], d.sources.pages.slice(0, 15).map((page) => [page.own ? `**${page.url}** (yours)` : page.url, page.answers, page.named])));
+    const named = d.sources.pages.some((page) => page.names);
+    out.push(
+      `## Pages AI relies on, over ${over(d)}`,
+      "",
+      ...(d.sources.kinds ? [`Whose pages are cited: ${d.sources.kinds.slice(0, 6).map((kind) => `${SITE_KIND_LABELS[kind.kind].toLowerCase()} ${Math.round(kind.share * 100)}%`).join(", ")}.`, ""] : []),
+      table(
+        ["Page", "Kind", "Answers citing it", "Of those, naming you", ...(named ? ["It names"] : [])],
+        d.sources.pages.slice(0, 15).map((page) => [page.own ? `**${page.url}** (yours)` : page.url, page.kind ? PAGE_KIND_LABELS[page.kind] : "–", page.answers, page.named, ...(named ? [page.status === "refused" ? "wouldn't be read" : page.names ? page.names.join(", ") || "no tracked brand" : "–"] : [])]),
+      ),
+    );
   }
+  out.push(...(out.length ? [""] : []), "## Where competitors are named and you aren't", "");
+  if (!d.sources.read) out.push("The pages cited haven't been read yet: `npx answerkit gaps` reads the 50 cited most, free.");
+  else if (!d.sources.gaps.length) out.push("No page read names a competitor without naming you.");
+  else
+    out.push(
+      "By gap score: the competitors named in the answers citing the page that don't name you, added up (as Peec counts it).",
+      "",
+      table(["Page", "Kind", "Answers", "It names", "Gap score", "The move"], d.sources.gaps.slice(0, 15).map((gap) => [gap.url, PAGE_KIND_LABELS[gap.kind], gap.answers, `${gap.names.join(", ")} (not you)`, gap.score, gap.move])),
+    );
   if (d.searches.rows.length) {
     out.push(
       ...(out.length ? [""] : []),
@@ -214,7 +252,17 @@ function periodSources(d: Dashboard) {
       "",
       `${d.searches.total} searches in ${d.searches.answersWith} answers, from ${list(d.searches.answersFrom)}. Other assistants don't say what they searched.`,
       "",
-      table(["Search", "Times", "From the questions"], d.searches.rows.slice(0, 20).map((row) => [row.query, row.times, row.questions.join("; ")])),
+      table(["Search", "Times", "From the questions", "For your site"], d.searches.rows.slice(0, 20).map((row) => [words(row.query), row.times, words(row.questions.join("; ")), row.state ? `${SEARCH_STATE_LABELS[row.state]}${row.detail ? `: ${row.detail}` : ""}` : "–"])),
+    );
+  }
+  if (d.proposed?.length) {
+    out.push(
+      "",
+      "## Wrong statements proposed, to check",
+      "",
+      "Prices, numbers and product names said about you that facts.md doesn't have, or has differently. Nothing is wrong until it's confirmed: `npx answerkit statements`.",
+      "",
+      table(["Assistant", "It said", "Why", "Probably from"], d.proposed.slice(0, 12).map((item) => [item.assistant, `“${words(item.says)}”`, item.why, item.source ?? "–"])),
     );
   }
   return out;
@@ -322,7 +370,7 @@ export function reportMarkdown(view: ReportView): string {
     out.push("Reviewed: no answer said anything about you that the fact base contradicts.");
   } else {
     for (const statement of view.statements) {
-      out.push(`- **${statement.assistant}** (${statement.kind}), asked "${statement.question}": "${statement.says}" Fact base: ${statement.fact} (answer ${statement.answer})`);
+      out.push(`- **${statement.assistant}** (${statement.kind}), asked "${words(statement.question)}": "${words(statement.says)}" Fact base: ${statement.fact} (answer ${statement.answer})`);
     }
   }
 

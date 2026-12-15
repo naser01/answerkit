@@ -1,5 +1,8 @@
 import type { AuditResult } from "../audit/audit.ts";
 import { matchKey } from "../audit/order.ts";
+import type { GapRow, SearchQuery } from "../tracking/dashboard.ts";
+import { placeable } from "../tracking/kinds.ts";
+import { searchWanted } from "../tracking/search-states.ts";
 import { nameKey } from "../tracking/mentions.ts";
 import type { Report } from "../tracking/report.ts";
 import type { SearchConsoleData } from "../tracking/search-console.ts";
@@ -338,4 +341,88 @@ export function changedFacts(previous: { section: string; text: string }[], curr
     if (stale.length) out.push({ before: old.text, after, markers: stale });
   }
   return out;
+}
+
+/* ---------------------------------------------------------------
+   From reading the whole answer (A20): the cited pages, as read, that
+   name competitors and not you become placement briefs, one per site;
+   the searches assistants ran where you have nothing (or a page Google
+   doesn't show for it) become pages to write or improve.
+   --------------------------------------------------------------- */
+
+const MOVE_TITLE: Record<string, (domain: string) => string> = {
+  "Get listed": (domain) => `Get listed on ${domain}`,
+  "Pitch the writer": (domain) => `Pitch the writer at ${domain}`,
+  "Answer in the thread": (domain) => `Answer in the thread on ${domain}`,
+  "Correct the entry": (domain) => `Correct the entry on ${domain}`,
+};
+
+const andList = (items: string[]) => new Intl.ListFormat("en", { style: "long", type: "conjunction" }).format(items);
+const bare = (domain: string) => domain.toLowerCase().replace(/^www\./, "");
+
+/** The gaps where getting named is a move (not a competitor's own page, documentation or one app's store page), one placement per site. */
+export function placementsFromGaps(rows: GapRow[], context: { runId: string; runAt: string; brand: string }): Gap[] {
+  const bySite = new Map<string, GapRow[]>();
+  for (const row of rows) {
+    if (!placeable(row.site, row.kind, row.url)) continue;
+    bySite.set(bare(row.domain), [...(bySite.get(bare(row.domain)) ?? []), row]);
+  }
+  return [...bySite.entries()].map(([domain, pages]) => {
+    const lead = [...pages].sort((a, b) => b.score - a.score || b.answers - a.answers)[0];
+    const names = [...new Set(pages.flatMap((page) => page.names))];
+    const questions = [...new Map(pages.flatMap((page) => page.asked).map((question) => [question.id, question])).values()];
+    const answers = pages.reduce((sum, page) => sum + page.answers, 0);
+    const score = pages.reduce((sum, page) => sum + page.score, 0);
+    const where = pages.length === 1 ? `${lead.url} is` : `${pages.length} pages on ${domain} are`;
+    return {
+      kind: "get_listed" as const,
+      fingerprint: `site:${domain}`,
+      questionId: null,
+      title: (MOVE_TITLE[lead.short] ?? ((site: string) => `Get featured on ${site}`))(domain),
+      rationale: `${where} cited in ${answers} answer${answers === 1 ? "" : "s"} to ${questions.length} of your questions and name${pages.length === 1 ? "s" : ""} ${andList(names)}, not ${context.brand} (gap score ${score}). The move: ${lead.move}.`,
+      score: Math.min(100, answers * 6 + questions.length * 4 + score * 3),
+      evidence: {
+        runId: context.runId,
+        runAt: context.runAt,
+        brand: context.brand,
+        competitors: names.map((name) => ({ name, answers: pages.filter((page) => page.names.includes(name)).reduce((sum, page) => sum + page.answers, 0) })),
+        pages: pages.map((page) => ({ url: page.url, title: page.title, domain: page.domain, answers: page.answers })),
+        questions,
+      },
+    };
+  });
+}
+
+/** The report's placement gaps with A20's read pages: one per site, the page-level reading winning where both name a site. */
+export function withPlacements(gaps: Gap[], placements: Gap[]): Gap[] {
+  const key = (gap: Gap) => (gap.kind === "get_listed" ? `site:${bare(gap.fingerprint.slice(5))}` : gap.fingerprint);
+  const out = [...gaps];
+  for (const placement of placements) {
+    const at = out.findIndex((gap) => key(gap) === key(placement));
+    if (at < 0) out.push(placement);
+    else out[at] = { ...placement, fingerprint: out[at].fingerprint, score: Math.max(out[at].score, placement.score) };
+  }
+  return out;
+}
+
+/** A search assistants ran where the site has nothing, or a page Google doesn't show for it: for the content plan. */
+export type AssistantSearch = { query: string; times: number; questions: string[]; state: "page" | "none"; detail: string; page: string | null };
+
+/**
+ * The searches worth a page: run in two answers or more, a few words long,
+ * not after a login or a deal, and not for the brand's own name (that is
+ * the site's job already). Most searched first, five at most.
+ */
+export function searchesForPlan(rows: SearchQuery[], brandWords: string[]): AssistantSearch[] {
+  const words = brandWords.map((word) => word.toLowerCase()).filter((word) => word.length >= 3);
+  return rows
+    .filter((row) => (row.state === "page" || row.state === "none") && row.times >= 2)
+    .filter((row) => {
+      const text = row.query.toLowerCase();
+      const count = text.split(/\s+/).filter(Boolean).length;
+      return count >= 2 && count <= 10 && searchWanted(text) && !words.some((word) => text.includes(word));
+    })
+    .sort((a, b) => b.times - a.times || (a.query < b.query ? -1 : 1))
+    .slice(0, 5)
+    .map((row) => ({ query: row.query, times: row.times, questions: row.questions, state: row.state as "page" | "none", detail: row.detail ?? "", page: row.page ?? null }));
 }

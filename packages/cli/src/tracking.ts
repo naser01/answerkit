@@ -24,6 +24,7 @@ import {
   planFromWorkspace,
   processCheck,
   quoteJobs,
+  readCheckPages,
   recheckStatus,
   loggedSpend,
   monthStart,
@@ -54,7 +55,7 @@ export const REPORTS_DIR = "reports";
  * A check's report view, with published pieces' before and after when there
  * are any. The re-checks are brought up to date first, so the report sees them.
  */
-async function viewOf(store: FileCheckStore, id: string, options: ReportOptions = {}) {
+export async function viewOf(store: FileCheckStore, id: string, options: ReportOptions = {}) {
   const published = await recheckStatus(store.workspace);
   const view = await loadView(store, id, new Date(), options);
   if (!view) return view;
@@ -99,7 +100,14 @@ async function allRecords(store: FileCheckStore, ids: string[]) {
 /** The report's file name: the check, then the period and filter when they aren't the default. */
 function reportName(id: string, options: ReportOptions) {
   const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x";
-  return [id, ...(options.days && options.days !== DASHBOARD_DAYS ? [`${options.days}d`] : []), ...(options.assistant ? [slug(options.assistant)] : []), ...(options.intent ? [slug(options.intent)] : [])].join("-");
+  return [
+    id,
+    ...(options.days && options.days !== DASHBOARD_DAYS ? [`${options.days}d`] : []),
+    ...(options.assistant ? [slug(options.assistant)] : []),
+    ...(options.intent ? [slug(options.intent)] : []),
+    ...(options.topic ? [`topic-${slug(options.topic)}`] : []),
+    ...(options.tag ? [`tag-${slug(options.tag)}`] : []),
+  ].join("-");
 }
 
 function writeReport(workspace: string, view: ReportView, options: ReportOptions = {}, extra: { summary?: boolean } = {}) {
@@ -303,6 +311,12 @@ export async function check(options: CheckOptions, style: Style) {
   }
 
   await extras(store, run.id, loaded.settings, style);
+  // The pages the answers cite most, read for who they name: free, at most 50, kept a month.
+  if (result.status === "done") {
+    console.log("Reading the pages cited most, for who they name (free)…");
+    const read = await readCheckPages(workspace, { records: await store.records(run.id), ownDomains: loaded.profile.domains }).catch(() => null);
+    if (read) console.log(`  ${read.read} read, ${read.refused} refused, ${read.failed} failed, ${read.kept} kept from earlier.`);
+  }
   console.log("");
   console.log(
     `${result.status === "done" ? style.highlight("Done") : style.bold(result.status)}: ${plural(result.asked, "answer")} asked, ${result.parsed} parsed, ${result.failed} failed; ${usd(result.spentUsd)} spent in this run.` +
@@ -324,7 +338,7 @@ export async function check(options: CheckOptions, style: Style) {
   return result.status === "failed" ? 1 : 0;
 }
 
-async function pickCheck(store: FileCheckStore, wanted: string | undefined) {
+export async function pickCheck(store: FileCheckStore, wanted: string | undefined) {
   let ids: string[];
   try {
     ids = await store.listChecks();
@@ -348,7 +362,7 @@ async function pickCheck(store: FileCheckStore, wanted: string | undefined) {
   return latest;
 }
 
-export type ReportCommandOptions = { dir?: string; json?: boolean; period?: string; assistant?: string; intent?: string; summary?: boolean; csv?: boolean };
+export type ReportCommandOptions = { dir?: string; json?: boolean; period?: string; assistant?: string; intent?: string; topic?: string; tag?: string; summary?: boolean; csv?: boolean };
 
 /** The period and filter asked for, checked against what the check has. */
 async function reportOptions(store: FileCheckStore, id: string, options: ReportCommandOptions): Promise<ReportOptions> {
@@ -361,7 +375,19 @@ async function reportOptions(store: FileCheckStore, id: string, options: ReportC
     const intents = [...new Set((run?.questions ?? []).map((question) => question.intent).filter((value): value is string => Boolean(value)))];
     if (!intents.includes(intent)) throw new CliError(intents.length ? `No question has the intent "${intent}". Its questions' intents: ${intents.join(", ")}.` : "This check's questions have no intents.", 2);
   }
-  return { days, assistant, intent };
+  // Topics and tags: as questions.yaml has them now, or as the check stored them.
+  const topic = options.topic?.trim() || null;
+  const tag = options.tag?.trim() || null;
+  if (topic || tag) {
+    const run = await store.loadCheck(id);
+    const now = loadWorkspace(store.workspace).questions;
+    const all = [...now, ...(run?.questions ?? [])];
+    const topics = [...new Set(all.map((question) => question.topic).filter((value): value is string => Boolean(value)))];
+    const tags = [...new Set(all.flatMap((question) => question.tags ?? []))];
+    if (topic && !topics.some((value) => value.toLowerCase() === topic.toLowerCase())) throw new CliError(topics.length ? `No question has the topic "${topic}". Topics: ${topics.join(", ")}.` : "No question has a topic yet: add `topic:` to questions.yaml.", 2);
+    if (tag && !tags.some((value) => value.toLowerCase() === tag.toLowerCase())) throw new CliError(tags.length ? `No question has the tag "${tag}". Tags: ${tags.join(", ")}.` : "No question has tags yet: add `tags:` to questions.yaml.", 2);
+  }
+  return { days, assistant, intent, topic, tag };
 }
 
 export async function report(id: string | undefined, options: ReportCommandOptions, style: Style) {
@@ -389,13 +415,13 @@ export async function report(id: string | undefined, options: ReportCommandOptio
       files.written.push(file);
     }
   }
-  appendLog(workspace, { command: "report", check: view.report.check.id, ...(wanted.days ? { days: wanted.days } : {}), ...(wanted.assistant ? { assistant: wanted.assistant } : {}), ...(wanted.intent ? { intent: wanted.intent } : {}) });
+  appendLog(workspace, { command: "report", check: view.report.check.id, ...(wanted.days ? { days: wanted.days } : {}), ...(wanted.assistant ? { assistant: wanted.assistant } : {}), ...(wanted.intent ? { intent: wanted.intent } : {}), ...(wanted.topic ? { topic: wanted.topic } : {}), ...(wanted.tag ? { tag: wanted.tag } : {}) });
   printHeadline(view, style);
   const period = view.dashboard;
-  if (period.period.checks.length > 1 || wanted.days || wanted.assistant || wanted.intent) {
+  if (period.period.checks.length > 1 || wanted.days || wanted.assistant || wanted.intent || wanted.topic || wanted.tag) {
     const you = period.figures[0];
     console.log(
-      `Over the ${period.period.days} days to ${period.period.end} (${plural(period.period.checks.length, "check")}${wanted.assistant ? `, ${SURFACES[wanted.assistant]?.assistant ?? wanted.assistant} only` : ""}${wanted.intent ? `, intent ${wanted.intent}` : ""}): named in ${you.tally?.n ?? 0} of ${you.tally?.of ?? 0} (${you.value}).`,
+      `Over the ${period.period.days} days to ${period.period.end} (${plural(period.period.checks.length, "check")}${wanted.assistant ? `, ${SURFACES[wanted.assistant]?.assistant ?? wanted.assistant} only` : ""}${wanted.intent ? `, intent ${wanted.intent}` : ""}${wanted.topic ? `, topic ${wanted.topic}` : ""}${wanted.tag ? `, tag ${wanted.tag}` : ""}): named in ${you.tally?.n ?? 0} of ${you.tally?.of ?? 0} (${you.value}).`,
     );
   }
   for (const issue of view.statementIssues) {

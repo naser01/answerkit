@@ -32,6 +32,15 @@ caps:
   per_run_usd: 2
   per_month_usd: 10
 
+# Optional: where the questions are asked from, so answers are the ones a
+# buyer there would get. ChatGPT, Perplexity and Claude search as if from
+# there; Gemini doesn't take a location. A two-letter country code, and a
+# region, city and language if wanted.
+# market:
+#   country: GB
+#   city: London
+#   language: en
+
 # Optional: your Google Search Console property, so each check also records
 # Google Search clicks, impressions and position. Write it as Search Console
 # names it: sc-domain:example.com, or https://www.example.com/ for a URL

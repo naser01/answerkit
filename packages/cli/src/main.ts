@@ -4,6 +4,7 @@ import { parseArgs, type ParseArgsConfig } from "node:util";
 import { BRAND, DEFAULT_AUDIT_PAGES, DEFAULT_PAGES, MAX_AUDIT_PAGES, PIECE_STATUSES, initWorkspace, InitError, loadWorkspace, offerLine, offerText, REUSE_DAYS, runDoctor, WORKSPACE_DIR, type DoctorReport, type Status } from "@answerkit/core";
 import { CliError, evidence, exportCommand, learn, voice } from "./commands.ts";
 import { answers, check, report, type CheckOptions, type ReportCommandOptions } from "./tracking.ts";
+import { competitors, gaps, kind, reparseCommand, statements, type CompetitorsOptions, type GapsOptions, type ReparseOptions, type StatementsOptions } from "./sources.ts";
 import { audit } from "./audit.ts";
 import { plan, research } from "./planning.ts";
 import { comment, diff, draft, edit, refresh, revise } from "./writing.ts";
@@ -118,10 +119,44 @@ Commands:
       --period <days> The days it covers, such as 7, 28 or 90 (default: 28)
       --assistant <key>  Only one assistant
       --intent <intent>  Only questions with this intent
+      --topic <topic>    Only questions with this topic (questions.yaml)
+      --tag <tag>        Only questions with this tag
       --summary       Also write a one-page summary, for email
       --csv           Also write the answers, brands, questions, sources and
                       searches as CSV
       --json          Print the report data as JSON
+  gaps [check]    Read the pages the answers cite most (free; at most 50 new
+                  ones a check, kept a month) and show where competitors are
+                  named and you aren't, with the move for each.
+      --pages <n>     At most n new pages, 0 to 50 (default: 50)
+      --json          Print what was read and the gaps as JSON
+  kind <address> [kind]
+                  Say what kind a site or page is, or correct it (kept in
+                  tracking.yaml). Sites: yours, competitor, reviews, forums,
+                  news, reference, social, edu, company, other. Pages: home,
+                  product, pricing, comparison, best-of, alternatives,
+                  review, discussion, how-to, article, documentation.
+  competitors     Brands the answers recommend that you don't track, and
+                  spellings that look like a tracked brand's.
+      --add <name>    Add one to competitors.yaml
+      --alias <spelling>  Add a proposed spelling to its brand's aliases
+      --reject <name> Not a competitor ("A = B": not one brand); remembered
+      --json          Print the proposals as JSON
+  statements [check]
+                  Wrong statements proposed by rules: prices, numbers and
+                  product names said about you that facts.md doesn't have,
+                  or has differently. Nothing is wrong until confirmed.
+      --add <n>       Confirm proposal n into the check's statements.yaml
+      --reject <n>    Not wrong; remembered in tracking.yaml
+      --json          Print the proposals as JSON
+  reparse [check...]
+                  Read stored answers again with this kit's reading (tone
+                  and the points made about each brand): the reading call
+                  only, nothing asked again. Without --yes it only shows
+                  what that would cost.
+      --all           Every answer, not only those read by an older kit
+      --yes           Spend, within the caps in answerkit.yaml
+      --json          Print the quote (or the result) as JSON
   answers [check] Print a check's answers, for reading or review.
       --named         Only answers that name you
       --question <n>  Only question n (as numbered in questions.yaml)
@@ -460,12 +495,38 @@ export async function main(argv: string[]): Promise<number> {
           period: { type: "string" },
           assistant: { type: "string" },
           intent: { type: "string" },
+          topic: { type: "string" },
+          tag: { type: "string" },
           summary: { type: "boolean" },
           csv: { type: "boolean" },
           json: { type: "boolean" },
         });
         if (positionals.length > 1) throw new UsageError("report takes one check at most.");
         return await report(positionals[0], values as ReportCommandOptions, style);
+      }
+      case "gaps": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, pages: { type: "string" }, json: { type: "boolean" } });
+        if (positionals.length > 1) throw new UsageError("gaps takes one check at most.");
+        return await gaps(positionals[0], values as GapsOptions, style);
+      }
+      case "kind": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" } });
+        if (positionals.length > 2) throw new UsageError("kind takes an address and a kind.");
+        return await kind(positionals[0], positionals[1], values as { dir?: string });
+      }
+      case "competitors": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, add: { type: "string" }, alias: { type: "string" }, reject: { type: "string" }, json: { type: "boolean" } });
+        if (positionals.length) throw new UsageError("competitors takes no arguments; use --add, --alias or --reject.");
+        return await competitors(values as CompetitorsOptions, style);
+      }
+      case "statements": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, add: { type: "string" }, reject: { type: "string" }, json: { type: "boolean" } });
+        if (positionals.length > 1) throw new UsageError("statements takes one check at most.");
+        return await statements(positionals[0], values as StatementsOptions, style);
+      }
+      case "reparse": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, all: { type: "boolean" }, yes: { type: "boolean" }, json: { type: "boolean" } });
+        return await reparseCommand(positionals, values as ReparseOptions, style);
       }
       case "answers": {
         const { values, positionals } = parse(rest, {

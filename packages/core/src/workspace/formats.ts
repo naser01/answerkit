@@ -1,4 +1,5 @@
 import { parseDocument } from "yaml";
+import type { Market } from "../providers/types.ts";
 import { DEFAULT_AUDIT_PAGES, MAX_AUDIT_PAGES } from "../audit/crawl.ts";
 import { SURFACES } from "../surfaces.ts";
 import { validProperty } from "../tracking/search-console.ts";
@@ -44,6 +45,12 @@ export type Settings = {
   analytics: string | null;
   /** Bing Webmaster Tools site, as Bing names it (https://www.example.com/). */
   bing: string | null;
+  /**
+   * Where the questions are asked from: one market per workspace (a country, and a region and city if
+   * wanted), passed to each assistant whose access takes one and kept on each answer. Null: none given,
+   * so each assistant uses its own default (ChatGPT's is the United States).
+   */
+  market?: Market | null;
   /** Keyword data (DataForSEO): where and in which language searches are counted. */
   keywords: { location: string; language: string | null; research: boolean; maxDifficulty: number; minVolume: number };
   /** Images for pieces: a cover drawn in the site's colours (svg) or none, and charts from the draft's tables. */
@@ -78,8 +85,11 @@ export type Profile = {
   forAgents?: { name: string; url: string; about: string }[];
 };
 
-/** `paused` questions stay in the file (and in past checks) but aren't asked in new checks. */
-export type Question = { text: string; intent: Intent | null; language: string | null; source: string | null; paused: boolean };
+/**
+ * `paused` questions stay in the file (and in past checks) but aren't asked in new checks.
+ * `topic` (one) and `tags` (several) group questions in the report; setup drafts the topics.
+ */
+export type Question = { text: string; intent: Intent | null; language: string | null; source: string | null; paused: boolean; topic?: string | null; tags?: string[] };
 
 export type Competitor = { name: string; aliases: string[]; domains: string[]; source: string | null };
 
@@ -407,6 +417,24 @@ export function parseSettings(text: string): Parsed<Settings> {
     reader.problem(`\`bing\` is "${bing}", which isn't a site address.`, "Write the site as Bing Webmaster Tools lists it, such as https://www.example.com/.");
     bing = null;
   } else if (bing && !bing.endsWith("/")) bing = `${bing}/`;
+  reader.known.add("market");
+  let market: Market | null = null;
+  const rawMarket = obj.market;
+  if (rawMarket !== undefined && rawMarket !== null) {
+    if (typeof rawMarket !== "object" || Array.isArray(rawMarket)) {
+      reader.problem("`market` should hold `country`, and `region`, `city` and `language` if wanted.", "For example: market: { country: GB, city: London, language: en }");
+    } else {
+      const marketReader = new Reader(rawMarket as Bag, "market: ", issues);
+      const country = marketReader.text("country").toUpperCase();
+      const region = marketReader.text("region");
+      const city = marketReader.text("city");
+      const language = marketReader.text("language").toLowerCase();
+      marketReader.unknownFields();
+      if (!/^[A-Z]{2}$/.test(country)) marketReader.problem(country ? `\`country\` is "${country}", which isn't a two-letter country code.` : "has no `country`.", "Use the two-letter code, such as US, GB or DE.");
+      else if (language && !LANGUAGE.test(language)) marketReader.problem(`\`language\` is "${language}", which isn't a language code.`, "Use a code such as en or de.");
+      else market = { country, region: region || null, city: city || null, language: language || null };
+    }
+  }
   reader.known.add("keywords");
   const keywords: Settings["keywords"] = { ...DEFAULT_SETTINGS.keywords };
   const rawKeywords = obj.keywords;
@@ -499,7 +527,7 @@ export function parseSettings(text: string): Parsed<Settings> {
 
   reader.unknownFields();
   return {
-    value: { format, assistants, answersPerQuestion, caps, searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule, analytics, bing, keywords, images, offers, llms, audit },
+    value: { format, assistants, answersPerQuestion, caps, ...(market ? { market } : {}), searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule, analytics, bing, keywords, images, offers, llms, audit },
     issues,
   };
 }
@@ -607,6 +635,8 @@ export function parseQuestions(text: string): Parsed<Question[]> {
     const intent = reader.text("intent").toLowerCase();
     const language = reader.text("language").toLowerCase();
     const source = reader.text("source");
+    const topic = reader.text("topic");
+    const tags = [...new Set(reader.list("tags").map((tag) => tag.trim()).filter(Boolean))];
     reader.known.add("paused");
     const paused = typeof item === "object" && item !== null && !Array.isArray(item) ? (item as Bag).paused : undefined;
     if (paused !== undefined && paused !== null && typeof paused !== "boolean") reader.problem("`paused` should be true or false.");
@@ -631,6 +661,8 @@ export function parseQuestions(text: string): Parsed<Question[]> {
       language: language || null,
       source: source || null,
       paused: paused === true,
+      ...(topic ? { topic } : {}),
+      ...(tags.length ? { tags } : {}),
     });
   });
 

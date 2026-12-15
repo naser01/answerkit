@@ -1,0 +1,200 @@
+import fs from "node:fs";
+import path from "node:path";
+import { isMap, isSeq, parseDocument, type Document } from "yaml";
+import type { Issue, Parsed } from "../workspace/formats.ts";
+import { NO_CORRECTIONS, PAGE_KINDS, addressKey, SITE_KINDS, type Corrections, type SourcePageKind, type SiteKind } from "./kinds.ts";
+import { nameKey } from "./mentions.ts";
+
+/**
+ * tracking.yaml: the owner's answers to what tracking reads and proposes.
+ * Corrections to the kind of a site or a page, brands that aren't
+ * competitors, spellings that aren't one brand, and proposed wrong
+ * statements that aren't wrong. The report reads it every time, so an
+ * answer holds for every check, past and future.
+ *
+ *   kinds:
+ *     sites:
+ *       example.com: reviews
+ *     pages:
+ *       example.com/blog/best-tools: best-of
+ *   not_competitors:
+ *     - Notion
+ *   not_aliases:
+ *     - Acme = Acme Labs
+ *   not_wrong:
+ *     - "Plans start at $29 a month"
+ */
+export const TRACKING_FILE = "tracking.yaml";
+
+export type TrackingDecisions = {
+  corrections: Corrections;
+  notCompetitors: string[];
+  /** Pairs of names, each as written. */
+  notAliases: [string, string][];
+  notWrong: string[];
+};
+
+export const NO_DECISIONS: TrackingDecisions = { corrections: NO_CORRECTIONS, notCompetitors: [], notAliases: [], notWrong: [] };
+
+const HEADER = `# Your answers to what tracking reads and proposes. The report reads this
+# file every time, so each answer holds for past checks and future ones.
+# Change it by hand or with \`npx answerkit kind\`, \`competitors\` and \`statements\`.
+#
+# kinds: the kind of a site (by domain) or a page (by address), where the
+#   kit's reading was wrong. Sites: ${SITE_KINDS.join(", ")}.
+#   Pages: ${PAGE_KINDS.join(", ")}.
+# not_competitors: brands the answers recommend that you don't compete with.
+# not_aliases: two spellings the kit proposed as one brand that aren't ("A = B").
+# not_wrong: proposed wrong statements that are right, quoted as proposed.
+`;
+
+export function parseTracking(text: string): Parsed<TrackingDecisions> {
+  const issues: Issue[] = [];
+  const doc = parseDocument(text, { uniqueKeys: true });
+  if (doc.errors.length) return { value: NO_DECISIONS, issues: [{ level: "problem", message: `isn't valid YAML: ${doc.errors[0].message.split("\n")[0]}` }] };
+  const data = doc.toJS() as Record<string, unknown> | null;
+  if (data === null || data === undefined) return { value: NO_DECISIONS, issues };
+  if (typeof data !== "object" || Array.isArray(data)) return { value: NO_DECISIONS, issues: [{ level: "problem", message: "should hold `kinds:`, `not_competitors:`, `not_aliases:` or `not_wrong:`." }] };
+
+  const known = new Set(["kinds", "not_competitors", "not_aliases", "not_wrong"]);
+  for (const key of Object.keys(data)) if (!known.has(key)) issues.push({ level: "warn", message: `has \`${key}\`, which Answerkit doesn't read.`, fix: `Use ${[...known].map((name) => `\`${name}\``).join(", ")}.` });
+
+  const textList = (key: string) => {
+    const value = data[key];
+    if (value === undefined || value === null) return [];
+    if (!Array.isArray(value)) {
+      issues.push({ level: "problem", message: `\`${key}\` should be a list.` });
+      return [];
+    }
+    return value.flatMap((item) => (typeof item === "string" || typeof item === "number" ? [String(item).trim()] : (issues.push({ level: "problem", message: `\`${key}\` should list text only.` }), []))).filter(Boolean);
+  };
+
+  const sites: Record<string, SiteKind> = {};
+  const pages: Record<string, SourcePageKind> = {};
+  const kinds = data.kinds;
+  if (kinds !== undefined && kinds !== null) {
+    if (typeof kinds !== "object" || Array.isArray(kinds)) issues.push({ level: "problem", message: "`kinds` should hold `sites:` and `pages:`." });
+    else {
+      const bag = kinds as Record<string, unknown>;
+      for (const [part, allowed, into] of [
+        ["sites", SITE_KINDS, sites],
+        ["pages", PAGE_KINDS, pages],
+      ] as const) {
+        const entries = bag[part];
+        if (entries === undefined || entries === null) continue;
+        if (typeof entries !== "object" || Array.isArray(entries)) {
+          issues.push({ level: "problem", message: `\`kinds.${part}\` should map each address to a kind.` });
+          continue;
+        }
+        for (const [address, kind] of Object.entries(entries as Record<string, unknown>)) {
+          const value = String(kind ?? "").trim().toLowerCase();
+          if (!(allowed as readonly string[]).includes(value)) {
+            issues.push({ level: "problem", message: `\`kinds.${part}\` gives ${address} the kind "${value}".`, fix: `Use one of: ${allowed.join(", ")}.` });
+            continue;
+          }
+          // Domains are case-blind; a page's path isn't.
+          (into as Record<string, string>)[part === "sites" ? address.trim().toLowerCase() : address.trim()] = value;
+        }
+      }
+    }
+  }
+
+  const notAliases: [string, string][] = [];
+  for (const item of textList("not_aliases")) {
+    const [a, b] = item.split("=").map((part) => part.trim());
+    if (a && b) notAliases.push([a, b]);
+    else issues.push({ level: "problem", message: `\`not_aliases\` has "${item}".`, fix: 'Write each as two names with "=" between them: "Acme = Acme Labs".' });
+  }
+
+  return {
+    value: { corrections: { sites, pages }, notCompetitors: textList("not_competitors"), notAliases, notWrong: textList("not_wrong") },
+    issues,
+  };
+}
+
+export function loadTracking(workspace: string): Parsed<TrackingDecisions> {
+  try {
+    return parseTracking(fs.readFileSync(path.join(workspace, TRACKING_FILE), "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { value: NO_DECISIONS, issues: [] };
+    throw error;
+  }
+}
+
+/* ---------- Changing it, keeping the owner's comments ---------- */
+
+function openDoc(workspace: string): Document {
+  let text = HEADER;
+  try {
+    text = fs.readFileSync(path.join(workspace, TRACKING_FILE), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  const doc = parseDocument(text, { uniqueKeys: true });
+  if (doc.errors.length) throw new Error(`${TRACKING_FILE} isn't valid YAML (${doc.errors[0].message.split("\n")[0]}); fix it first.`);
+  if (doc.contents === null) (doc as Document).contents = doc.createNode({});
+  else if (!isMap(doc.contents)) throw new Error(`${TRACKING_FILE} should hold a mapping (kinds:, not_competitors: ...); fix it first.`);
+  return doc;
+}
+
+function save(workspace: string, doc: Document) {
+  const text = doc.toString({ lineWidth: 0 });
+  const check = parseTracking(text);
+  const problem = check.issues.find((issue) => issue.level === "problem");
+  if (problem) throw new Error(`${TRACKING_FILE} ${problem.message}`);
+  fs.writeFileSync(path.join(workspace, TRACKING_FILE), text.startsWith("#") ? text : `${HEADER}${text}`);
+}
+
+function addToList(workspace: string, key: string, item: string, same: (a: string, b: string) => boolean) {
+  const doc = openDoc(workspace);
+  const node = doc.get(key);
+  const items = isSeq(node) ? (node.toJSON() as unknown[]).map(String) : [];
+  if (items.some((existing) => same(existing, item))) return false;
+  if (isSeq(node)) node.add(item);
+  else doc.set(key, doc.createNode([item]));
+  save(workspace, doc);
+  return true;
+}
+
+/** Remembers a brand as not a competitor. False when it already was. */
+export function rejectCompetitor(workspace: string, name: string) {
+  return addToList(workspace, "not_competitors", name.trim(), (a, b) => nameKey(a) === nameKey(b));
+}
+
+/** Remembers two spellings as not one brand. */
+export function rejectAlias(workspace: string, a: string, b: string) {
+  const pair = (text: string) => text.split("=").map((part) => nameKey(part)).sort().join("=");
+  return addToList(workspace, "not_aliases", `${a.trim()} = ${b.trim()}`, (x, y) => pair(x) === pair(y));
+}
+
+/** Remembers a proposed wrong statement as right. */
+export function rejectStatement(workspace: string, says: string) {
+  const key = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
+  return addToList(workspace, "not_wrong", says.trim(), (a, b) => key(a) === key(b));
+}
+
+/**
+ * Sets the kind of a site (a bare domain) or a page (an address with a
+ * path). Returns what was set, as it is kept.
+ */
+export function setKind(workspace: string, address: string, kind: string): { part: "sites" | "pages"; key: string; kind: string } {
+  const raw = address.trim();
+  const value = kind.trim().toLowerCase();
+  let url: URL;
+  try {
+    url = new URL(raw.includes("://") ? raw : `https://${raw}`);
+  } catch {
+    throw new Error(`"${address}" isn't a domain or a web address.`);
+  }
+  const isPage = url.pathname.replace(/\/+$/, "") !== "" || url.search !== "";
+  const part = isPage ? "pages" : "sites";
+  const allowed: readonly string[] = isPage ? PAGE_KINDS : SITE_KINDS;
+  if (!allowed.includes(value)) throw new Error(`"${kind}" isn't a kind of ${isPage ? "page" : "site"}. Use one of: ${allowed.join(", ")}.`);
+  const key = isPage ? addressKey(url.toString()) : url.hostname.toLowerCase().replace(/^www\./, "");
+  const doc = openDoc(workspace);
+  if (!doc.hasIn(["kinds"]) || !isMap(doc.getIn(["kinds"]))) doc.set("kinds", doc.createNode({}));
+  if (!doc.hasIn(["kinds", part]) || !isMap(doc.getIn(["kinds", part]))) doc.setIn(["kinds", part], doc.createNode({}));
+  doc.setIn(["kinds", part, key], value);
+  save(workspace, doc);
+  return { part, key, kind: value };
+}

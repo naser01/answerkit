@@ -1,5 +1,5 @@
-import type { Citation, Usage } from "../providers/types.ts";
-import type { BrandRole, MentionKind, TrackedBrand } from "./mentions.ts";
+import type { Citation, Market, Usage } from "../providers/types.ts";
+import type { BrandRole, MentionKind, Point, Tone, TrackedBrand } from "./mentions.ts";
 
 /**
  * What an AI visibility check stores, and the interface it is stored
@@ -17,7 +17,7 @@ export const CHECK_FORMAT = 1;
 
 export type CheckStatus = "planned" | "running" | "stopped" | "done" | "failed";
 
-export type CheckQuestion = { id: string; text: string; intent: string | null; language: string | null };
+export type CheckQuestion = { id: string; text: string; intent: string | null; language: string | null; topic?: string | null; tags?: string[] };
 
 /** Ask each listed question `attempts` times on one assistant (surface). */
 export type PlanItem = { surface: string; attempts: number; questions: string[] };
@@ -40,6 +40,8 @@ export type CheckRun = {
   plan: PlanItem[];
   /** Where and in which language Google's AI answers are asked from (keywords: in answerkit.yaml). */
   locale?: { location: string; language: string };
+  /** Where the questions are asked from (market: in answerkit.yaml), for the assistants whose access takes one. */
+  market?: Market | null;
 };
 
 /** A job is one question asked once on one assistant: `<surface>/<question id>/<attempt>`. */
@@ -69,6 +71,8 @@ export type AnswerRecord = {
   costSource: "provider" | "estimate";
   latencyMs: number;
   raw?: Record<string, unknown>;
+  /** The market the assistant was given, when its access takes one. */
+  market?: Market;
 };
 
 export type MentionRecord = {
@@ -82,6 +86,9 @@ export type MentionRecord = {
   brand: string | null;
   role: BrandRole | null;
   snippet: string;
+  /** For a tracked brand, how the answer speaks of it (reading 2 on); null when not judged or not tracked. */
+  tone?: Tone | null;
+  points?: Point[];
 };
 
 export type ExtractionRecord = {
@@ -90,6 +97,8 @@ export type ExtractionRecord = {
   at: string;
   model: string;
   costUsd: number;
+  /** The reading's version (READING in mentions.ts); 1 when left out. A later reading of the same answer replaces an earlier one. */
+  reading?: number;
   /** Your brand is named in the answer (by the model's list or, failing that, by plain text search). */
   named: boolean;
   /** Where your brand comes in the answer's list of brands, from 1. */
@@ -128,13 +137,17 @@ export interface CheckStore {
 
 export class CheckBusy extends Error {}
 
-/** The first answer and extraction stored for each job (later duplicates are ignored). */
+/**
+ * The first answer stored for each job (later duplicates are ignored), and
+ * the newest reading of it: `answerkit reparse` adds a reading, never
+ * changes one, and the newest is the one counted.
+ */
 export function recordsByJob(records: CheckRecords) {
   const answers = new Map<string, AnswerRecord>();
   for (const answer of records.answers) if (!answers.has(answer.job)) answers.set(answer.job, answer);
   const extractions = new Map<string, ExtractionRecord>();
   for (const extraction of records.extractions) {
-    if (!extractions.has(extraction.job) && answers.has(extraction.job)) extractions.set(extraction.job, extraction);
+    if (answers.has(extraction.job)) extractions.set(extraction.job, extraction);
   }
   return { answers, extractions };
 }

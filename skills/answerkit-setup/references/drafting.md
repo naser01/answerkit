@@ -67,6 +67,10 @@ Perplexity while choosing a provider like this one.
   with `language:` set.
 - Set `source`: the page or evidence the question came from, or "drafted
   from the website" when it's your judgement.
+- Give each question a `topic`: three to six topics in all, named the way
+  the owner talks about what they sell ("pricing", "small teams",
+  "switching from spreadsheets"). The report shows the rate per topic.
+  Use `tags` only for a cut the owner asks for (a market, a product line).
 
 ## voice.md
 

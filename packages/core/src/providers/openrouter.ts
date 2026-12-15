@@ -1,6 +1,6 @@
 import { requireEnv } from "../env.ts";
 import { costUsd } from "../pricing.ts";
-import { dedupeCitations, sleep, type AskParams, type AskResult, type Usage } from "./types.ts";
+import { dedupeCitations, sleep, userLocation, type AskParams, type AskResult, type Usage } from "./types.ts";
 
 /**
  * OpenRouter: one key for Gemini, Claude, Perplexity, Grok and others,
@@ -171,12 +171,21 @@ export function parseResponse(json: ChatResponse, params: AskParams, latencyMs: 
   };
 }
 
+/** True when the route's search takes a location: Claude, Grok and Perplexity do; Gemini doesn't. */
+export function takesMarket(params: Pick<AskParams, "model" | "web">) {
+  if (params.web === "none") return false;
+  return /^(anthropic|x-ai|perplexity)\//.test(params.model);
+}
+
 export async function ask(params: AskParams): Promise<AskResult> {
   const started = Date.now();
   const json = await post({
     model: params.model,
     messages: [{ role: "user", content: params.question }],
-    ...(params.web === "plugin" ? { plugins: [{ id: "web", max_results: 5 }] } : {}),
+    // The market: the web plugin passes a location on to native search that takes one (Claude, Grok);
+    // Perplexity takes it as web_search_options. Gemini's search takes none.
+    ...(params.web === "plugin" ? { plugins: [{ id: "web", max_results: 5, ...(params.market && takesMarket(params) ? { user_location: userLocation(params.market) } : {}) }] } : {}),
+    ...(params.web === "builtin" && params.market && takesMarket(params) ? { web_search_options: { user_location: userLocation(params.market) } } : {}),
   });
   return parseResponse(json, params, Date.now() - started);
 }

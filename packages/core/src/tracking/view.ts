@@ -14,7 +14,16 @@ import type { AnalyticsData } from "../addons/analytics.ts";
 import type { BingData } from "../addons/bing.ts";
 import { loadStatements, type Statement } from "./statements.ts";
 import { spendOf, type Spend } from "./store.ts";
-import type { Issue } from "../workspace/formats.ts";
+import { latestCrawl } from "../audit/store.ts";
+import { FILES } from "../workspace/files.ts";
+import { parseFacts, parseQuestions, type Issue } from "../workspace/formats.ts";
+import { loadCited } from "./cited-pages.ts";
+import { loadTracking } from "./decisions.ts";
+import type { SitePageTitle } from "./search-states.ts";
+import { sitePages as ownPages } from "../planning/research.ts";
+import { loadWorkspace } from "../workspace/load.ts";
+import { brandsFromWorkspace } from "./run.ts";
+import type { TrackedBrand } from "./mentions.ts";
 
 /** Everything the Markdown and HTML reports show for one check. */
 export type ReportView = {
@@ -49,8 +58,8 @@ function readJson<T>(store: FileCheckStore, id: string, name: string): T | null 
 }
 const readSearch = (store: FileCheckStore, id: string) => readJson<SearchConsoleData>(store, id, CHECK_FILES.searchConsole);
 
-/** What the report covers: the days up to the check (28 by default), and only one assistant or one intent. */
-export type ReportOptions = { days?: number; assistant?: string | null; intent?: string | null };
+/** What the report covers: the days up to the check (28 by default), and only one assistant, intent, topic or tag. */
+export type ReportOptions = { days?: number; assistant?: string | null; intent?: string | null; topic?: string | null; tag?: string | null };
 
 /** A workspace file the dashboard reads, or the fallback when it is missing or can't be read. */
 function attempt<T>(read: () => T, fallback: T): T {
@@ -59,6 +68,31 @@ function attempt<T>(read: () => T, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+/**
+ * The workspace files the dashboard reads beyond the checks: the brands
+ * as they are now, topics, facts, the owner's answers, the cited pages
+ * read, and the site's pages (the crawl, else the pages learned).
+ */
+export function workspaceInputs(workspace: string, now: Date) {
+  const text = (file: string) => attempt(() => fs.readFileSync(path.join(workspace, file), "utf8"), "");
+  const crawl = attempt(() => latestCrawl(workspace), null);
+  const crawled: SitePageTitle[] = (crawl?.crawl.pages ?? [])
+    .filter((page) => page.status === 200 && page.facts)
+    .map((page) => ({ url: page.finalUrl || page.url, title: page.facts?.titles[0] ?? page.facts?.h1[0] ?? "" }));
+  const sitePages: SitePageTitle[] = crawled.length ? crawled : attempt(() => ownPages(workspace).map((page) => ({ url: page.url, title: page.title ?? "" })), []);
+  // A competitor added since a check counts in its answers too; the check's own report keeps the brands it had.
+  const brands = attempt(() => brandsFromWorkspace(loadWorkspace(workspace)), [] as TrackedBrand[]);
+  return {
+    brands: brands.some((brand) => brand.role === "self" && brand.name) ? brands : undefined,
+    questionTags: parseQuestions(text(FILES.questions)).value.map((question) => ({ text: question.text, topic: question.topic ?? null, tags: question.tags ?? [] })),
+    factBase: parseFacts(text(FILES.facts)).value,
+    profileText: text(FILES.profile),
+    decisions: attempt(() => loadTracking(workspace).value, undefined),
+    cited: attempt(() => loadCited(workspace, now), null),
+    sitePages,
+  };
 }
 
 /** The latest crawler report (npx answerkit crawlers), if there is one. */
@@ -112,7 +146,10 @@ export async function loadView(store: FileCheckStore, id: string, now = new Date
     days,
     assistant: options.assistant ?? null,
     intent: options.intent ?? null,
+    topic: options.topic ?? null,
+    tag: options.tag ?? null,
     now,
+    ...workspaceInputs(workspace, now),
     plan: attempt(() => loadPlan(workspace), null),
     fixes: fixes.fixes,
     fixesMade: fixes.audit !== null,
@@ -149,5 +186,6 @@ export async function loadAnswerRows(store: FileCheckStore, id: string, options:
     if (other === id) break;
   }
   if (!checks.some((check) => check.run.id === id)) return [];
-  return answerRows({ id, checks, days: options.days, assistant: options.assistant ?? null, intent: options.intent ?? null, now: new Date() });
+  const tags = workspaceInputs(store.workspace, new Date()).questionTags;
+  return answerRows({ id, checks, days: options.days, assistant: options.assistant ?? null, intent: options.intent ?? null, topic: options.topic ?? null, tag: options.tag ?? null, questionTags: tags, now: new Date() });
 }
