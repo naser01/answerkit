@@ -1653,7 +1653,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   const esc = chartEscape;
   let headline: string;
   if (!now.length) {
-    headline = esc(`No answers were counted in the ${days} days to ${longDay(lastDay)}${filter.assistant || filter.intent ? " for this filter" : ""}.`);
+    headline = esc(`No answers were counted in the ${days} days to ${longDay(lastDay)}${filter.assistant || filter.intent || filter.topic || filter.tag ? " for this filter" : ""}.`);
   } else {
     headline =
       `${esc(brandName)} was named in <span class="hl">${esc(you.value)}</span> of the ${esc(plural(now.length, "answer"))} ${esc(list(assistantNames))} gave to ${esc(plural(unbrandedQuestions, "buyer question"))} in the ${days} days to ${esc(longDay(lastDay))}.`;
@@ -1696,7 +1696,18 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
           : "No question names you, so every answer is counted.",
       "Answers vary from one ask to the next. A change smaller than its margin (about 95%) is within the usual variation between two samples this size.",
       "Answers come from the assistants' APIs; what a person sees in each app can differ. Brands are found by a model and checked against your brand list, then by plain text search.",
-      ...(filter.assistant || filter.intent ? [`Only ${[filter.assistant ? `answers from ${SURFACES[filter.assistant]?.assistant ?? filter.assistant}` : "", filter.intent ? `questions with the intent "${filter.intent}"` : ""].filter(Boolean).join(" and ")}.`] : []),
+      ...(filter.assistant || filter.intent || filter.topic || filter.tag
+        ? [
+            `Only ${[
+              filter.assistant ? `answers from ${SURFACES[filter.assistant]?.assistant ?? filter.assistant}` : "",
+              filter.intent ? `questions with the intent "${filter.intent}"` : "",
+              filter.topic ? `questions on the topic "${filter.topic}"` : "",
+              filter.tag ? `questions tagged "${filter.tag}"` : "",
+            ]
+              .filter(Boolean)
+              .join(" and ")}.`,
+          ]
+        : []),
     ],
   };
 

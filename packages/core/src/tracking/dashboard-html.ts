@@ -260,7 +260,12 @@ function periodLine(d: Dashboard, full: boolean) {
     ...(full ? [plural(d.totals.questions, "question")] : []),
     d.totals.assistants.join(", "),
   ];
-  const filtered = [d.filter.assistant ? `only ${d.totals.assistants.join(", ") || d.filter.assistant}` : "", d.filter.intent ? `intent: ${d.filter.intent}` : ""].filter(Boolean);
+  const filtered = [
+    d.filter.assistant ? `only ${d.totals.assistants.join(", ") || d.filter.assistant}` : "",
+    d.filter.intent ? `intent: ${d.filter.intent}` : "",
+    d.filter.topic ? `topic: ${d.filter.topic}` : "",
+    d.filter.tag ? `tag: ${d.filter.tag}` : "",
+  ].filter(Boolean);
   return [...parts, ...filtered].filter(Boolean).join(" · ");
 }
 

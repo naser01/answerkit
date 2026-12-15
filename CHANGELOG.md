@@ -503,6 +503,9 @@ and why, raises alerts and proposes the questions worth asking.
   commands (`npx answerkit ...`), for readers who never type them; and
   `runScheduled`'s `citedPages` sets how many cited pages are read after
   a check (50 by default, 0 for none).
+- Fixed: a report drawn for one topic or tag (`--topic`, `--tag`) says
+  so, in the line under its title and in how it was measured, as one
+  drawn for an assistant or an intent already did.
 - Fixed: tracking days closer than four days apart (daily, or Monday and
   Thursday) each get their check. A check in the last four days skipped
   the next tracking day, so `track: daily` checked about twice a week.

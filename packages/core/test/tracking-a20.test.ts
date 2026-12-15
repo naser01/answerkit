@@ -753,6 +753,12 @@ describe("topics and tags", () => {
     assert.deepEqual(pricing.figures[0].tally, { n: 2, of: 2 });
     const shortlist = buildDashboard(input({ tag: "shortlist" }));
     assert.deepEqual(shortlist.figures[0].tally, { n: 3, of: 4 });
+    // A report drawn for a topic or a tag says so, on the page and in how it was measured.
+    assert.match(dashboardHtml(pricing), /topic: Pricing/);
+    assert.ok(pricing.method.notes.some((note) => note.includes('questions on the topic "Pricing"')), pricing.method.notes.join("\n"));
+    assert.match(dashboardHtml(shortlist), /tag: shortlist/);
+    const none = buildDashboard(input({ topic: "nothing like it" }));
+    assert.match(none.headline, /for this filter/);
   });
 
   test("past checks gain the topics questions.yaml has now, by the question's text", () => {
