@@ -111,7 +111,7 @@ export async function kind(address: string | undefined, value: string | undefine
 }
 
 /** Adds an item to a workspace list file's list, keeping the owner's comments; checked with the file's parser first. */
-function addToYamlList(file: string, key: string, item: Record<string, unknown>, check: (text: string) => { issues: { level: string; message: string }[] }) {
+export function addToYamlList(file: string, key: string, item: Record<string, unknown>, check: (text: string) => { issues: { level: string; message: string }[] }) {
   const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : `${key}: []\n`;
   const doc = parseDocument(text);
   if (doc.errors.length) throw new CliError(`${path.basename(file)} isn't valid YAML; fix it first.`);

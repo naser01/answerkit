@@ -200,6 +200,107 @@ describe("kind, competitors, statements and reparse on a stored check", () => {
   });
 });
 
+describe("questions worth adding and pausing, and the pace of tracking", () => {
+  /** Two competitors, and the parity check planted twice, seven weeks apart, with the question every answer names you in on file. */
+  function tracked(name: string) {
+    const project = workspace(name);
+    const dir = path.join(project, "answerkit");
+    fs.writeFileSync(path.join(dir, "competitors.yaml"), 'competitors:\n  - name: "Bolt Metrics"\n    domains: [bolt.example]\n  - name: Crate\n    aliases: ["Crate HQ"]\n');
+    fs.appendFileSync(path.join(dir, "questions.yaml"), '  - text: "What are good alternatives to big web analytics suites?"\n    intent: alternatives\n');
+    for (const day of ["2026-10-12", "2026-11-30"]) {
+      const checks = path.join(dir, "checks", day);
+      fs.mkdirSync(checks, { recursive: true });
+      for (const file of fs.readdirSync(PARITY)) fs.writeFileSync(path.join(checks, file), fs.readFileSync(path.join(PARITY, file), "utf8").replaceAll("2026-11-30", day));
+    }
+    return { project, dir, questionsFile: path.join(dir, "questions.yaml") };
+  }
+  const listed = (project: string) => JSON.parse(run(project, "questions", "--json").out) as { add: { key: string; text: string | null; from: string }[]; pause: { text: string; state: string }[] };
+
+  test("listing proposes with evidence and changes nothing", () => {
+    const { project, questionsFile } = tracked("q-list");
+    const before = fs.readFileSync(questionsFile, "utf8");
+    const shown = run(project, "questions");
+    assert.equal(shown.code, 0, shown.err);
+    assert.match(shown.out, /1\. What are the best alternatives to Bolt Metrics\? \[alternatives\]\n\s+Bolt Metrics is named in 11 of 24 answers in the period; no question asks for alternatives to it\./);
+    assert.match(shown.out, /Worth pausing:\n\s+1\. What are good alternatives to big web analytics suites\?\n\s+Asked in 2 checks since 12 Oct 2026 on ChatGPT and Perplexity: every one of its 8 answers named you\./);
+    const json = listed(project);
+    assert.deepEqual(json.add.map((item) => item.from), ["competitor", "competitor", "competitor", "competitor", "gap"]);
+    assert.equal(json.pause.length, 1);
+    assert.equal(fs.readFileSync(questionsFile, "utf8"), before);
+    assert.equal(fs.existsSync(path.join(project, "answerkit", "tracking.yaml")), false);
+  });
+
+  test("--add adds the question with its source, and it isn't proposed again", () => {
+    const { project, questionsFile } = tracked("q-add");
+    const added = run(project, "questions", "--add", "1");
+    assert.equal(added.code, 0, added.err);
+    assert.match(added.out, /Added "What are the best alternatives to Bolt Metrics\?" to questions\.yaml\. The next check asks it\./);
+    assert.match(added.out, /A check now asks \d+ answers: usually about \$[\d.]+ \(was \$[\d.]+\); about \$[\d.]+ a month at your pace \(monday\)/);
+    assert.match(fs.readFileSync(questionsFile, "utf8"), /- text: What are the best alternatives to Bolt Metrics\?\n {4}intent: alternatives\n {4}source: proposed by tracking, from a competitor\n/);
+    assert.ok(!listed(project).add.some((item) => /Bolt Metrics\?$/.test(item.text ?? "")));
+
+    const gap = listed(project).add.findIndex((item) => item.from === "gap") + 1;
+    assert.equal(run(project, "questions", "--add", String(gap)).code, 2, "a gap needs --text");
+    assert.equal(run(project, "questions", "--add", String(gap), "--text", "Why does my shop's analytics miss sales?", "--intent", "nonsense").code, 2);
+    const worded = run(project, "questions", "--add", String(gap), "--text", "Why does my shop's analytics miss sales?");
+    assert.equal(worded.code, 0, worded.err);
+    assert.match(fs.readFileSync(questionsFile, "utf8"), /- text: Why does my shop's analytics miss sales\?\n {4}intent: problem\n/);
+    assert.ok(!listed(project).add.some((item) => item.from === "gap" && item.key === "intent: problem"));
+    assert.equal(run(project, "questions", "--add", "99").code, 2);
+  });
+
+  test("--reject is remembered in tracking.yaml", () => {
+    const { project, dir } = tracked("q-reject");
+    const third = listed(project).add[2];
+    const rejected = run(project, "questions", "--reject", "3");
+    assert.equal(rejected.code, 0, rejected.err);
+    assert.match(rejected.out, /It won't be proposed again\./);
+    assert.match(fs.readFileSync(path.join(dir, "tracking.yaml"), "utf8"), /not_questions:\n  - What are the best alternatives to Crate\?\n/);
+    assert.ok(!listed(project).add.some((item) => item.key === third.key));
+  });
+
+  test("--pause marks the question paused and keeps the file's comments; --keep remembers", () => {
+    const { project, questionsFile } = tracked("q-pause");
+    fs.writeFileSync(questionsFile, "# The owner's note.\n" + fs.readFileSync(questionsFile, "utf8"));
+    const paused = run(project, "questions", "--pause", "1");
+    assert.equal(paused.code, 0, paused.err);
+    assert.match(paused.out, /Paused "What are good alternatives to big web analytics suites\?" in questions\.yaml/);
+    const text = fs.readFileSync(questionsFile, "utf8");
+    assert.match(text, /^# The owner's note\.\n/);
+    assert.match(text, /- text: "What are good alternatives to big web analytics suites\?"\n {4}intent: alternatives\n {4}paused: true\n/);
+    assert.deepEqual(listed(project).pause, []);
+
+    const kept = tracked("q-keep");
+    const keep = run(kept.project, "questions", "--keep", "1");
+    assert.equal(keep.code, 0, keep.err);
+    assert.match(fs.readFileSync(path.join(kept.dir, "tracking.yaml"), "utf8"), /keep_asking:\n  - What are good alternatives to big web analytics suites\?\n/);
+    assert.deepEqual(listed(kept.project).pause, []);
+    assert.equal(run(kept.project, "questions", "--pause", "1").code, 2);
+  });
+
+  test("schedule --track quotes a month first, and with --yes changes only the track line", () => {
+    const { project, dir } = tracked("pace");
+    const settings = path.join(dir, "answerkit.yaml");
+    const before = fs.readFileSync(settings, "utf8");
+    const quoted = run(project, "schedule", "--track", "daily");
+    assert.equal(quoted.code, 0, quoted.err);
+    assert.match(quoted.out, /Tracking now \(monday\): about 4\.3 checks a month of \d+ answers, usually about \$[\d.]+ a month/);
+    assert.match(quoted.out, /Tracking daily: about 30\.3 checks a month/);
+    assert.match(quoted.out, /Daily is worth it around a launch/);
+    assert.match(quoted.out, /Nothing changed yet\. To set it: npx answerkit schedule --track daily --yes/);
+    assert.equal(fs.readFileSync(settings, "utf8"), before);
+
+    const set = run(project, "schedule", "--track", "daily", "--yes");
+    assert.equal(set.code, 0, set.err);
+    const after = fs.readFileSync(settings, "utf8");
+    const changed = after.split("\n").filter((line, index) => line !== before.split("\n")[index]);
+    assert.equal(changed.length, 1);
+    assert.match(changed[0], /^ {2}track: daily {2,}# the AI visibility check/);
+    assert.match(run(project, "schedule").out, /^Tracking: daily · writing: monday, thursday/m);
+    assert.equal(run(project, "schedule", "--track", "someday").code, 2);
+  });
+});
+
 describe("audit", () => {
   test("needs a site, an http(s) address and a sensible page limit", () => {
     const project = fresh("audit");

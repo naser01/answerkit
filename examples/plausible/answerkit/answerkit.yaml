@@ -70,7 +70,7 @@ content:
 # scheduler or GitHub Actions; see `npx answerkit schedule`) does what's due.
 # The only step it leaves to you is approving drafts.
 schedule:
-  track: [monday]             # the weekly AI visibility check
+  track: [monday]             # the AI visibility check; daily costs more: npx answerkit schedule --track daily
   write: [monday, thursday]   # plan, research, write due pieces, send approved ones
   writer_model: gpt-5.6-terra # writes when no agent is present; none leaves writing to your agent
   publish: [document]         # where approved pieces go as drafts: repo, wordpress, webflow, document

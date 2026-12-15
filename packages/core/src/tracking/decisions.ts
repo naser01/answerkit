@@ -8,9 +8,10 @@ import { nameKey } from "./mentions.ts";
 /**
  * tracking.yaml: the owner's answers to what tracking reads and proposes.
  * Corrections to the kind of a site or a page, brands that aren't
- * competitors, spellings that aren't one brand, and proposed wrong
- * statements that aren't wrong. The report reads it every time, so an
- * answer holds for every check, past and future.
+ * competitors, spellings that aren't one brand, proposed wrong
+ * statements that aren't wrong, proposed questions turned down and
+ * questions proposed for pausing that stay. The report reads it every
+ * time, so an answer holds for every check, past and future.
  *
  *   kinds:
  *     sites:
@@ -23,6 +24,11 @@ import { nameKey } from "./mentions.ts";
  *     - Acme = Acme Labs
  *   not_wrong:
  *     - "Plans start at $29 a month"
+ *   not_questions:
+ *     - "What are the best alternatives to Bolt?"
+ *     - "intent: pricing"
+ *   keep_asking:
+ *     - "Which quote tool should I use?"
  */
 export const TRACKING_FILE = "tracking.yaml";
 
@@ -32,13 +38,18 @@ export type TrackingDecisions = {
   /** Pairs of names, each as written. */
   notAliases: [string, string][];
   notWrong: string[];
+  /** Questions proposed and turned down, as proposed ("intent: pricing" for a gap with no text). */
+  notQuestions: string[];
+  /** Questions proposed for pausing that stay asked. */
+  keepAsking: string[];
 };
 
-export const NO_DECISIONS: TrackingDecisions = { corrections: NO_CORRECTIONS, notCompetitors: [], notAliases: [], notWrong: [] };
+export const NO_DECISIONS: TrackingDecisions = { corrections: NO_CORRECTIONS, notCompetitors: [], notAliases: [], notWrong: [], notQuestions: [], keepAsking: [] };
 
 const HEADER = `# Your answers to what tracking reads and proposes. The report reads this
 # file every time, so each answer holds for past checks and future ones.
-# Change it by hand or with \`npx answerkit kind\`, \`competitors\` and \`statements\`.
+# Change it by hand or with \`npx answerkit kind\`, \`competitors\`, \`statements\`
+# and \`questions\`.
 #
 # kinds: the kind of a site (by domain) or a page (by address), where the
 #   kit's reading was wrong. Sites: ${SITE_KINDS.join(", ")}.
@@ -46,6 +57,8 @@ const HEADER = `# Your answers to what tracking reads and proposes. The report r
 # not_competitors: brands the answers recommend that you don't compete with.
 # not_aliases: two spellings the kit proposed as one brand that aren't ("A = B").
 # not_wrong: proposed wrong statements that are right, quoted as proposed.
+# not_questions: questions proposed to add that you don't want, as proposed.
+# keep_asking: questions proposed for pausing that you want asked still.
 `;
 
 export function parseTracking(text: string): Parsed<TrackingDecisions> {
@@ -54,9 +67,9 @@ export function parseTracking(text: string): Parsed<TrackingDecisions> {
   if (doc.errors.length) return { value: NO_DECISIONS, issues: [{ level: "problem", message: `isn't valid YAML: ${doc.errors[0].message.split("\n")[0]}` }] };
   const data = doc.toJS() as Record<string, unknown> | null;
   if (data === null || data === undefined) return { value: NO_DECISIONS, issues };
-  if (typeof data !== "object" || Array.isArray(data)) return { value: NO_DECISIONS, issues: [{ level: "problem", message: "should hold `kinds:`, `not_competitors:`, `not_aliases:` or `not_wrong:`." }] };
+  if (typeof data !== "object" || Array.isArray(data)) return { value: NO_DECISIONS, issues: [{ level: "problem", message: "should hold `kinds:`, `not_competitors:`, `not_aliases:`, `not_wrong:`, `not_questions:` or `keep_asking:`." }] };
 
-  const known = new Set(["kinds", "not_competitors", "not_aliases", "not_wrong"]);
+  const known = new Set(["kinds", "not_competitors", "not_aliases", "not_wrong", "not_questions", "keep_asking"]);
   for (const key of Object.keys(data)) if (!known.has(key)) issues.push({ level: "warn", message: `has \`${key}\`, which Answerkit doesn't read.`, fix: `Use ${[...known].map((name) => `\`${name}\``).join(", ")}.` });
 
   const textList = (key: string) => {
@@ -107,7 +120,7 @@ export function parseTracking(text: string): Parsed<TrackingDecisions> {
   }
 
   return {
-    value: { corrections: { sites, pages }, notCompetitors: textList("not_competitors"), notAliases, notWrong: textList("not_wrong") },
+    value: { corrections: { sites, pages }, notCompetitors: textList("not_competitors"), notAliases, notWrong: textList("not_wrong"), notQuestions: textList("not_questions"), keepAsking: textList("keep_asking") },
     issues,
   };
 }
@@ -171,6 +184,18 @@ export function rejectAlias(workspace: string, a: string, b: string) {
 export function rejectStatement(workspace: string, says: string) {
   const key = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
   return addToList(workspace, "not_wrong", says.trim(), (a, b) => key(a) === key(b));
+}
+
+const questionKey = (text: string) => text.toLowerCase().replace(/[?!.]+$/, "").replace(/\s+/g, " ").trim();
+
+/** Remembers a proposed question as not wanted (its text, or "intent: pricing" for a gap). */
+export function rejectQuestion(workspace: string, proposed: string) {
+  return addToList(workspace, "not_questions", proposed.trim(), (a, b) => questionKey(a) === questionKey(b));
+}
+
+/** Remembers a question proposed for pausing as one to keep asking. */
+export function keepAsking(workspace: string, text: string) {
+  return addToList(workspace, "keep_asking", text.trim(), (a, b) => questionKey(a) === questionKey(b));
 }
 
 /**

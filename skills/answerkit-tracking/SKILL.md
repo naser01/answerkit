@@ -29,6 +29,10 @@ explaining.
 - **Never invent a cause.** "Why it moved" needs evidence from the answers
   (a new page cited, a competitor now recommended); otherwise say you
   don't know.
+- **The owner's questions.** Questions are added, paused or turned down
+  only with the owner's yes, one at a time. Each added question is asked
+  on every check from then on, at a cost: give it from the command's
+  output.
 
 ## Steps
 
@@ -68,6 +72,16 @@ explaining.
    remembered in `tracking.yaml`), and spellings that look like a tracked
    brand. Where a site or page has the wrong kind, `npx answerkit kind
    <address> <kind>` corrects it for every report.
+   `npx answerkit questions` lists questions worth adding (from what the
+   assistants searched, question-shaped Google searches when Search
+   Console is connected, the competitors named most, and intents or
+   topics with too few questions) and questions worth pausing (eight
+   weeks of answers that never name the business, or always do). Read
+   each with its evidence to the owner. On their yes: `--add <n>` (a gap
+   has no wording: write one as a buyer would ask it, with `--text`),
+   `--pause <n>`; on their no: `--reject <n>` or `--keep <n>`, both
+   remembered in `tracking.yaml`. The command prints what a check and a
+   month cost after an addition.
 7. **Write the report:** `npx answerkit report`. It writes
    `answerkit/reports/<check>.md` and `.html`, a dashboard of the 28 days
    up to the check. `--period 7` or `--period 90` changes the days,
@@ -77,7 +91,15 @@ explaining.
    [references/reading-the-report.md](references/reading-the-report.md):
    three to five plain sentences, the numbers with their sample sizes,
    then the one or two things most worth doing next. Point them to the
-   HTML report for the detail.
+   HTML report for the detail. Start with the alerts when the report
+   opens with "New since the last check".
+
+**How often.** Weekly (`track: [monday]`) is the default and enough for
+most. `npx answerkit schedule --track daily` quotes a month of daily
+checks against the monthly cap and changes nothing; `--yes` sets it.
+Daily is worth it around a launch, a page going live or a bad week, to
+see a change sooner; answers vary from day to day, so a single day
+proves little. Go back to weekly after: `--track monday --yes`.
 
 Checks from before this kit read answers for brands only. `npx answerkit
 reparse` reads stored answers again for tone and the points made: the

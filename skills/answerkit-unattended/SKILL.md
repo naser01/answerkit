@@ -71,7 +71,10 @@ owner (`review`); one that doesn't waits for the agent (`writing`).
    spending against the cap, the next tracking and writing days, and what's
    waiting for the owner. `log.jsonl` has every run; on this computer the
    output is in `cache/run.log`. `npx answerkit doctor` warns when a run
-   failed or none ran for more than two days.
+   failed or none ran for more than two days. A check that raised alerts
+   (visibility fell, a competitor rose, the site no longer cited, a new
+   site among the top sources, a new wrong statement) logs them, and
+   `status` shows them: tell the owner those first.
 
 ## Reference
 

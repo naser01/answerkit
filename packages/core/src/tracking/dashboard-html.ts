@@ -280,6 +280,22 @@ a{color:var(--color-cobalt)}
 main{max-width:1180px;margin:0 auto;padding:24px 16px 72px}
 main.summary{max-width:860px}
 .notice{background:var(--color-paper);border:1px solid var(--color-stone);border-left:4px solid var(--color-signal);padding:12px 16px;border-radius:8px;margin:0 0 18px}
+.alerts{background:var(--color-paper);border:1px solid var(--color-stone);border-left:4px solid var(--color-obsidian);padding:14px 18px;border-radius:8px;margin:0 0 22px;max-width:880px}
+.alerts-h{font-weight:600;margin:0 0 8px}
+.alerts ul{margin:0;padding-left:18px}
+.alerts li{margin:0 0 10px}
+.alerts li:last-child{margin-bottom:0}
+.alerts li b,.alerts li span{display:block}
+.alerts li span{color:var(--color-ink-soft)}
+.alerts li span.muted{color:var(--color-ink-muted);margin-top:2px}
+.moved{list-style:none;margin:0;padding:0}
+.moved>li{border-top:1px solid var(--color-stone);padding:12px 0}
+.moved>li:first-child{border-top:0;padding-top:4px}
+.moved-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px}
+.moved-head a{color:var(--color-obsidian);font-weight:500}
+.moved ul{margin:6px 0 0;padding-left:18px;color:var(--color-ink-soft);font-size:14px}
+.moved .url{overflow-wrap:anywhere}
+.moved-head .fig-move{margin-top:0}
 .hero-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .wordmark{height:22px;width:auto;display:block}
 .kicker{font:500 12px/1.4 var(--font-mono);color:var(--color-ink-muted);letter-spacing:.06em;text-transform:uppercase}
@@ -440,7 +456,7 @@ details.answer[open] .answer-preview{display:none}
 dl.defs{display:grid;grid-template-columns:minmax(140px,200px) 1fr;gap:10px 18px;margin:0}
 dl.defs dt{font-weight:600}
 dl.defs dd{margin:0;color:var(--color-ink-soft)}
-ul.notes{margin:0;padding-left:18px;color:var(--color-ink-soft)}
+ul.notes,ol.notes{margin:0;padding-left:18px;color:var(--color-ink-soft)}
 .said{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .said li{border-left:3px solid var(--color-stone);padding:2px 0 2px 12px}
 .said li.t-favourable{border-left-color:#00b894}
@@ -450,7 +466,7 @@ ul.notes{margin:0;padding-left:18px;color:var(--color-ink-soft)}
 .not-you{color:var(--color-ink-muted);font-size:12.5px;white-space:nowrap}
 tr.topic-row td{font-weight:600;font-size:12.5px;letter-spacing:.02em;color:var(--color-ink-soft);background:var(--color-porcelain);padding-top:10px}
 code.line{white-space:pre;display:inline-block}
-ul.notes li{margin:5px 0}
+ul.notes li,ol.notes li{margin:5px 0}
 footer{margin-top:64px;padding-top:20px;border-top:1px solid var(--color-stone);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;color:var(--color-ink-muted);font-size:13px}
 @media (max-width:1000px){.figs{grid-template-columns:repeat(var(--rest,4),minmax(0,1fr))}.fig-hero{grid-column:1/-1}}
 main.summary .figs{grid-template-columns:repeat(var(--rest,4),minmax(0,1fr))}
@@ -547,6 +563,71 @@ function footer(d: Dashboard, offer: Offer | null | undefined) {
   );
 }
 
+/** What's new since the previous check, at the top. Light: a paper box with a thin ink edge. */
+function alertsBox(d: Dashboard) {
+  if (!d.alerts.length) return "";
+  const head = d.alerts.length === 1 ? "New since the last check" : `${d.alerts.length} things new since the last check`;
+  return (
+    `<div class="alerts" role="note"><p class="alerts-h">${esc(head)}</p><ul>` +
+    d.alerts
+      .map((alert) => `<li><b>${esc(alert.title)}</b><span>${esc(alert.detail)}</span>${alert.causes.length ? `<span class="muted small">${esc(`Changed at the same time: ${alert.causes.join("; ")}.`)}</span>` : ""}</li>`)
+      .join("") +
+    `</ul></div>`
+  );
+}
+
+/** Each question that moved past its margin, with what changed in its answers. */
+function movedCard(d: Dashboard) {
+  if (!d.period.like) return "";
+  const pages = (label: string, items: { url: string; answers: number; own: boolean }[]) =>
+    items.length ? [`${label}: ${items.map((page) => `<span class="url">${esc(page.url)}</span>${page.own ? ` <span class="pill pill-you">yours</span>` : ""} <span class="muted">(${page.answers})</span>`).join(", ")}`] : [];
+  const names = (label: string, items: string[]) => (items.length ? [`${label}: ${esc(items.join(", "))}`] : []);
+  const body = d.moved.length
+    ? `<ul class="moved">${d.moved
+        .map((item) => {
+          const move = moveText({ change: item.change, margin: item.margin, clear: true });
+          const evidence = [
+            ...pages("Newly cited", item.newlyCited),
+            ...pages("No longer cited", item.noLongerCited),
+            ...names("Newly recommended", item.newlyRecommended),
+            ...names("No longer recommended", item.noLongerRecommended),
+            ...item.live.map((page) => `${esc(`Your page went live: ${page.title} (${longDay(page.day)})`)}`),
+            ...item.models.map((change) => esc(`the model behind ${change.assistant} changed: ${change.before.join(", ")} → ${change.now.join(", ")}`)),
+          ];
+          return (
+            `<li><div class="moved-head"><a href="#${esc(item.id)}">${esc(item.text)}</a><span class="fig-move ${move.cls}"><b>${move.arrow} ${esc(move.text)}</b></span><span class="muted small">${esc(`${item.before.n} of ${item.before.of} before, ${item.now.n} of ${item.now.of} now`)}</span></div>` +
+            (evidence.length ? `<ul>${evidence.map((line) => `<li>${line}</li>`).join("")}</ul>` : `<p class="muted small">The cause isn't visible in the answers: no page newly cited or dropped, no brand newly recommended, no page of yours live and no model change.</p>`) +
+            `</li>`
+          );
+        })
+        .join("")}</ul>`
+    : empty("No question moved by more than the usual variation.");
+  return `<div class="card" style="margin-top:12px"><h3>Questions that moved</h3><p class="muted">${esc(`Against the ${d.period.days} days before, on the same assistants, past each question's margin; with what changed in its answers. What changed alongside isn't proof of the cause.`)}</p>${body}</div>`;
+}
+
+const FROM_LABELS: Record<string, string> = { searches: "Assistants' searches", console: "Google Search Console", competitor: "A competitor", gap: "A gap" };
+
+/** Questions worth adding and worth pausing: proposals, each with what it rests on. */
+function suggestCard(d: Dashboard) {
+  const { add, pause } = d.suggest;
+  if (!add.length && !pause.length) return "";
+  const adding = add.length
+    ? `<h3>Questions worth adding</h3><p class="muted">Proposals only: none is asked until you or your agent add it (<code>npx answerkit questions --add n</code>; <code>--reject n</code> and it isn't proposed again). Impressions are Google's, where a Search Console search matches; no volume is given where none does.</p>` +
+      `<div class="scroll"><table class="tw"><thead><tr><th class="n">#</th><th>Question</th><th>Intent</th><th>From</th><th>What it rests on</th><th class="n">Impressions</th></tr></thead><tbody>${add
+        .map(
+          (item, index) =>
+            `<tr><td class="n">${index + 1}</td><td>${item.text ? esc(item.text) : `<span class="muted">${esc(item.topic ? `On “${item.topic}”: to word` : "To word")}</span>`}${item.branded ? ` <span class="pill">names you</span>` : ""}</td><td>${item.intent ? chip(item.intent) : "–"}</td><td style="white-space:nowrap">${esc(FROM_LABELS[item.from] ?? item.from)}</td><td>${esc(item.evidence)}</td><td class="n">${item.impressions === null ? "–" : item.impressions.toLocaleString("en")}</td></tr>`,
+        )
+        .join("")}</tbody></table></div>`
+    : "";
+  const pausing = pause.length
+    ? `<h3${add.length ? ' style="margin-top:18px"' : ""}>Worth pausing</h3><p class="muted">Eight weeks of answers that never name you, or always do, on every assistant: they've stopped telling you much. Pause one with <code>npx answerkit questions --pause n</code>; <code>--keep n</code> keeps it asked.</p><ol class="notes">${pause
+        .map((item) => `<li><b>${esc(item.text)}</b> <span class="muted">${esc(`${item.evidence}${item.perCheckUsd > 0 ? ` Pausing it saves about $${item.perCheckUsd.toFixed(2)} a check.` : ""}`)}</span></li>`)
+        .join("")}</ol>`
+    : "";
+  return `<div class="card" style="margin-top:12px">${adding}${pausing}</div>`;
+}
+
 function notices(d: Dashboard) {
   const out: string[] = [];
   if (d.check.status !== "done") out.push(`This check isn't finished (${d.check.status}). The numbers cover the answers stored so far; run npx answerkit check --yes to finish it.`);
@@ -569,6 +650,7 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
       `<h1>${esc(d.brand.name)}</h1>` +
       `<p class="period">${esc(periodLine(d, true))}</p>` +
       notices(d) +
+      alertsBox(d) +
       `<p class="headline">${d.headline}</p>` +
       figuresGrid(d.figures) +
       `<div class="print-only">${topThree(d)}</div>` +
@@ -611,10 +693,10 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
     section(
       "trend",
       "You against competitors, over time",
-      "Visibility at each check: the share of its answers that name each brand. Marks under the axis show when a page went live or a fix was made. Hover a point for its number.",
+      "Visibility at each check: the share of its answers that name each brand. Marks under the axis show when a page went live, a fix was made or an assistant's model changed. Hover a point for its number.",
       d.series.days.length > 1
         ? `<div class="card">${legend}<div class="wide">${lineChart({ x: xs, labels, series: d.series.lines, events, width: 1080, height: 360, title: chartTitle })}</div>` +
-            `<div class="narrow">${lineChart({ x: xs, labels, series: d.series.lines, events, width: 340, height: 270, compact: true, title: chartTitle })}</div>${eventKey}${trendTable}</div>`
+            `<div class="narrow">${lineChart({ x: xs, labels, series: d.series.lines, events, width: 340, height: 270, compact: true, title: chartTitle })}</div>${eventKey}${trendTable}</div>${movedCard(d)}`
         : `<div class="card">${empty("One check so far: the lines start with the next one.")}${d.series.days.length ? trendTable : ""}</div>`,
     ),
   );
@@ -691,11 +773,11 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
       "grid",
       "Questions against assistants",
       `How often each assistant named you for each question, over the period. Darker means named more often; hover a cell for the brand named most there.${d.totals.branded.questions && !d.totals.branded.counted ? " Questions that name you come last and aren't in the totals." : ""}`,
-      d.grid.rows.length
+      (d.grid.rows.length
         ? `<div class="card" style="padding:0"><div class="scroll"><table class="heat-table"><thead><tr><th class="q-col">Question</th>${d.grid.assistants.map((name) => `<th class="n">${esc(name)}</th>`).join("")}<th class="n">All</th></tr></thead><tbody>${d.grid.rows
             .map((row, index, rows) => `${row.topic && !row.branded && row.topic !== rows[index - 1]?.topic ? `<tr class="topic-row"><td colspan="${d.grid.assistants.length + 2}">${esc(row.topic)}</td></tr>` : ""}<tr><td class="q-col"><a href="#${esc(row.id)}" style="color:inherit;text-decoration:none">${esc(row.text)}</a>${row.branded ? ` ${chip("branded")}` : ""}</td>${row.cells.map((cell, index) => heatCell(cell, d.grid.assistants[index])).join("")}${heatCell(row.all, "All assistants")}</tr>`)
             .join("")}</tbody><tfoot><tr><td class="q-col">${d.totals.branded.questions && !d.totals.branded.counted ? "All, without branded" : "All questions"}</td>${d.grid.totals.map((cell, index) => heatCell(cell, d.grid.assistants[index])).join("")}${heatCell(d.grid.all, "Everything counted")}</tr></tfoot></table></div></div><div class="scale">Named in none ${scale} all of the answers</div>`
-        : empty("No answers in the period."),
+        : empty("No answers in the period.")) + suggestCard(d),
     ),
   );
 
@@ -938,6 +1020,7 @@ export function summaryHtml(d: Dashboard, offer?: Offer | null) {
     `<h1>${esc(d.brand.name)}</h1>` +
     `<p class="period">${esc(periodLine(d, false))}</p>` +
     notices(d) +
+    alertsBox(d) +
     `<p class="headline">${d.headline}</p>` +
     figuresGrid(d.figures) +
     topThree(d) +

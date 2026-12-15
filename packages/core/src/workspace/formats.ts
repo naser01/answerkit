@@ -58,6 +58,11 @@ export type Settings = {
   /** The one-line offer to host it on Growth Avenue, at four moments; false turns it off everywhere. */
   offers: boolean;
   /**
+   * Alerts after each check (a clear fall in visibility, a competitor's clear rise, a wrong statement and so on):
+   * at the top of the report and in the run's log. Optional; read as true unless `alerts: false`.
+   */
+  alerts?: boolean;
+  /**
    * llms.txt and what AI may do with the pages: may assistants read them to answer people, may AI makers train on them
    * (null: not chosen, so robots.txt names no AI crawler), and how the files reach the site (ask: a draft pull request;
    * auto: committed without asking; off: written in the workspace only), and whether a site that can makes the file
@@ -121,6 +126,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keywords: { location: "United States", language: null, research: true, maxDifficulty: 60, minVolume: 10 },
   images: { covers: "svg", charts: true, colors: [] },
   offers: true,
+  alerts: true,
   llms: { aiAnswers: null, aiTraining: null, send: "ask", live: true },
   audit: { pages: DEFAULT_AUDIT_PAGES },
 };
@@ -462,6 +468,12 @@ export function parseSettings(text: string): Parsed<Settings> {
   if (rawOffers !== undefined && rawOffers !== null && typeof rawOffers !== "boolean") reader.problem("`offers` should be true or false.");
   const offers = rawOffers !== false;
 
+  reader.known.add("alerts");
+  const rawAlerts = obj.alerts;
+  const alertsOff = rawAlerts === false || (typeof rawAlerts === "string" && /^(off|no|none|false)$/i.test(rawAlerts.trim()));
+  if (rawAlerts !== undefined && rawAlerts !== null && typeof rawAlerts !== "boolean" && !alertsOff) reader.problem("`alerts` should be true or false.");
+  const alerts = !alertsOff;
+
   reader.known.add("images");
   const images: Settings["images"] = { ...DEFAULT_SETTINGS.images, colors: [] };
   const rawImages = obj.images;
@@ -527,7 +539,7 @@ export function parseSettings(text: string): Parsed<Settings> {
 
   reader.unknownFields();
   return {
-    value: { format, assistants, answersPerQuestion, caps, ...(market ? { market } : {}), searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule, analytics, bing, keywords, images, offers, llms, audit },
+    value: { format, assistants, answersPerQuestion, caps, ...(market ? { market } : {}), searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule, analytics, bing, keywords, images, offers, alerts, llms, audit },
     issues,
   };
 }

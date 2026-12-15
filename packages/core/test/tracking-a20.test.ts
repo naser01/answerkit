@@ -317,7 +317,7 @@ describe("wrong statements proposed by rules", () => {
   });
 
   test("one turned down isn't proposed again", () => {
-    const view = buildDashboard(input({ decisions: { corrections: { sites: {}, pages: {} }, notCompetitors: [], notAliases: [], notWrong: ["Acme costs $99 a month,  but it is still easy to set up."] } }));
+    const view = buildDashboard(input({ decisions: { corrections: { sites: {}, pages: {} }, notCompetitors: [], notAliases: [], notWrong: ["Acme costs $99 a month,  but it is still easy to set up."], notQuestions: [], keepAsking: [] } }));
     assert.deepEqual(view.proposed, []);
   });
 
@@ -489,7 +489,7 @@ describe("competitors to track", () => {
   });
 
   test("one turned down doesn't return, nor do spellings turned down", () => {
-    const view = buildDashboard(input({ decisions: { corrections: { sites: {}, pages: {} }, notCompetitors: ["dynamo"], notAliases: [["Crate", "Crate App"]], notWrong: [] } }));
+    const view = buildDashboard(input({ decisions: { corrections: { sites: {}, pages: {} }, notCompetitors: ["dynamo"], notAliases: [["Crate", "Crate App"]], notWrong: [], notQuestions: [], keepAsking: [] } }));
     assert.deepEqual(view.untracked, []);
     assert.deepEqual(view.aliases, []);
   });

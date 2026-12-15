@@ -16,6 +16,8 @@ import { reportHtml, reportMarkdown } from "../tracking/render.ts";
 import { ageInDays, allowance, askedQuestions, createRun, jobStates, localDay, mergeRun, monthStart, newCheckId, planFromWorkspace, processCheck, type Asker, type Extractor } from "../tracking/run.ts";
 import { readCheckPages } from "../tracking/cited-pages.ts";
 import { loadView } from "../tracking/view.ts";
+import type { Alert } from "../tracking/dashboard.ts";
+import { trackingGap } from "../tracking/pace.ts";
 import { fetchExtras } from "../addons/extras.ts";
 import { appendLog, FILES } from "../workspace/files.ts";
 import { parseLog } from "../workspace/formats.ts";
@@ -58,8 +60,16 @@ import { loggedSpend } from "./spending.ts";
    logged with what it did and what it spent.
    --------------------------------------------------------------- */
 
-export type RunStep = { job: "check" | "plan" | "topics" | "research" | "draft" | "revise" | "publish" | "fix" | "audit" | "llms"; piece?: string; outcome: "done" | "skipped" | "stopped" | "failed"; detail: string; spentUsd: number };
-export type RunReport = { day: string; weekday: string; steps: RunStep[]; spentUsd: number; waiting: string[] };
+export type RunStep = {
+  job: "check" | "plan" | "topics" | "research" | "draft" | "revise" | "publish" | "fix" | "audit" | "llms";
+  piece?: string;
+  outcome: "done" | "skipped" | "stopped" | "failed";
+  detail: string;
+  spentUsd: number;
+  /** A check that finished: what its report raised (new since the previous check). */
+  alerts?: Alert[];
+};
+export type RunReport = { day: string; weekday: string; steps: RunStep[]; spentUsd: number; waiting: string[]; alerts: Alert[] };
 
 export type RunOptions = {
   now?: Date;
@@ -157,9 +167,10 @@ async function runCheck(workspace: string, loaded: Workspace, startNew: boolean,
   const latest = ids.length ? await store.loadCheck(ids.at(-1)!) : null;
   const recent = latest && ageInDays(latest, now) < 7;
   if (!startNew && !(recent && latest!.status !== "done")) return null;
-  // A tracking day starts a new check unless one finished in the last few days (say, run by hand on Friday).
+  // A tracking day starts a new check unless one finished in the last few days (say, run by hand on Friday),
+  // fewer when the tracking days are closer than that (daily: only a check already today).
   // (A re-check that's due goes ahead anyway: the earlier check came before its date.)
-  if (startNew && !forRecheck && recent && latest!.status === "done" && ageInDays(latest!, now) < 4) return { job: "check", outcome: "skipped", detail: `a check finished ${latest!.id} is recent enough`, spentUsd: 0 };
+  if (startNew && !forRecheck && recent && latest!.status === "done" && ageInDays(latest!, now) < Math.min(4, trackingGap(loaded.settings.schedule.track))) return { job: "check", outcome: "skipped", detail: `a check finished ${latest!.id} is recent enough`, spentUsd: 0 };
   if (!loaded.profile.name || !askedQuestions(loaded).length || !loaded.settings.assistants.length) {
     return { job: "check", outcome: "skipped", detail: "the brand files aren't ready (a name, questions not paused and assistants are needed)", spentUsd: 0 };
   }
@@ -204,6 +215,8 @@ async function runCheck(workspace: string, loaded: Workspace, startNew: boolean,
   // Re-checks first, so the report's "what was done" sees their results.
   const published = await recheckStatus(workspace, now);
   const view = await loadView(store, run.id, now);
+  // Alerts once the check is whole, so a check finished over two runs raises them once.
+  const alerts = result.status === "done" ? (view?.dashboard.alerts ?? []) : [];
   if (view?.report.totals.answers) {
     const full = { ...view, ...(published.length ? { published } : {}), offer: offerLine("report", loaded.settings) };
     const dir = path.join(workspace, "reports");
@@ -216,6 +229,7 @@ async function runCheck(workspace: string, loaded: Workspace, startNew: boolean,
     outcome: result.status === "done" ? "done" : result.status === "failed" ? "failed" : "stopped",
     detail: `check ${run.id}: ${result.asked} asked, ${result.remaining} left${result.reason ? `; ${result.reason}` : ""}`,
     spentUsd: result.spentUsd,
+    ...(alerts.length ? { alerts } : {}),
   };
 }
 
@@ -538,6 +552,20 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
 
   const spentUsd = steps.reduce((sum, step) => sum + step.spentUsd, 0);
   const waiting = waitingForOwner(workspace);
-  appendLog(workspace, { command: "run", day, weekday, jobs, steps: steps.map(({ job, piece, outcome, detail }) => ({ job, ...(piece ? { piece } : {}), outcome, detail })), spentUsd: Number(spentUsd.toFixed(6)), waiting: waiting.length }, now);
-  return { day, weekday, steps, spentUsd, waiting };
+  const alerts = steps.flatMap((step) => step.alerts ?? []);
+  appendLog(
+    workspace,
+    {
+      command: "run",
+      day,
+      weekday,
+      jobs,
+      steps: steps.map(({ job, piece, outcome, detail }) => ({ job, ...(piece ? { piece } : {}), outcome, detail })),
+      spentUsd: Number(spentUsd.toFixed(6)),
+      waiting: waiting.length,
+      ...(alerts.length ? { alerts: alerts.map((alert) => ({ kind: alert.kind, title: alert.title, detail: alert.detail, ...(alert.causes.length ? { causes: alert.causes } : {}) })) } : {}),
+    },
+    now,
+  );
+  return { day, weekday, steps, spentUsd, waiting, alerts };
 }

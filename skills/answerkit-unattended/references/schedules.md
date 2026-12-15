@@ -4,7 +4,7 @@
 
 ```yaml
 schedule:
-  track: [monday]             # days for the weekly AI visibility check
+  track: [monday]             # days for the AI visibility check; daily: every day
   write: [monday, thursday]   # days to plan, research, write and send
   writer_model: gpt-5.6-terra # writes when no agent is present; none: leave it to the agent
   publish: [document]         # where approved pieces go as drafts
@@ -15,6 +15,13 @@ schedule:
   published page's re-check falls due (2, 4 and 8 weeks after it went
   live), alone (`[rechecks]`, the cheapest way to follow pages up) or
   with weekdays (`[monday, rechecks]`). Days are the computer's local days (UTC on GitHub Actions).
+- A tracking day starts a new check unless one finished within the last
+  four days, or fewer when the tracking days are closer than that (daily:
+  only a check already that day). Daily costs about seven times weekly:
+  `npx answerkit schedule --track daily` quotes a month of it against
+  `caps: per_month_usd` and changes nothing without `--yes`. It's worth it
+  around a launch, a page going live or a bad week; weekly is enough
+  otherwise.
 - `writer_model` is an OpenAI model. With `OPENAI_API_KEY` it's called
   directly; with only `OPENROUTER_API_KEY`, through OpenRouter.
 - `publish` takes `repo`, `wordpress`, `webflow` and `document`, each set

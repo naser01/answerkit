@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  FileCheckStore,
   FILES,
   githubWorkflow,
   installLocal,
@@ -12,6 +13,8 @@ import {
   offerLine,
   offerText,
   parseLog,
+  parseSettings,
+  quotePace,
   recheckStatus,
   removeLocal,
   onNpm,
@@ -19,6 +22,8 @@ import {
   runScheduled,
   waitingForOwner,
   WEEKDAYS,
+  type CheckRecords,
+  type PaceQuote,
   type RunReport,
 } from "@answerkit/core";
 import { CliError, workspaceFrom } from "./commands.ts";
@@ -29,6 +34,24 @@ const shown = (target: string) => {
   return relative.startsWith("..") ? target : relative || ".";
 };
 const usd = (value: number) => `$${value.toFixed(2)}`;
+/** Days as the owner would write them: "daily" for all seven, rechecks kept. */
+const daysText = (days: string[]) => {
+  if (!days.length) return "never";
+  const every = WEEKDAYS.every((day) => days.includes(day));
+  return every ? ["daily", ...days.filter((day) => !(WEEKDAYS as readonly string[]).includes(day))].join(", ") : days.join(", ");
+};
+
+type LoggedAlert = { kind?: string; title: string; detail?: string; causes?: string[] };
+
+function printAlerts(alerts: LoggedAlert[], style: Style) {
+  if (!alerts.length) return;
+  console.log(style.bold(alerts.length === 1 ? "New since the last check:" : `${alerts.length} things new since the last check:`));
+  for (const alert of alerts) {
+    console.log(`  - ${alert.title}`);
+    if (alert.detail) console.log(style.dim(`    ${alert.detail}`));
+    if (alert.causes?.length) console.log(style.dim(`    Changed at the same time: ${alert.causes.join("; ")}.`));
+  }
+}
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** `answerkit run`: what's due today, for a scheduler to start once a day. */
@@ -45,6 +68,7 @@ export async function run(options: { dir?: string; json?: boolean }, style: Styl
       console.log(`  ${label} ${step.job}${step.piece ? ` ${step.piece}` : ""}: ${step.detail}${step.spentUsd ? ` (${usd(step.spentUsd)})` : ""}`);
     }
     console.log(`Spent ${usd(report.spentUsd)}.`);
+    printAlerts(report.alerts, style);
     if (report.waiting.length) {
       console.log(style.highlight("Waiting for you:"));
       for (const line of report.waiting) console.log(`  - ${line}`);
@@ -59,12 +83,127 @@ function gitRoot(dir: string) {
   return result.status === 0 ? path.resolve(result.stdout.trim()) : null;
 }
 
-export type ScheduleOptions = { dir?: string; install?: string; remove?: boolean; time?: string; yes?: boolean; json?: boolean };
+export type ScheduleOptions = { dir?: string; install?: string; remove?: boolean; time?: string; track?: string; yes?: boolean; json?: boolean };
 
-/** `answerkit schedule`: show, install or remove the daily run. */
+const checks = (value: number) => (Math.round(value * 10) / 10).toString();
+
+async function allRecords(workspace: string) {
+  const store = new FileCheckStore(workspace);
+  const out: CheckRecords[] = [];
+  for (const id of await store.listChecks()) out.push(await store.records(id));
+  return out;
+}
+
+/** One line on what a pace costs a month. */
+function paceLine(quote: PaceQuote) {
+  if (!quote.days.length) return "no tracking day, so nothing a month (re-checks aside)";
+  return `about ${checks(quote.checksPerMonth)} checks a month of ${quote.perCheck.answers} answers, usually about ${usd(quote.perMonth.typicalUsd)} a month (about ${usd(quote.perCheck.typicalUsd)} a check${quote.perCheck.measured ? ", from what your answers cost" : ", from list prices"})`;
+}
+
+/** The days given to --track: daily, or weekdays (and rechecks), comma-separated. */
+function trackValue(value: string): string | string[] {
+  const parts = value.toLowerCase().split(/[\s,]+/).filter(Boolean);
+  if (parts.length === 1 && parts[0] === "daily") return "daily";
+  const allowed = [...WEEKDAYS, "rechecks"];
+  const wrong = parts.find((part) => !allowed.includes(part));
+  if (!parts.length || wrong) throw new CliError(`--track takes daily, or days such as monday,thursday (and rechecks)${wrong ? `; "${wrong}" isn't one` : ""}.`, 2);
+  return [...new Set(parts)];
+}
+
+/**
+ * Sets schedule: track: in answerkit.yaml. Only that line changes (and a
+ * list written under it): the rest of the owner's file, comments and
+ * spacing included, stays as it is.
+ */
+export function setTrackText(text: string, value: string | string[]) {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(/\r?\n/);
+  const written = typeof value === "string" ? value : `[${value.join(", ")}]`;
+  const start = lines.findIndex((line) => /^schedule:\s*(#.*)?$/.test(line));
+  let out: string[];
+  if (start < 0) {
+    if (/^schedule:/m.test(text)) throw new CliError("schedule: in answerkit.yaml isn't written as a block; set track: there by hand.");
+    out = [...lines];
+    while (out.length && out[out.length - 1] === "") out.pop();
+    out.push("", "schedule:", `  track: ${written}`, "");
+  } else {
+    let end = start + 1;
+    while (end < lines.length && (lines[end].trim() === "" || /^\s/.test(lines[end]))) end++;
+    const at = lines.slice(start + 1, end).findIndex((line) => /^\s+track:/.test(line));
+    if (at < 0) {
+      const indent = lines.slice(start + 1, end).find((line) => /^\s+[^\s#]/.test(line))?.match(/^\s+/)?.[0] ?? "  ";
+      out = [...lines.slice(0, start + 1), `${indent}track: ${written}`, ...lines.slice(start + 1)];
+    } else {
+      const i = start + 1 + at;
+      const [, indent, rest] = lines[i].match(/^(\s+)track:\s*(.*)$/)!;
+      const hash = rest.search(/(^|\s)#/);
+      const old = (hash < 0 ? rest : rest.slice(0, hash)).trim();
+      const comment = hash < 0 ? "" : rest.slice(hash).trim();
+      let line = `${indent}track: ${written}`;
+      if (comment) {
+        const column = lines[i].length - comment.length;
+        line = line.length < column ? line.padEnd(column) + comment : `${line} ${comment}`;
+      }
+      // A list written under an empty value goes with it.
+      let drop = 0;
+      if (!old) {
+        while (i + 1 + drop < end) {
+          const next = lines[i + 1 + drop].match(/^(\s*)-(\s|$)/);
+          if (!next || next[1].length < indent.length) break;
+          drop++;
+        }
+      }
+      out = [...lines.slice(0, i), line, ...lines.slice(i + 1 + drop)];
+    }
+  }
+  const result = out.join(eol);
+  const parsed = parseSettings(result);
+  // Only a problem the edit itself brings: one already in the file is the owner's to fix.
+  const already = new Set(parseSettings(text).issues.filter((issue) => issue.level === "problem").map((issue) => issue.message));
+  const problem = parsed.issues.find((issue) => issue.level === "problem" && !already.has(issue.message));
+  if (problem) throw new CliError(`answerkit.yaml would have a problem: ${problem.message}`);
+  const wanted = typeof value === "string" ? [...WEEKDAYS] : value;
+  if ([...parsed.value.schedule.track].sort().join() !== [...wanted].sort().join()) {
+    throw new CliError(`Couldn't set track: in answerkit.yaml on its own; set it by hand to ${written}.`);
+  }
+  return result;
+}
+
+function setTrack(workspace: string, value: string | string[]) {
+  const file = path.join(workspace, FILES.settings);
+  fs.writeFileSync(file, setTrackText(fs.readFileSync(file, "utf8"), value));
+}
+
+/** `answerkit schedule`: show, install or remove the daily run, and set how often to track. */
 export async function schedule(options: ScheduleOptions, version: string, style: Style) {
   const workspace = workspaceFrom(options.dir);
-  const settings = loadWorkspace(workspace).settings.schedule;
+  const loaded = loadWorkspace(workspace);
+  const settings = loaded.settings.schedule;
+
+  if (options.track) {
+    const value = trackValue(options.track);
+    const days = typeof value === "string" ? WEEKDAYS : value;
+    const history = await allRecords(workspace);
+    const now = quotePace(loaded, history);
+    const wanted = quotePace(loaded, history, days);
+    console.log(`Tracking now (${daysText(settings.track)}): ${paceLine(now)}.`);
+    console.log(`Tracking ${value === "daily" ? "daily" : (value as string[]).join(", ")}: ${paceLine(wanted)}; at most about ${usd(wanted.perMonth.maxUsd)}.`);
+    if (wanted.days.length && !wanted.fits) {
+      console.log(style.bold(`That's over your monthly cap of ${usd(wanted.capUsd)}: it pays for about ${wanted.checksWithinCap} checks a month, so checks would stop at the cap. Raise caps: per_month_usd in answerkit.yaml, or track less often.`));
+    } else if (wanted.days.length) console.log(`It fits your monthly cap of ${usd(wanted.capUsd)}, with writing and the rest also counted against it.`);
+    if (value === "daily") console.log(style.dim("Daily is worth it around a launch, a page going live or a bad week, to see a change sooner; weekly is enough otherwise. Answers vary from one day to the next, so a single day proves little: the report pools the period."));
+    if (value !== "daily" && settings.track.includes("rechecks") && !value.includes("rechecks")) {
+      console.log(`This leaves out rechecks (a check on the days a page's re-check is due). To keep it: npx answerkit schedule --track ${[...value, "rechecks"].join(",")}`);
+    }
+    if (!options.yes) {
+      console.log(style.bold(`Nothing changed yet. To set it: npx answerkit schedule --track ${options.track} --yes`));
+      return 0;
+    }
+    setTrack(workspace, value);
+    console.log(`${style.highlight("Set")} schedule: track: ${value === "daily" ? "daily" : `[${(value as string[]).join(", ")}]`} in answerkit.yaml. The daily run follows it from its next start.`);
+    return 0;
+  }
+
   if (options.time && !TIME.test(options.time)) throw new CliError("--time should be a time such as 07:00 (24-hour).", 2);
   // Installed through npx: pin this version, from npm or (before it's there) the GitHub release.
   const published = options.install ? await onNpm(version) : true;
@@ -126,10 +265,18 @@ export async function schedule(options: ScheduleOptions, version: string, style:
   const root = gitRoot(workspace);
   const workflow = root && fs.existsSync(path.join(root, ".github", "workflows", "answerkit.yml"));
   if (options.json) {
-    console.log(JSON.stringify({ ...settings, local: installed ? local.name : null, github: workflow ? path.join(root!, ".github", "workflows", "answerkit.yml") : null }, null, 2));
+    const history = await allRecords(workspace);
+    console.log(JSON.stringify({ ...settings, local: installed ? local.name : null, github: workflow ? path.join(root!, ".github", "workflows", "answerkit.yml") : null, pace: quotePace(loaded, history), daily: quotePace(loaded, history, WEEKDAYS) }, null, 2));
     return 0;
   }
-  console.log(`Tracking: ${settings.track.join(", ") || "never"} · writing: ${settings.write.join(", ") || "never"} (${settings.writerModel} when no agent is present) · approved pieces go to: ${settings.publish.join(", ") || "nowhere"}`);
+  console.log(`Tracking: ${daysText(settings.track)} · writing: ${daysText(settings.write)} (${settings.writerModel} when no agent is present) · approved pieces go to: ${settings.publish.join(", ") || "nowhere"}`);
+  const history = await allRecords(workspace);
+  const pace = quotePace(loaded, history);
+  const dailyQuote = quotePace(loaded, history, WEEKDAYS);
+  if (pace.perCheck.answers) {
+    console.log(`Tracking at this pace: ${paceLine(pace)}; monthly cap ${usd(pace.capUsd)}.`);
+    if (pace.days.length < 7) console.log(style.dim(`Daily would be about ${usd(dailyQuote.perMonth.typicalUsd)} a month${dailyQuote.fits ? "" : `, over the cap (it pays for about ${dailyQuote.checksWithinCap} checks)`}. See: npx answerkit schedule --track daily`));
+  }
   console.log(`On this computer: ${installed ? `installed (${local.name}); output in ${shown(local.logFile)}` : "not installed"}`);
   if (root) console.log(`GitHub Actions: ${workflow ? "workflow in .github/workflows/answerkit.yml" : "no workflow"}`);
   if (!installed && !workflow) console.log(style.dim("Set it up: npx answerkit schedule --install local, or --install github (shows what it does first)."));
@@ -179,6 +326,12 @@ export async function status(options: { dir?: string; json?: boolean }, style: S
   else {
     console.log(`Last run ${String(last.day)} (${String(last.weekday)}), ${usd(Number(last.spentUsd ?? 0))} spent; ${runs.length} run${runs.length === 1 ? "" : "s"} logged.`);
     for (const step of (last.steps as { job: string; piece?: string; outcome: string; detail: string }[] | undefined) ?? []) console.log(`  ${step.outcome.padEnd(8)} ${step.job}${step.piece ? ` ${step.piece}` : ""}: ${step.detail}`);
+    // The alerts of the last run that raised any, so a quiet day after doesn't hide them.
+    const raised = [...runs].reverse().find((entry) => Array.isArray(entry.alerts) && entry.alerts.length);
+    if (raised) {
+      if (raised !== last) console.log(style.dim(`From the run on ${String(raised.day)}:`));
+      printAlerts(raised.alerts as LoggedAlert[], style);
+    }
   }
   console.log(`This month: ${usd(month.checks)} on checks + ${usd(month.writing)} on writing${month.keywords ? ` + ${usd(month.keywords)} on keyword data` : ""} = ${usd(month.total)} of the ${usd(loaded.settings.caps.perMonthUsd)} cap.`);
   const onRechecks = loaded.settings.schedule.track.includes("rechecks");

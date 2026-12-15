@@ -11,12 +11,13 @@ import { chartEscape, OTHER_COLOR, RIVAL_COLORS } from "./charts.ts";
 import type { CitedPageRecord } from "./cited-pages.ts";
 import { claimsOf, indexFacts, type ProposedStatement } from "./claims.ts";
 import { NO_DECISIONS, type TrackingDecisions } from "./decisions.ts";
-import { hostOf, kindReader, moveFor, placeable, type SourcePageKind, type SiteKind } from "./kinds.ts";
+import { addressKey, hostOf, kindReader, moveFor, placeable, SITE_KIND_LABELS, type SourcePageKind, type SiteKind } from "./kinds.ts";
 import { matchBrand, nameKey, textNames, type Point, type Tone, type TrackedBrand } from "./mentions.ts";
 import { searchJoiner, searchWanted, type SearchState, type SitePageTitle } from "./search-states.ts";
 import { countedRows, isOwnDomain, rateChange } from "./report.ts";
 import type { SearchConsoleData } from "./search-console.ts";
 import type { Statement } from "./statements.ts";
+import { suggestQuestions, type QuestionCandidate } from "./suggest.ts";
 import { spendOf, type AnswerRecord, type CheckQuestion, type CheckRecords, type CheckRun, type ExtractionRecord } from "./store.ts";
 
 /* ---------------------------------------------------------------
@@ -34,6 +35,10 @@ import { spendOf, type AnswerRecord, type CheckQuestion, type CheckRecords, type
 
 export const DASHBOARD_DAYS = 28;
 const DAY_MS = 86_400_000;
+/** A question is proposed for pausing on the eight weeks to the check, its answers spanning seven of them. */
+const PAUSE_DAYS = 56;
+const PAUSE_SPAN_DAYS = 49;
+const MAX_ALERTS = 8;
 
 /** A count out of a total: `n` of `of`. */
 export type Tally = { n: number; of: number };
@@ -204,6 +209,57 @@ export type SearchQuery = { query: string; times: number; questions: string[]; s
 
 export type DashboardStatement = { assistant: string; question: string; says: string; fact: string; kind: string; day: string };
 
+/** A page cited for a question, and in how many of its answers. */
+export type CitedFor = { url: string; title: string | null; own: boolean; answers: number };
+
+/** An assistant that answered with another model id in the period than in the one before. */
+export type ModelChange = { assistant: string; before: string[]; now: string[] };
+
+/** A question whose rate moved past its margin, like for like, with what changed in its answers. */
+export type MovedQuestion = {
+  /** Its anchor among the questions. */
+  id: string;
+  text: string;
+  now: Tally;
+  before: Tally;
+  /** In points; the margin it passed. */
+  change: number;
+  margin: number;
+  newlyCited: CitedFor[];
+  noLongerCited: CitedFor[];
+  newlyRecommended: string[];
+  noLongerRecommended: string[];
+  /** Your pages aimed at it that went live from the start of the period before. */
+  live: { title: string; day: string; url: string | null }[];
+  models: ModelChange[];
+  /** False when none of the above shows: the cause isn't visible in the answers. */
+  visible: boolean;
+};
+
+/** Something to know at once, new since the previous check (the same alert isn't raised twice in a row). */
+export type Alert = {
+  kind: "visibility" | "competitor" | "cited" | "source" | "statement";
+  /** What makes it the same alert from one check to the next. */
+  key: string;
+  title: string;
+  detail: string;
+  /** What changed alongside it that may explain it (a model change, pages newly cited); empty when nothing shows. */
+  causes: string[];
+};
+
+/** A question proposed for pausing: eight weeks of answers that never name you, or always do, on every assistant. */
+export type PauseCandidate = {
+  text: string;
+  state: "never" | "always";
+  answers: number;
+  checks: number;
+  since: string;
+  assistants: string[];
+  /** About what asking it costs a check, from what the period's answers cost. */
+  perCheckUsd: number;
+  evidence: string;
+};
+
 export type Dashboard = {
   generatedAt: string;
   check: { id: string; status: string };
@@ -266,6 +322,12 @@ export type Dashboard = {
   searches: { total: number; answersWith: number; answersFrom: string[]; rows: SearchQuery[] };
   /** Null until a check in the period has been reviewed. */
   statements: DashboardStatement[] | null;
+  /** New since the previous check: a clear fall, a competitor's clear rise, a wrong statement... Empty with alerts off. */
+  alerts: Alert[];
+  /** Questions whose rate changed past its margin, with what changed in their answers. Empty with no period before. */
+  moved: MovedQuestion[];
+  /** Questions worth adding (each with its evidence) and worth pausing: proposals only, nothing is changed. */
+  suggest: { add: QuestionCandidate[]; pause: PauseCandidate[] };
   /** Wrong statements proposed by rules (claims.ts), to confirm into statements.yaml or turn down. Null when no answer was read for points. */
   proposed: ProposedStatement[] | null;
   data: {
@@ -321,8 +383,10 @@ export type DashboardInput = {
   profileText?: string;
   /** The brands as the workspace has them now (yours and your competitors): counted in every check in the period. Default: the check's own. */
   brands?: TrackedBrand[];
-  /** Topics and tags as questions.yaml has them now: past checks gain them by the question's text. */
-  questionTags?: { text: string; topic?: string | null; tags?: string[] }[];
+  /** questions.yaml as it is now: past checks gain topics and tags by the question's text; proposals leave out what's there. */
+  questionTags?: { text: string; topic?: string | null; tags?: string[]; intent?: string | null; paused?: boolean }[];
+  /** False: no alerts (answerkit.yaml's `alerts: false`). */
+  alerts?: boolean;
 };
 
 /* ---------- Small helpers ---------- */
@@ -652,6 +716,11 @@ export function answerRows(input: DashboardInput): AnswerRow[] {
 /* ---------- The dashboard ---------- */
 
 export function buildDashboard(input: DashboardInput): Dashboard {
+  return build(input, true);
+}
+
+/** `compare`: leave out the alerts the previous check raised too (that check's own dashboard is built for it). */
+function build(input: DashboardInput, compare: boolean): Dashboard {
   const { days, endRun, endAt, tracked, self, filter, checks, facts, startAt, period, previous } = collect(input);
   const assistantName = assistantNamesOf(facts.map((fact) => fact.surface));
   const nameOf = (key: string) => assistantName.get(key) ?? SURFACES[key]?.assistant ?? key;
@@ -1219,8 +1288,27 @@ export function buildDashboard(input: DashboardInput): Dashboard {
     ...(input.published ?? []).filter((record) => record.live?.date).map((record) => ({ day: record.live!.date.slice(0, 10), kind: "page" as const, label: `Page went live: ${titleOf(record.piece)} (${longDay(record.live!.date)})` })),
     ...(input.fixes ?? []).filter((fix) => fix.status === "done" && fix.doneAt).map((fix) => ({ day: fix.doneAt!.slice(0, 10), kind: "fix" as const, label: `Fix made: ${fix.title} (${longDay(fix.doneAt!)})` })),
   ]
-    .filter((event) => event.day >= firstDay && event.day <= lastDay)
-    .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+    .filter((event) => event.day >= firstDay && event.day <= lastDay);
+  // An assistant answering with a new model id: marked on the first check that has it, so a jump that day isn't read as the site's doing.
+  const modelsOf = (set: Fact[], surface: string) => [...new Set(set.filter((fact) => fact.surface === surface).map((fact) => fact.answer.model).filter(Boolean))].sort();
+  const lastModels = new Map<string, string[]>();
+  for (const { check, facts: own } of perCheck) {
+    const day = dayOf(check.run.createdAt);
+    for (const surface of [...new Set(own.map((fact) => fact.surface))].sort(bySurface)) {
+      const models = modelsOf(own, surface);
+      const earlier = lastModels.get(surface);
+      if (earlier && models.length && models.join("|") !== earlier.join("|")) events.push({ day, kind: "model", label: `The model behind ${nameOf(surface)} changed: ${earlier.join(", ")} → ${models.join(", ")} (${longDay(day)})` });
+      if (models.length) lastModels.set(surface, models);
+    }
+  }
+  events.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+  /** Assistants whose model ids differ between two sets of answers. */
+  const modelChanges = (now: Fact[], before: Fact[]): ModelChange[] =>
+    [...new Set(now.map((fact) => fact.surface))]
+      .sort(bySurface)
+      .map((surface) => ({ assistant: nameOf(surface), before: modelsOf(before, surface), now: modelsOf(now, surface) }))
+      .filter((change) => change.before.length && change.now.length && change.before.join("|") !== change.now.join("|"));
+  const modelText = (change: ModelChange) => `the model behind ${change.assistant} changed (${change.before.join(", ")} → ${change.now.join(", ")})`;
 
   /* Done: pages that went live, fixes and their search data */
   const sumTally = (items: { named: number | null; total: number | null }[]) => {
@@ -1320,6 +1408,235 @@ export function buildDashboard(input: DashboardInput): Dashboard {
     { total: 0, answers: 0, extraction: 0, unrecorded: 0 },
   );
   const allAnswers = periodChecks.reduce((sum, check) => sum + countedRows(check.run, check.records).length, 0);
+
+  /* What moved: each question whose rate changed past its margin, like for like, and what changed in its answers */
+  const pageKey = (url: string) => addressKey(url.replace(/([?&])utm_[^&#]*&?/gi, "$1").replace(/[?&]+$/, ""));
+  const citedIn = (set: Fact[]) => {
+    const map = new Map<string, CitedFor>();
+    for (const fact of set) {
+      for (const cite of fact.cites) {
+        const key = pageKey(cite.url);
+        const entry = map.get(key) ?? { url: cite.url, title: cite.title, own: isOwnDomain(cite.domain, ownDomains), answers: 0 };
+        entry.title ??= cite.title;
+        entry.answers += 1;
+        map.set(key, entry);
+      }
+    }
+    return map;
+  };
+  const recommendedIn = (set: Fact[]) => {
+    const map = new Map<string, { name: string; n: number }>();
+    for (const fact of set) {
+      for (const name of fact.names) {
+        if (!name.recommended || name.self) continue;
+        const entry = map.get(name.key) ?? { name: name.name, n: 0 };
+        entry.n += 1;
+        map.set(name.key, entry);
+      }
+    }
+    return map;
+  };
+  const byAnswers = (a: CitedFor, b: CitedFor) => b.answers - a.answers || (a.url < b.url ? -1 : 1);
+  const onlyIn = <T>(a: Map<string, T>, b: Map<string, unknown>) => [...a.entries()].filter(([key]) => !b.has(key)).map(([, value]) => value);
+  const namesOnlyIn = (a: Map<string, { name: string; n: number }>, b: Map<string, unknown>) =>
+    onlyIn(a, b)
+      .sort((x, y) => y.n - x.n || (x.name < y.name ? -1 : 1))
+      .slice(0, 3)
+      .map((entry) => entry.name);
+  const piecesById = new Map((input.plan?.pieces ?? []).map((piece) => [piece.id, piece]));
+  const wentLive = (input.published ?? []).filter((record) => {
+    if (!record.live?.date) return false;
+    const at = Date.parse(record.live.date);
+    return at > startAt - days * DAY_MS && at <= endAt;
+  });
+  const moved: MovedQuestion[] = [];
+  if (comparable) {
+    qkeys.forEach((qkey, index) => {
+      const nowSet = likeNow.filter((fact) => fact.qkey === qkey);
+      const beforeSet = likeBefore.filter((fact) => fact.qkey === qkey);
+      if (!nowSet.length || !beforeSet.length) return;
+      const nowTally = { n: nowSet.filter((fact) => fact.named).length, of: nowSet.length };
+      const beforeTally = { n: beforeSet.filter((fact) => fact.named).length, of: beforeSet.length };
+      const move = tallyMove(nowTally, beforeTally);
+      if (!move.clear) return;
+      const citedNow = citedIn(nowSet);
+      const citedBefore = citedIn(beforeSet);
+      const recommendedNow = recommendedIn(nowSet);
+      const recommendedBefore = recommendedIn(beforeSet);
+      const question = nowSet[0].question;
+      const item: MovedQuestion = {
+        id: anchor(index),
+        text: question.text,
+        now: nowTally,
+        before: beforeTally,
+        change: move.change,
+        margin: move.margin,
+        newlyCited: onlyIn(citedNow, citedBefore).sort(byAnswers).slice(0, 3),
+        noLongerCited: onlyIn(citedBefore, citedNow).sort(byAnswers).slice(0, 3),
+        newlyRecommended: namesOnlyIn(recommendedNow, recommendedBefore),
+        noLongerRecommended: namesOnlyIn(recommendedBefore, recommendedNow),
+        live: wentLive
+          .filter((record) => piecesById.get(record.piece)?.targetQuestions.some((target) => (target.id && target.id === question.id) || questionKey(target.text) === qkey))
+          .map((record) => ({ title: titleOf(record.piece), day: record.live!.date.slice(0, 10), url: record.live!.url || null })),
+        models: modelChanges(nowSet, beforeSet),
+        visible: false,
+      };
+      item.visible = Boolean(item.newlyCited.length || item.noLongerCited.length || item.newlyRecommended.length || item.noLongerRecommended.length || item.live.length || item.models.length);
+      moved.push(item);
+    });
+    moved.sort((a, b) => Math.abs(b.change) - Math.abs(a.change) || (a.text < b.text ? -1 : 1));
+  }
+
+  /* Questions worth pausing: eight weeks of answers that never name you, or always do, on every assistant */
+  const onFile = input.questionTags?.length ? input.questionTags : null;
+  const pausedNow = new Set((onFile ?? []).filter((question) => question.paused).map((question) => questionKey(question.text)));
+  const keepAsking = new Set(decisions.keepAsking.map(questionKey));
+  const askedNow = endRun.questions.filter((question) => !pausedNow.has(questionKey(question.text)));
+  const windowFacts = facts.filter((fact) => fact.at > endAt - PAUSE_DAYS * DAY_MS && fact.at <= endAt);
+  const namedAnywhere = windowFacts.some((fact) => fact.named);
+  const perAnswerUsd = allAnswers ? spend.total / allAnswers : 0;
+  const pause: PauseCandidate[] = [];
+  for (const question of askedNow) {
+    const qkey = questionKey(question.text);
+    if (keepAsking.has(qkey)) continue;
+    const set = windowFacts.filter((fact) => fact.qkey === qkey);
+    if (!set.length) continue;
+    const first = set.reduce((a, b) => (a.at <= b.at ? a : b));
+    const last = set.reduce((a, b) => (a.at >= b.at ? a : b));
+    // Seven weeks from the first answer to the last: eight weekly checks (an hour's give for the clocks changing).
+    if (last.at - first.at < PAUSE_SPAN_DAYS * DAY_MS - 3_600_000) continue;
+    const never = set.every((fact) => !fact.named);
+    const always = set.every((fact) => fact.named);
+    if (!never && !always) continue;
+    // Not while nothing names you anywhere (every question would qualify), nor while a piece in the plan aims at it.
+    const piece = pieceFor(first);
+    if (never && (!namedAnywhere || (piece && piece.status !== "published"))) continue;
+    const checksAsked = new Set(set.map((fact) => fact.run.id)).size;
+    const assistants = [...new Set(set.map((fact) => fact.surface))].sort(bySurface).map(nameOf);
+    const perCheck = set.filter((fact) => fact.run.id === last.run.id).length;
+    pause.push({
+      text: question.text,
+      state: never ? "never" : "always",
+      answers: set.length,
+      checks: checksAsked,
+      since: first.day,
+      assistants,
+      perCheckUsd: perCheck * perAnswerUsd,
+      evidence: `Asked in ${plural(checksAsked, "check")} since ${longDay(first.day)} on ${list(assistants)}: ${never ? `none of its ${set.length} answers named you` : `every one of its ${set.length} answers named you`}.`,
+    });
+  }
+  pause.splice(Math.max(1, Math.floor(askedNow.length / 4)));
+
+  /* Questions worth adding */
+  const add = suggestQuestions({
+    questions: onFile
+      ? onFile.map((question) => ({ text: question.text, intent: question.intent ?? null, topic: question.topic ?? null, paused: Boolean(question.paused) }))
+      : endRun.questions.map((question) => ({ text: question.text, intent: question.intent, topic: question.topic ?? null })),
+    searches: searchRows.map((row) => ({ query: row.query, times: row.times, questions: row.questions })),
+    console: input.search?.now ?? null,
+    self: self ?? null,
+    rivals: brands.filter((brand) => !brand.you).map((brand) => ({ name: brand.name, aliases: brand.aliases, named: brand.visibility.n, answers: brand.visibility.of })),
+    brandNames: [...new Set(period.flatMap((fact) => fact.names.map((name) => name.name)))],
+    rejected: decisions.notQuestions,
+  });
+
+  /* Alerts: what to know at once, on the report's own numbers, past the usual variation */
+  const raised: Alert[] = [];
+  if (input.alerts !== false) {
+    const modelCauses = comparable ? modelChanges(likeNow, likeBefore).map(modelText) : [];
+    const visibility = figures[0];
+    if (comparable && visibility.moved?.clear && visibility.moved.change < 0 && youLikeNow && youLikeBefore) {
+      const fell = moved.filter((item) => item.change < 0).slice(0, 3);
+      const amount = Math.abs(Math.round(visibility.moved.change));
+      raised.push({
+        kind: "visibility",
+        key: "visibility",
+        title: `Your visibility fell from ${visibility.before} to ${visibility.nowLike ?? visibility.value}`,
+        detail:
+          `Named in ${youLikeNow.named.n} of ${plural(youLikeNow.named.of, "answer")}, against ${youLikeBefore.named.n} of ${youLikeBefore.named.of} in the ${days} days before, on the same questions and assistants: down ${amount} ${amount === 1 ? "point" : "points"}, more than the usual variation.` +
+          (fell.length ? ` It fell most on ${list(fell.map((item) => `“${item.text}” (${item.before.n} of ${item.before.of} to ${item.now.n} of ${item.now.of})`))}.` : ""),
+        causes: [
+          ...modelCauses,
+          ...fell.flatMap((item) => [
+            ...(item.newlyCited.length ? [`For “${item.text}”, newly cited: ${item.newlyCited.map((page) => hostOf(page.url)).join(", ")}`] : []),
+            ...(item.newlyRecommended.length ? [`For “${item.text}”, newly recommended: ${list(item.newlyRecommended)}`] : []),
+          ]),
+        ],
+      });
+    }
+    if (comparable) {
+      for (const brand of rivals) {
+        const nowTally = measure(likeNow, brand, tracked).named;
+        const beforeTally = measure(likeBefore, brand, tracked).named;
+        if (!nowTally.of || !beforeTally.of) continue;
+        const move = tallyMove(nowTally, beforeTally);
+        if (!move.clear || move.change <= 0) continue;
+        const amount = Math.round(move.change);
+        raised.push({
+          kind: "competitor",
+          key: `competitor:${nameKey(brand.name)}`,
+          title: `${brand.name} rose from ${tallyText(beforeTally)} to ${tallyText(nowTally)}`,
+          detail: `Named in ${nowTally.n} of ${plural(nowTally.of, "answer")}, against ${beforeTally.n} of ${beforeTally.of} in the ${days} days before, on the same questions and assistants: up ${amount} ${amount === 1 ? "point" : "points"}, more than the usual variation.`,
+          causes: modelCauses,
+        });
+      }
+      // Your site, no longer cited for a question where it was.
+      const ownCited = (set: Fact[]) => set.filter((fact) => fact.cites.some((cite) => isOwnDomain(cite.domain, ownDomains))).length;
+      let cited = 0;
+      for (const qkey of qkeys) {
+        if (cited >= 3 || !ownDomains.length) break;
+        const nowSet = likeNow.filter((fact) => fact.qkey === qkey);
+        const beforeSet = likeBefore.filter((fact) => fact.qkey === qkey);
+        const nowN = ownCited(nowSet);
+        const beforeN = ownCited(beforeSet);
+        if (!nowSet.length || !beforeSet.length || nowN > 0 || beforeN === 0) continue;
+        if (!tallyMove({ n: nowN, of: nowSet.length }, { n: beforeN, of: beforeSet.length }).clear) continue;
+        const instead = onlyIn(citedIn(nowSet), citedIn(beforeSet)).filter((page) => !page.own).sort(byAnswers).slice(0, 2);
+        raised.push({
+          kind: "cited",
+          key: `cited:${qkey}`,
+          title: `Your site is no longer cited for “${nowSet[0].question.text}”`,
+          detail: `Cited in ${beforeN} of its ${plural(beforeSet.length, "answer")} in the ${days} days before, and in none of ${nowSet.length} now.${instead.length ? ` Newly cited instead: ${instead.map((page) => hostOf(page.url)).join(", ")}.` : ""}`,
+          causes: modelChanges(nowSet, beforeSet).map(modelText),
+        });
+        cited += 1;
+      }
+      // A site among the five cited most that no answer cited before, like for like.
+      for (const site of sites.slice(0, 5)) {
+        if (site.own) continue;
+        const citing = (set: Fact[]) => set.filter((fact) => fact.cites.some((cite) => cite.domain === site.domain)).length;
+        const nowN = citing(likeNow);
+        if (!nowN || citing(likeBefore) > 0) continue;
+        if (!rateChange({ named: nowN, answers: likeNow.length }, { named: 0, answers: likeBefore.length }).clear) continue;
+        const domain = site.domain.replace(/^www\./, "");
+        raised.push({
+          kind: "source",
+          key: `source:${domain}`,
+          title: `A new site among the five cited most: ${domain}`,
+          detail: `Cited in ${nowN} of ${plural(likeNow.length, "answer")}, and in none of ${likeBefore.length} in the ${days} days before, on the same questions and assistants${site.kind ? ` (${SITE_KIND_LABELS[site.kind].toLowerCase()})` : ""}.${site.recommends.length ? ` The answers citing it recommend ${list(site.recommends.map((item) => item.name))}.` : ""}`,
+          causes: modelCauses,
+        });
+      }
+    }
+    // Wrong statements in the check's own answers: proposed by rules, or confirmed in its statements.yaml.
+    for (const item of proposed ?? []) {
+      if (item.kind !== "wrong" || item.check !== endRun.id) continue;
+      raised.push({ kind: "statement", key: `statement:${item.value.kind}:${item.value.key}`, title: `A wrong statement about you: “${item.says}”`, detail: `${item.assistant} said it, answering “${item.question}”; ${item.why}. A rule proposed it: confirm or turn it down with npx answerkit statements.`, causes: [] });
+    }
+    for (const statement of periodChecks.find((check) => check.run.id === endRun.id)?.statements ?? []) {
+      if (filter.assistant && !statement.answer.startsWith(`${filter.assistant}/`)) continue;
+      raised.push({ kind: "statement", key: `statement:${statement.says.replace(/\s+/g, " ").trim().toLowerCase()}`, title: `A wrong statement about you: “${statement.says}”`, detail: `${statement.assistant} said it, answering “${statement.question}”; facts.md: ${statement.fact}.`, causes: [] });
+    }
+  }
+  // Only what's new: an alert the previous check raised too isn't raised again.
+  let alerts = [...new Map(raised.map((alert) => [alert.key, alert])).values()].slice(0, MAX_ALERTS);
+  if (alerts.length && compare) {
+    const earlier = [...checks].reverse().find((check) => check.run.id !== endRun.id && answered(check));
+    if (earlier) {
+      const before = new Set(build({ ...input, id: earlier.run.id }, false).alerts.map((alert) => alert.key));
+      alerts = alerts.filter((alert) => !before.has(alert.key));
+    }
+  }
 
   /* The headline */
   const you = figures[0];
@@ -1423,6 +1740,9 @@ export function buildDashboard(input: DashboardInput): Dashboard {
     searches: { total: searchRows.reduce((sum, row) => sum + row.times, 0), answersWith, answersFrom: [...searchers], rows: searchRows },
     statements,
     proposed,
+    alerts,
+    moved,
+    suggest: { add, pause },
     data: { google, visits, bing, crawlers },
     done: { pages: donePages, fixes: doneFixes },
     cost: { ...spend, perAnswer: allAnswers ? spend.total / allAnswers : 0 },

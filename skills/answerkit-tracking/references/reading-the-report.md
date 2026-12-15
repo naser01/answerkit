@@ -27,6 +27,17 @@ Its first part, "What to do next", lists what the kit found worth doing,
 biggest first, each with the evidence and the command; use it for step 5
 below. In the questions grid, each question opens to its answers.
 
+Above it, **New since the last check** lists the alerts, only when there
+are any: the business's visibility fell, a competitor rose, its site is
+no longer cited for a question where it was, a new site among the five
+cited most, or a new wrong statement. Each is past the usual variation
+on the same questions and assistants, and is shown once: the next report
+doesn't repeat it unless it happens again. "Changed at the same time"
+lists what the answers show moved with it (an assistant's model, a page
+newly cited, a brand newly recommended); it isn't proof of the cause.
+The daily run writes the same alerts to `log.jsonl`. `alerts: false` in
+`answerkit.yaml` turns them off.
+
 The dashboard also shows:
 
 - **What the answers say.** The points made about the business and each
@@ -52,6 +63,19 @@ The dashboard also shows:
   crawl), or nothing yet.
 - **Topics.** Where `questions.yaml` gives questions a `topic`, the rate
   per topic; `--topic` and `--tag` report on one.
+- **Questions that moved.** Each question whose rate changed past the
+  usual variation, with what the answers show changed with it: pages
+  newly cited or no longer cited, brands newly recommended or no longer,
+  the business's pages that went live, and an assistant's model that
+  changed. Where none shows, it says the cause isn't visible in the
+  answers. A model change is also marked on the trend line.
+- **Questions worth adding, and worth pausing.** Proposals, each with its
+  evidence: what assistants searched, question-shaped Google searches
+  (with Google's real impressions where a search matches; no number
+  where none does), the competitors named most, and intents or topics
+  with too few questions. Worth pausing: eight weeks of answers that
+  never name the business, or always do, on every assistant. Nothing
+  changes until the owner says yes: `npx answerkit questions`.
 - **Wrong statements, proposed.** A price, number or product name said
   about the business that `facts.md` doesn't have, or has differently,
   with the cited page it probably came from. Confirm or turn each down
@@ -112,8 +136,9 @@ Write for the owner, not for an analyst. Three to five sentences:
 
 When you say why something moved, point to evidence in the answers: a
 page of the business now cited, a competitor newly recommended, a site
-that dropped out. If there is none, say the cause isn't visible in the
-answers.
+that dropped out, an assistant's model that changed. "Questions that
+moved" gives it per question. If there is none, say the cause isn't
+visible in the answers.
 
 Remind the owner, once, that API answers can differ from what a person
 sees in each app, and that answers vary between runs.

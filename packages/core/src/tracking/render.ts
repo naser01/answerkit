@@ -206,6 +206,66 @@ function periodBrands(d: Dashboard) {
   ];
 }
 
+/** What's new since the previous check, first. */
+function periodAlerts(d: Dashboard) {
+  if (!d.alerts.length) return [];
+  return [
+    "## New since the last check",
+    "",
+    ...d.alerts.map((alert) => `- **${words(alert.title)}** ${words(alert.detail)}${alert.causes.length ? ` Changed at the same time: ${words(alert.causes.join("; "))}.` : ""}`),
+  ];
+}
+
+/** Each question that moved past its margin, with what changed in its answers. */
+function periodMoved(d: Dashboard) {
+  if (!d.period.like) return [];
+  if (!d.moved.length) return ["### Questions that moved", "", "No question moved by more than the usual variation."];
+  const pages = (items: { url: string; answers: number }[]) => items.map((page) => `${words(page.url)} (${page.answers})`).join(", ");
+  return [
+    "### Questions that moved",
+    "",
+    ...d.moved.flatMap((item) => {
+      const evidence = [
+        ...(item.newlyCited.length ? [`newly cited: ${pages(item.newlyCited)}`] : []),
+        ...(item.noLongerCited.length ? [`no longer cited: ${pages(item.noLongerCited)}`] : []),
+        ...(item.newlyRecommended.length ? [`newly recommended: ${words(item.newlyRecommended.join(", "))}`] : []),
+        ...(item.noLongerRecommended.length ? [`no longer recommended: ${words(item.noLongerRecommended.join(", "))}`] : []),
+        ...item.live.map((page) => `your page went live: ${words(page.title)} (${longDay(page.day)})`),
+        ...item.models.map((change) => `the model behind ${change.assistant} changed: ${change.before.join(", ")} → ${change.now.join(", ")}`),
+      ];
+      return [
+        `- **${words(item.text)}**: ${item.before.n} of ${item.before.of} before, ${item.now.n} of ${item.now.of} now (${signed(item.change)} points, more than the usual variation).`,
+        ...(evidence.length ? evidence.map((line) => `  - ${line}`) : ["  - The cause isn't visible in the answers."]),
+      ];
+    }),
+  ];
+}
+
+/** Questions worth adding and worth pausing: proposals only. */
+function periodSuggest(d: Dashboard) {
+  const { add, pause } = d.suggest;
+  const out: string[] = [];
+  if (add.length) {
+    out.push(
+      "### Questions worth adding",
+      "",
+      "Proposals only: none is asked until you or your agent add it (`npx answerkit questions --add n`; `--reject n` and it isn't proposed again). Impressions are Google's, where a Search Console search matches.",
+      "",
+      ...add.map((item, index) => `${index + 1}. ${item.text ? `**${words(item.text)}**` : `*To word${item.topic ? `, on “${words(item.topic)}”` : ""}*`}${item.intent ? ` (${item.intent})` : ""}. ${words(item.evidence)}${item.impressions !== null ? ` Google impressions: ${item.impressions.toLocaleString("en")}.` : ""}`),
+    );
+  }
+  if (pause.length) {
+    const command = (n: number) => "`npx answerkit questions --pause " + n + "`";
+    out.push(
+      ...(out.length ? [""] : []),
+      "### Worth pausing",
+      "",
+      ...pause.map((item, index) => `${index + 1}. **${words(item.text)}** ${words(item.evidence)}${item.perCheckUsd > 0 ? ` Pausing it saves about $${item.perCheckUsd.toFixed(2)} a check.` : ""} ${command(index + 1)}`),
+    );
+  }
+  return out;
+}
+
 function periodGrid(d: Dashboard) {
   if (!d.grid.rows.length) return [];
   const cell = (item: { n: number; of: number }) => (item.of ? `${item.n} of ${item.of}` : "–");
@@ -278,12 +338,14 @@ export function reportMarkdown(view: ReportView): string {
     out.push("");
     out.push(`> This check isn't finished (${report.check.status}). The numbers cover the answers stored so far. Run \`npx answerkit check --yes\` to finish it.`);
   }
+  const period = view.dashboard?.totals.all ? view.dashboard : null;
+  if (period?.alerts.length) out.push("", ...periodAlerts(period));
   out.push("");
   out.push("## Summary");
   out.push("");
   for (const line of headline(view)) out.push(`- ${line}`);
-  const period = view.dashboard?.totals.all ? view.dashboard : null;
   if (period) out.push("", ...periodFigures(period));
+  if (period?.period.like) out.push("", ...periodMoved(period));
   if (period?.todo.length) out.push("", ...periodTodo(period));
 
   out.push("");
@@ -320,6 +382,7 @@ export function reportMarkdown(view: ReportView): string {
     ),
   );
   if (period?.grid.rows.length) out.push("", ...periodGrid(period));
+  if (period && (period.suggest.add.length || period.suggest.pause.length)) out.push("", ...periodSuggest(period));
 
   out.push("");
   out.push("## Who AI recommends");

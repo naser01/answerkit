@@ -72,8 +72,9 @@ function attempt<T>(read: () => T, fallback: T): T {
 
 /**
  * The workspace files the dashboard reads beyond the checks: the brands
- * as they are now, topics, facts, the owner's answers, the cited pages
- * read, and the site's pages (the crawl, else the pages learned).
+ * as they are now, the questions (topics, tags, paused), facts, the
+ * owner's answers, the cited pages read, the site's pages (the crawl,
+ * else the pages learned) and whether alerts are on.
  */
 export function workspaceInputs(workspace: string, now: Date) {
   const text = (file: string) => attempt(() => fs.readFileSync(path.join(workspace, file), "utf8"), "");
@@ -83,10 +84,12 @@ export function workspaceInputs(workspace: string, now: Date) {
     .map((page) => ({ url: page.finalUrl || page.url, title: page.facts?.titles[0] ?? page.facts?.h1[0] ?? "" }));
   const sitePages: SitePageTitle[] = crawled.length ? crawled : attempt(() => ownPages(workspace).map((page) => ({ url: page.url, title: page.title ?? "" })), []);
   // A competitor added since a check counts in its answers too; the check's own report keeps the brands it had.
-  const brands = attempt(() => brandsFromWorkspace(loadWorkspace(workspace)), [] as TrackedBrand[]);
+  const loaded = attempt(() => loadWorkspace(workspace), null);
+  const brands = loaded ? attempt(() => brandsFromWorkspace(loaded), [] as TrackedBrand[]) : [];
   return {
     brands: brands.some((brand) => brand.role === "self" && brand.name) ? brands : undefined,
-    questionTags: parseQuestions(text(FILES.questions)).value.map((question) => ({ text: question.text, topic: question.topic ?? null, tags: question.tags ?? [] })),
+    questionTags: parseQuestions(text(FILES.questions)).value.map((question) => ({ text: question.text, topic: question.topic ?? null, tags: question.tags ?? [], intent: question.intent, paused: question.paused })),
+    alerts: loaded?.settings.alerts !== false,
     factBase: parseFacts(text(FILES.facts)).value,
     profileText: text(FILES.profile),
     decisions: attempt(() => loadTracking(workspace).value, undefined),

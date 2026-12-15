@@ -28,7 +28,7 @@ Run it again at any time: it adds missing files and never overwrites.
 | `exports/facts.md`, `exports/facts.json` | The fact base, clean, for other tools | `answerkit export` |
 | `checks/<check>/` | One AI visibility check: every answer, the brands and pages in each, its cost | `answerkit check` |
 | `checks/<check>/statements.yaml` | Answers that contradict the fact base | The agent |
-| `tracking.yaml` | The owner's answers to what tracking proposes: kinds corrected, brands and wrong statements turned down | `answerkit kind`, `competitors`, `statements`, or the owner |
+| `tracking.yaml` | The owner's answers to what tracking proposes: kinds corrected, brands, wrong statements and questions turned down, questions kept asked | `answerkit kind`, `competitors`, `statements`, `questions`, or the owner |
 | `sources/cited/` | The pages the answers cite, as read, kept a month (not committed) | `answerkit check`, `answerkit gaps` |
 | `reports/<check>.md`, `.html` | The report for a check | `answerkit check`, `answerkit report` |
 | `plan.json`, `plan.md` | The content plan: every piece with its evidence, status and date | `answerkit plan` (the agent records progress with it) |
@@ -75,7 +75,7 @@ content:
   per_week: 2                 # pieces of writing a week in the content plan (0 to 20)
   days: [monday, thursday]    # the days they're planned for
 schedule:                     # what `answerkit run` does on which days
-  track: [monday]             # the weekly AI visibility check
+  track: [monday]             # the AI visibility check; daily costs more: npx answerkit schedule --track daily
   write: [monday, thursday]   # plan, research, write due pieces, send approved ones
   writer_model: gpt-5.6-terra # writes when no agent is present; none leaves it to the agent
   publish: [document]         # where approved pieces go as drafts
@@ -92,6 +92,7 @@ llms:                         # llms.txt and what AI may do with the pages
   live: yes                   # a Next.js or Astro site makes it from its own posts; no: a copy
 audit:                        # optional: the site audit
   pages: 500                  # the most pages a crawl reads (1 to 5000); later crawls fetch only what changed
+alerts: true                  # false: no alerts at the top of the report or in the run's log
 ```
 
 A check stops before any call that could take spending past either cap.
@@ -167,6 +168,12 @@ questions:
 A paused question stays in the file and in the checks that asked it, so
 its history still shows in reports; new checks skip it. Remove
 `paused: true` to ask it again.
+
+`npx answerkit questions` proposes questions to add and to pause, each
+with its evidence. Adding one writes it here with
+`source: proposed by tracking, ...`; pausing one sets `paused: true`.
+Turning a proposal down is kept in `tracking.yaml` (`not_questions`, and
+`keep_asking` for a question to keep asked), so it isn't proposed again.
 
 Questions shouldn't name the business itself: the point is to see whether
 AI recommends it unprompted. Doctor warns when one does, and when two

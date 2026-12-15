@@ -70,6 +70,13 @@ caps:
 # footer). false turns it off everywhere.
 # offers: false
 
+# Alerts at the top of the report and in the daily run's log, when
+# something changed past the usual variation since the last check: your
+# visibility fell, a competitor rose, your site stopped being cited, a new
+# site among the sources cited most, a new wrong statement. false turns
+# them off.
+# alerts: false
+
 # llms.txt, a summary of the site for AI (npx answerkit llms), and what AI
 # may do with your pages, stated in robots.txt. Asked at setup, never
 # assumed: until both are set, robots.txt names no AI crawler.
@@ -116,7 +123,7 @@ content:
 # scheduler or GitHub Actions; see `npx answerkit schedule`) does what's due.
 # The only step it leaves to you is approving drafts.
 schedule:
-  track: [monday]             # the weekly AI visibility check
+  track: [monday]             # the AI visibility check; daily costs more: npx answerkit schedule --track daily
   write: [monday, thursday]   # plan, research, write due pieces, send approved ones
   writer_model: gpt-5.6-terra # writes when no agent is present; none leaves writing to your agent
   publish: [document]         # where approved pieces go as drafts: repo, wordpress, webflow, document

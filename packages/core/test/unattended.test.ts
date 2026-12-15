@@ -260,13 +260,22 @@ describe("when writing can't happen", () => {
 describe("tracking days", () => {
   test("a new check unless one finished in the last few days; never two in a day", async () => {
     const dir = workspace("tracking");
-    fs.writeFileSync(path.join(dir, "answerkit.yaml"), fs.readFileSync(path.join(dir, "answerkit.yaml"), "utf8").replace("track: [monday]", "track: [monday, thursday, saturday]").replace("write: [monday, thursday]", "write: []"));
+    const settings = path.join(dir, "answerkit.yaml");
+    const track = (days: string) => fs.writeFileSync(settings, fs.readFileSync(settings, "utf8").replace(/track: .*/, `track: ${days}`).replace("write: [monday, thursday]", "write: []"));
     const { ask, extract } = assistants();
-    const steps = async (day: number) => (await runScheduled(dir, { ask, extract, writer: null, fetcher, now: at(day) })).steps.map((step) => `${step.job} ${step.outcome}`);
-    assert.deepEqual(await steps(7), ["check done"]);
-    assert.deepEqual(await steps(10), ["check skipped"], "three days after Monday's");
-    assert.deepEqual(await steps(12), ["check done"], "five days after Monday's: a new one");
-    assert.deepEqual(await new FileCheckStore(dir).listChecks(), ["2026-12-07", "2026-12-12"]);
+    const steps = async (day: number, hour = 7) => (await runScheduled(dir, { ask, extract, writer: null, fetcher, now: at(day, hour) })).steps.map((step) => `${step.job} ${step.outcome}`);
+    // Weekly, with a check run on Friday (here, by making Friday a tracking day for once).
+    track("[friday]");
+    assert.deepEqual(await steps(4), ["check done"]);
+    track("[monday]");
+    assert.deepEqual(await steps(7), ["check skipped"], "three days after Friday's");
+    assert.deepEqual(await steps(14), ["check done"], "ten days after: a new one");
+    // Tracking days closer than four days apart each get their check, as the pace is quoted.
+    track("[monday, thursday, saturday]");
+    assert.deepEqual(await steps(17), ["check done"], "Thursday, three days after Monday's");
+    assert.ok(!(await steps(17, 12)).includes("check done"), "never two in a day");
+    assert.deepEqual(await steps(19), ["check done"], "Saturday");
+    assert.deepEqual(await new FileCheckStore(dir).listChecks(), ["2026-12-04", "2026-12-14", "2026-12-17", "2026-12-19"]);
   });
 });
 

@@ -9,8 +9,9 @@ version, and so does the kit (`kit.md`).
 Images that reach every site, the kit in full Kit Standard v1, the
 audit's crawl kept on file and read by the rest of the kit, its fix
 list in order of what is at stake, the site's llms.txt written from what
-the kit knows and kept current, the report redrawn as a dashboard, and
-tracking that reads the whole answer.
+the kit knows and kept current, the report redrawn as a dashboard,
+tracking that reads the whole answer, and tracking that says what moved
+and why, raises alerts and proposes the questions worth asking.
 
 - A piece's cover and charts go with its draft to every target. WordPress
   gets them in the media library with their alt text, the cover as the
@@ -469,6 +470,37 @@ tracking that reads the whole answer.
   brands a page names, its gap score and move; the searches' state for
   your site. Words from answers and web pages in the Markdown report are
   written as text, so markup or links in them do nothing.
+- Alerts: your visibility fell, a competitor rose, your site no longer
+  cited for a question where it was, a new site among the five cited
+  most, a new wrong statement. Only past the usual variation, on the same
+  questions and assistants, and once: the next report doesn't raise it
+  again. They open the report ("New since the last check", with what
+  changed at the same time) and are logged by the daily run, and
+  `answerkit status` shows them. `alerts: false` in answerkit.yaml turns
+  them off.
+- "Questions that moved" in the report: each question whose rate changed
+  past the usual variation, with the evidence the answers give (pages
+  newly cited or no longer cited, brands newly recommended or no longer,
+  your pages that went live, an assistant's model that changed), or "the
+  cause isn't visible in the answers". A model change is marked on the
+  trend line.
+- `answerkit questions` proposes questions worth adding, each with its
+  evidence: what the assistants searched, question-shaped Google
+  searches (with their real impressions from Search Console), the
+  competitors named most ("alternatives to X", "X or you") and intents or
+  topics with too few questions. And questions worth pausing: eight weeks
+  of answers that never name you, or always do, on every assistant.
+  Nothing changes without a yes: `--add <n>` (with what a check and a
+  month then cost), `--pause <n>`, and `--reject <n>` or `--keep <n>`,
+  remembered in `tracking.yaml` (`not_questions`, `keep_asking`). The
+  report lists the same proposals.
+- `answerkit schedule` prices tracking a month at its pace and daily,
+  against the monthly cap. `--track daily` (or days such as
+  `monday,thursday`) quotes it first and changes only the `track:` line
+  of answerkit.yaml, with `--yes`.
+- Fixed: tracking days closer than four days apart (daily, or Monday and
+  Thursday) each get their check. A check in the last four days skipped
+  the next tracking day, so `track: daily` checked about twice a week.
 - Fixed: the audit's requests refuse a private address written as
   numbers (`http://10.0.0.5/`, `http://[::ffff:7f00:1]/`), in a link or
   a redirect. Only names were checked, as they resolve; an address in

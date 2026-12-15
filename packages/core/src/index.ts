@@ -36,6 +36,8 @@ export * from "./tracking/cited-pages.ts";
 export * from "./tracking/search-states.ts";
 export * from "./tracking/claims.ts";
 export * from "./tracking/reparse.ts";
+export * from "./tracking/suggest.ts";
+export * from "./tracking/pace.ts";
 export * from "./audit/http.ts";
 export * from "./audit/robots.ts";
 export * from "./audit/page.ts";

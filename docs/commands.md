@@ -130,6 +130,19 @@ Commands:
       --add <n>       Confirm proposal n into the check's statements.yaml
       --reject <n>    Not wrong; remembered in tracking.yaml
       --json          Print the proposals as JSON
+  questions       Questions worth adding (from the assistants' searches,
+                  Search Console, your competitors and topics or intents
+                  with too few questions) and worth pausing (eight weeks
+                  that never name you, or always do), each with what it
+                  rests on. Nothing changes without one of:
+      --add <n>       Add proposal n to questions.yaml
+      --text <text>   With --add: the question as worded (needed for a gap)
+      --intent <i>    With --add: its intent (default: as proposed)
+      --topic <t>     With --add: its topic (default: as proposed)
+      --reject <n>    Not wanted; remembered in tracking.yaml
+      --pause <n>     Pause question n of those proposed for pausing
+      --keep <n>      Keep it asked; remembered in tracking.yaml
+      --json          Print the proposals as JSON
   reparse [check...]
                   Read stored answers again with this kit's reading (tone
                   and the points made about each brand): the reading call
@@ -148,17 +161,22 @@ Commands:
                   check; on writing days plan, research, write due pieces
                   (through the API when no agent is present), revise from
                   comments, and send approved pieces as drafts. Within the
-                  caps; every run logged in log.jsonl.
+                  caps; every run logged in log.jsonl, with the alerts a
+                  finished check raised (alerts: false turns them off).
       --json          Print what it did as JSON
-  schedule        Show the daily run's schedule (answerkit.yaml) and where
+  schedule        Show the daily run's schedule (answerkit.yaml), what
+                  tracking costs a month at its pace and daily, and where
                   it's installed.
+      --track <days>    Change the tracking days: daily, or days such as
+                        monday,thursday; quotes the month first and changes
+                        answerkit.yaml only with --yes
       --install local   Add it to this computer's scheduler
       --install github  Write a GitHub Actions workflow in the site's repository
       --time <HH:MM>    When it starts (default 07:00 local; 06:00 UTC on GitHub)
       --yes             Do it; without --yes it only shows what it would do
       --remove          Take it off this computer's scheduler
-  status          The last run, what's waiting for you, and this month's
-                  spending against the cap.
+  status          The last run and its alerts, what's waiting for you, and
+                  this month's spending against the cap.
       --json          Print it as JSON
   keywords [term...]
                   Monthly Google searches, cost per click and difficulty for
