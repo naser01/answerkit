@@ -95,7 +95,14 @@ Commands:
       --concurrency <n>    Questions asked at once, 1 to 8 (default: 4)
       --json          Print the quote (or the result) as JSON
   report [check]  Write the report for a check (default: the latest) to
-                  reports/ as Markdown and HTML.
+                  reports/ as Markdown and HTML. The HTML is a dashboard of
+                  the days up to the check, every check in them pooled.
+      --period <days> The days it covers, such as 7, 28 or 90 (default: 28)
+      --assistant <key>  Only one assistant
+      --intent <intent>  Only questions with this intent
+      --summary       Also write a one-page summary, for email
+      --csv           Also write the answers, brands, questions, sources and
+                      searches as CSV
       --json          Print the report data as JSON
   answers [check] Print a check's answers, for reading or review.
       --named         Only answers that name you

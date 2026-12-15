@@ -59,7 +59,10 @@ explaining.
    write `statements: []` so the report shows it was reviewed. Run
    `npx answerkit doctor` to check the file.
 6. **Write the report:** `npx answerkit report`. It writes
-   `answerkit/reports/<check>.md` and `.html`.
+   `answerkit/reports/<check>.md` and `.html`, a dashboard of the 28 days
+   up to the check. `--period 7` or `--period 90` changes the days,
+   `--assistant` and `--intent` narrow it, `--summary` adds a one-page
+   summary for email and `--csv` the data for a spreadsheet.
 7. **Explain it to the owner** following
    [references/reading-the-report.md](references/reading-the-report.md):
    three to five plain sentences, the numbers with their sample sizes,

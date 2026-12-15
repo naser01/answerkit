@@ -1,7 +1,8 @@
-import fs from "node:fs";
-import { BRAND, COLORS, tokensCss, WORDMARK } from "../brand.ts";
+import { BRAND } from "../brand.ts";
 import { NO_AI_OVERVIEW } from "../providers/dataforseo.ts";
 import { SURFACES } from "../surfaces.ts";
+import { longDay, type Dashboard, type Tally } from "./dashboard.ts";
+import { dashboardHtml, summaryHtml, TODO_GROUPS } from "./dashboard-html.ts";
 import type { Rate } from "./report.ts";
 import type { SearchRow } from "./search-console.ts";
 import type { ReportView } from "./view.ts";
@@ -9,7 +10,9 @@ import type { ReportView } from "./view.ts";
 /**
  * The weekly report, as Markdown (for the repository and the agent) and as
  * one self-contained HTML page (for people), in the Growth Avenue look.
- * Both say how many answers each number rests on, and that answers vary.
+ * The Markdown keeps the check's own numbers first, then the period's; the
+ * HTML is the period's dashboard. Both say how many answers each number
+ * rests on, and that answers vary.
  */
 
 const percent = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : "–");
@@ -123,6 +126,100 @@ function bingRows(rows: { key: string; clicks: number; impressions: number; posi
 const ANALYTICS_HEAD = ["Page", "Views", "Visits started", "From AI", "Assistants", "AI vs last"];
 const BING_HEAD = (first: string) => [first, "Clicks", "Impressions", "Position", "Clicks vs last"];
 
+/* ---------- The period: every check in the last 28 days (or --period), pooled ---------- */
+
+const tallyText = (tally: Tally) => `${tally.n} of ${tally.of} (${percent(tally.n, tally.of)})`;
+const over = (d: Dashboard) => `the ${d.period.days} days to ${longDay(d.period.end)}`;
+
+function periodFigures(d: Dashboard) {
+  const out = [
+    `## The last ${d.period.days} days`,
+    "",
+    `${d.period.checks.length} check${d.period.checks.length === 1 ? "" : "s"} in ${over(d)}, pooled: ${d.totals.answers} answers from ${list(d.totals.assistants) || "no assistant"} to ${d.totals.questions} question${d.totals.questions === 1 ? "" : "s"}` +
+      (d.totals.branded.questions && !d.totals.branded.counted ? `, not counting the ${d.totals.branded.questions} that name you (named in ${d.totals.branded.named} of their ${d.totals.branded.answers} answers).` : ".") +
+      (d.period.like && d.period.before
+        ? ` Before: the ${d.period.days} days to ${longDay(d.period.before.end)}, on the ${d.period.like.pairs} question and assistant pairs asked in both.`
+        : ` No check in the ${d.period.days} days before, so no change yet.`),
+    "",
+  ];
+  out.push(
+    table(
+      ["Measure", "Now", "Before", "Change"],
+      d.figures.map((figure) => [
+        figure.label,
+        figure.tally && figure.tally.of ? `${figure.value} (${figure.tally.n} of ${figure.tally.of})` : figure.value,
+        figure.before === null ? "–" : `${figure.before}${figure.nowLike ? ` (now ${figure.nowLike} on the same)` : ""}`,
+        figure.moved ? `${signed(figure.moved.change, figure.moved.unit === "places" ? 1 : 0)} ${figure.moved.unit}, ${figure.moved.clear ? "more than the usual variation" : "within the usual variation"}` : "–",
+      ]),
+    ),
+  );
+  return out;
+}
+
+function periodTodo(d: Dashboard) {
+  if (!d.todo.length) return [];
+  return [
+    "## What to do next",
+    "",
+    ...d.todo.map((item, index) => `${index + 1}. **${item.title}** (${TODO_GROUPS[item.group].toLowerCase()}). ${item.evidence} ${item.how}${item.command ? ` \`${item.command}\`` : ""}`),
+  ];
+}
+
+function periodBrands(d: Dashboard) {
+  return [
+    `## The brands, over ${over(d)}`,
+    "",
+    table(
+      ["Brand", "Visibility", "Change", "Share of voice", "Position", "First place", "Recommended", "Site cited"],
+      d.brands.map((brand) => [
+        brand.you ? `**${brand.name}** (you)` : brand.name,
+        tallyText(brand.visibility),
+        brand.moved ? `${signed(brand.moved.change)} points${brand.moved.clear ? "" : " (within the usual variation)"}` : "–",
+        percent(brand.share, 1),
+        position(brand.position),
+        tallyText(brand.first),
+        tallyText(brand.recommended),
+        tallyText(brand.cited),
+      ]),
+    ),
+    ...(d.untracked.length ? ["", `Recommended often, not in competitors.yaml: ${list(d.untracked.slice(0, 6).map((item) => `${item.name} (${item.recommended})`))}.`] : []),
+  ];
+}
+
+function periodGrid(d: Dashboard) {
+  if (!d.grid.rows.length) return [];
+  const cell = (item: { n: number; of: number }) => (item.of ? `${item.n} of ${item.of}` : "–");
+  return [
+    `## Questions against assistants, over ${over(d)}`,
+    "",
+    table(
+      ["Question", ...d.grid.assistants, "All"],
+      [
+        ...d.grid.rows.map((row) => [`${row.text}${row.branded ? " (branded)" : ""}`, ...row.cells.map(cell), cell(row.all)]),
+        [d.totals.branded.questions && !d.totals.branded.counted ? "**All, without branded**" : "**All questions**", ...d.grid.totals.map(cell), cell(d.grid.all)],
+      ],
+    ),
+  ];
+}
+
+function periodSources(d: Dashboard) {
+  const out: string[] = [];
+  if (d.sources.pages.length) {
+    out.push(`## Pages AI relies on, over ${over(d)}`, "", table(["Page", "Answers citing it", "Of those, naming you"], d.sources.pages.slice(0, 15).map((page) => [page.own ? `**${page.url}** (yours)` : page.url, page.answers, page.named])));
+  }
+  if (d.searches.rows.length) {
+    out.push(
+      ...(out.length ? [""] : []),
+      "## The searches behind the answers",
+      "",
+      `${d.searches.total} searches in ${d.searches.answersWith} answers, from ${list(d.searches.answersFrom)}. Other assistants don't say what they searched.`,
+      "",
+      table(["Search", "Times", "From the questions"], d.searches.rows.slice(0, 20).map((row) => [row.query, row.times, row.questions.join("; ")])),
+    );
+  }
+  return out;
+}
+
 export function reportMarkdown(view: ReportView): string {
   const { report, comparison } = view;
   const out: string[] = [];
@@ -137,6 +234,9 @@ export function reportMarkdown(view: ReportView): string {
   out.push("## Summary");
   out.push("");
   for (const line of headline(view)) out.push(`- ${line}`);
+  const period = view.dashboard?.totals.all ? view.dashboard : null;
+  if (period) out.push("", ...periodFigures(period));
+  if (period?.todo.length) out.push("", ...periodTodo(period));
 
   out.push("");
   out.push("## By assistant");
@@ -171,6 +271,7 @@ export function reportMarkdown(view: ReportView): string {
       }),
     ),
   );
+  if (period?.grid.rows.length) out.push("", ...periodGrid(period));
 
   out.push("");
   out.push("## Who AI recommends");
@@ -197,6 +298,7 @@ export function reportMarkdown(view: ReportView): string {
   } else {
     out.push("No brand was recommended in the counted answers.");
   }
+  if (period?.brands.length) out.push("", ...periodBrands(period));
 
   out.push("");
   out.push("## Sites AI relies on");
@@ -208,6 +310,8 @@ export function reportMarkdown(view: ReportView): string {
   } else {
     out.push("No answer cited a page.");
   }
+  const sourced = period ? periodSources(period) : [];
+  if (sourced.length) out.push("", ...sourced);
 
   out.push("");
   out.push("## Wrong statements");
@@ -302,263 +406,16 @@ export function reportMarkdown(view: ReportView): string {
   return out.join("\n");
 }
 
+
 /* ---------------------------------------------------------------
-   HTML: one file, no outside requests, light-first.
+   HTML: the dashboard, one file, nothing fetched, readable with
+   scripts off; and the one-page summary for email and hosted.
    --------------------------------------------------------------- */
 
-const escape = (value: string | number) =>
-  String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
-
-function htmlTable(head: string[], rows: string[][], numeric: number[] = []) {
-  const th = head.map((label, index) => `<th${numeric.includes(index) ? ' class="n"' : ""}>${escape(label)}</th>`).join("");
-  const body = rows
-    .map((row) => `<tr>${row.map((value, index) => `<td${numeric.includes(index) ? ' class="n"' : ""}>${value}</td>`).join("")}</tr>`)
-    .join("");
-  return `<div class="scroll"><table><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table></div>`;
-}
-
-function bar(part: number, whole: number) {
-  const width = whole ? Math.round((part / whole) * 100) : 0;
-  return `<span class="bar" aria-hidden="true"><span style="width:${width}%"></span></span>`;
-}
-
-function wordmark() {
-  try {
-    return `<img class="wordmark" alt="${escape(BRAND.maker)}" width="130" height="29" src="data:image/png;base64,${fs.readFileSync(WORDMARK.onLight).toString("base64")}">`;
-  } catch {
-    return `<span class="wordmark-text">${escape(BRAND.maker)}</span>`;
-  }
-}
-
-const STYLE = `
-*{box-sizing:border-box}
-body{margin:0;background:var(--color-porcelain);color:var(--color-obsidian);font:16px/1.55 var(--font-sans);-webkit-text-size-adjust:100%}
-main{max-width:960px;margin:0 auto;padding:32px 16px 64px}
-header{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:32px;flex-wrap:wrap}
-.wordmark{height:24px;width:auto;display:block}
-.kicker{font:500 13px/1.4 var(--font-mono);color:var(--color-ink-muted);letter-spacing:.02em}
-h1{font-size:clamp(28px,5vw,44px);line-height:1.1;letter-spacing:-.02em;margin:0 0 12px;font-weight:600}
-h2{font-size:20px;letter-spacing:-.01em;margin:40px 0 12px;font-weight:600}
-p{margin:0 0 12px}
-.lede{color:var(--color-ink-soft);max-width:70ch}
-.mark{background:var(--color-signal);color:var(--color-obsidian);padding:0 .2em;border-radius:2px}
-.notice{background:var(--color-paper);border:1px solid var(--color-stone);border-left:4px solid var(--color-signal);padding:12px 16px;border-radius:6px;margin:16px 0}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:24px 0}
-.tile{background:var(--color-paper);border:1px solid var(--color-stone);border-radius:10px;padding:16px}
-.tile b{display:block;font-size:32px;line-height:1.1;letter-spacing:-.02em}
-.tile span{color:var(--color-ink-muted);font-size:14px}
-ul.lines{padding-left:20px;margin:0}
-ul.lines li{margin:4px 0}
-.scroll{overflow-x:auto;border:1px solid var(--color-stone);border-radius:10px;background:var(--color-paper)}
-table{border-collapse:collapse;width:100%;font-size:14px}
-th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--color-stone);vertical-align:top}
-tr:last-child td{border-bottom:0}
-th{font:500 12px/1.4 var(--font-mono);color:var(--color-ink-muted);text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
-.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.you{background:color-mix(in srgb,var(--color-signal) 35%,transparent)}
-.bar{display:inline-block;width:64px;height:6px;border-radius:3px;background:var(--color-stone);margin-left:8px;vertical-align:middle;overflow:hidden}
-.bar span{display:block;height:100%;background:var(--color-cobalt)}
-.muted{color:var(--color-ink-muted)}
-a{color:var(--color-cobalt)}
-footer{margin-top:48px;color:var(--color-ink-muted);font-size:13px}
-@media print{body{background:#fff}.scroll{overflow:visible}}
-`;
-
 export function reportHtml(view: ReportView): string {
-  const { report, comparison } = view;
-  const rate = percent(report.totals.named, report.totals.answers);
-  const own = report.assistants.reduce((sum, item) => sum + item.ownSiteCited, 0);
-  const parts: string[] = [];
+  return dashboardHtml(view.dashboard, view.offer);
+}
 
-  parts.push(`<header>${wordmark()}<span class="kicker">${escape(`Check ${report.check.id} · ${day(report.check.createdAt)}`)}</span></header>`);
-  parts.push(`<p class="kicker">AI visibility report</p><h1>${escape(report.brand.name)}</h1>`);
-  parts.push(`<p class="lede">${headline(view).map(escape).join(" ")}</p>`);
-  if (report.check.status !== "done") {
-    parts.push(`<p class="notice">This check isn't finished (${escape(report.check.status)}). The numbers cover the answers stored so far.</p>`);
-  }
-  parts.push(
-    `<div class="tiles">` +
-      `<div class="tile"><b><span class="mark">${escape(rate)}</span></b><span>of ${report.totals.answers} answers name you</span></div>` +
-      (comparison
-        ? `<div class="tile"><b>${escape(signed(comparison.overall.change))}</b><span>points since ${escape(day(comparison.previous.createdAt))}${comparison.overall.clear ? "" : " (within the usual variation)"}</span></div>`
-        : "") +
-      `<div class="tile"><b>${own}</b><span>answers cite your site</span></div>` +
-      `<div class="tile"><b>${report.totals.questions}</b><span>buyer questions, up to ${report.totals.samples}× per assistant</span></div>` +
-      `</div>`,
-  );
-
-  parts.push(`<h2>By assistant</h2>`);
-  parts.push(
-    htmlTable(
-      ["Assistant", "Answers", "Named", "Average position", "Your site cited", ...(comparison ? ["Last check"] : [])],
-      report.assistants.map((item) => {
-        const before = comparison?.assistants.find((entry) => entry.key === item.key)?.before;
-        return [
-          `${escape(item.assistant)}<div class="muted">${escape(item.label)}</div>`,
-          String(item.answers),
-          `${item.named} (${percent(item.named, item.answers)})${bar(item.named, item.answers)}`,
-          position(item.avgPosition),
-          String(item.ownSiteCited),
-          ...(comparison ? [before ? escape(rateText(before)) : "not asked"] : []),
-        ];
-      }),
-      [1, 2, 3, 4, 5],
-    ),
-  );
-
-  parts.push(`<h2>By question</h2>`);
-  parts.push(
-    htmlTable(
-      ["Question", "Named", ...(comparison ? ["Last check"] : [])],
-      report.questions.map((question) => {
-        const before = comparison?.questions.find((entry) => entry.id === question.id)?.before;
-        return [
-          escape(question.text),
-          `${question.named} of ${question.total}${bar(question.named, question.total)}`,
-          ...(comparison ? [before ? `${before.named} of ${before.answers}` : "new"] : []),
-        ];
-      }),
-      [1, 2],
-    ),
-  );
-
-  parts.push(`<h2>Who AI recommends</h2>`);
-  parts.push(
-    report.leaderboard.length
-      ? htmlTable(
-          ["#", "Brand", "Answers", "Share", "Average rank", ...(comparison ? ["Last check"] : [])],
-          report.leaderboard.slice(0, 15).map((entry, index) => {
-            const before = comparison?.leaderboard.find((item) => item.name.toLowerCase() === entry.name.toLowerCase());
-            return [
-              String(index + 1),
-              entry.isSelf ? `<span class="mark">${escape(entry.name)}</span> (you)` : escape(entry.name),
-              String(entry.answers),
-              percent(entry.share, 1),
-              position(entry.avgPosition),
-              ...(comparison ? [before?.before === null || before?.before === undefined ? "new" : String(before.before)] : []),
-            ];
-          }),
-          [0, 2, 3, 4, 5],
-        )
-      : `<p class="muted">No brand was recommended in the counted answers.</p>`,
-  );
-
-  parts.push(`<h2>Sites AI relies on</h2>`);
-  parts.push(
-    report.sites.length
-      ? htmlTable(
-          ["Site", "Answers citing it"],
-          report.sites.slice(0, 15).map((site) => [site.isOwn ? `<span class="mark">${escape(site.domain)}</span> (yours)` : escape(site.domain), String(site.answers)]),
-          [1],
-        ) +
-          (comparison?.sites.added.length ? `<p class="muted">New in the top 15: ${escape(comparison.sites.added.join(", "))}.</p>` : "") +
-          (comparison?.sites.dropped.length ? `<p class="muted">Gone from the top 15: ${escape(comparison.sites.dropped.join(", "))}.</p>` : "")
-      : `<p class="muted">No answer cited a page.</p>`,
-  );
-
-  parts.push(`<h2>Wrong statements</h2>`);
-  if (view.statements === null) {
-    parts.push(`<p class="muted">Not reviewed yet: your agent checks the answers that name you against your fact base.</p>`);
-  } else if (!view.statements.length) {
-    parts.push(`<p>Reviewed: no answer said anything about you that your fact base contradicts.</p>`);
-  } else {
-    parts.push(
-      htmlTable(
-        ["Assistant", "It said", "Your fact base", "Kind"],
-        view.statements.map((statement) => [
-          `${escape(statement.assistant)}<div class="muted">${escape(statement.question)}</div>`,
-          `“${escape(statement.says)}”`,
-          escape(statement.fact),
-          escape(statement.kind),
-        ]),
-      ),
-    );
-  }
-
-  if (view.search) {
-    const { now, before } = view.search;
-    parts.push(`<h2>Google Search</h2>`);
-    parts.push(
-      `<p>${escape(`${now.range.start} to ${now.range.end}: ${now.totals.clicks} clicks, ${now.totals.impressions} impressions, ${percent(now.totals.ctr, 1)} click rate, average position ${now.totals.position.toFixed(1)}.`)}` +
-        (before ? escape(` Previous 28 days: ${before.totals.clicks} clicks, ${before.totals.impressions} impressions.`) : "") +
-        `</p>`,
-    );
-    const rows = (items: SearchRow[], previous?: SearchRow[]) =>
-      searchRows(items, previous).map((row) => row.map((value) => escape(String(value))));
-    if (now.pages.length) parts.push(htmlTable(["Page", "Clicks", "Impressions", "Click rate", "Position", "Clicks vs last"], rows(now.pages, before?.pages), [1, 2, 3, 4, 5]));
-    if (now.queries.length) parts.push(`<p></p>` + htmlTable(["Search", "Clicks", "Impressions", "Click rate", "Position", "Clicks vs last"], rows(now.queries, before?.queries), [1, 2, 3, 4, 5]));
-  }
-
-  if (view.analytics) {
-    parts.push(`<h2>AI visits (Google Analytics)</h2>`, `<p>${escape(analyticsSummary(view.analytics))}</p>`);
-    const rows = analyticsRows(view.analytics).map((row) => row.map((value) => escape(String(value))));
-    if (rows.length) parts.push(htmlTable(ANALYTICS_HEAD, rows, [1, 2, 3, 5]));
-  }
-
-  if (view.bing) {
-    const { now, before } = view.bing;
-    parts.push(`<h2>Bing</h2>`, `<p>${escape(bingSummary(view.bing))}</p>`);
-    const rows = (items: typeof now.pages, previous?: typeof now.pages) => bingRows(items, previous).map((row) => row.map((value) => escape(String(value))));
-    if (now.pages.length) parts.push(htmlTable(BING_HEAD("Page"), rows(now.pages, before?.pages), [1, 2, 3, 4]));
-    if (now.queries.length) parts.push(`<p></p>` + htmlTable(BING_HEAD("Search"), rows(now.queries, before?.queries), [1, 2, 3, 4]));
-  }
-
-  if (view.published?.length) {
-    parts.push(`<h2>Published pages</h2>`);
-    parts.push(
-      htmlTable(
-        ["Page", "Question", "Before", "Re-check", "After"],
-        view.published.flatMap((item) =>
-          item.before.map((before) => {
-            const after = item.after?.find((result) => result.question === before.question);
-            return [
-              escape(item.piece),
-              escape(before.question),
-              before.total ? `${before.named} of ${before.total}` : "not asked",
-              escape(`${item.weeks} weeks (${item.due})`),
-              after ? `${after.named} of ${after.total}` : item.state === "due" ? "due" : "upcoming",
-            ];
-          }),
-        ),
-      ),
-    );
-  }
-
-  if (view.trend.length > 1) {
-    parts.push(`<h2>Trend</h2>`);
-    parts.push(
-      htmlTable(
-        ["Check", "Answers", "Named"],
-        view.trend.map((point) => [escape(point.label), String(point.answers), `${point.named} (${percent(point.named, point.answers)})${bar(point.named, point.answers)}`]),
-        [1, 2],
-      ),
-    );
-  }
-
-  parts.push(`<h2>About these numbers</h2>`);
-  parts.push(`<ul class="lines">${caveats(view).map((line) => `<li>${escape(line)}</li>`).join("")}<li>${escape(`This check cost ${usd(view.spend.total)}.`)}</li></ul>`);
-  parts.push(
-    `<footer>${escape(BRAND.credit)} · generated ${escape(view.generatedAt.slice(0, 16).replace("T", " "))} UTC` +
-      (view.offer ? `<br>${escape(view.offer.text)}: <a href="${escape(view.offer.link)}">see the plans</a> · <a href="${escape(view.offer.talk)}">or have us do it</a>` : "") +
-      `</footer>`,
-  );
-
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light">
-<meta name="theme-color" content="${COLORS.porcelain}">
-<title>${escape(`AI visibility: ${report.brand.name}, ${day(report.check.createdAt)}`)}</title>
-<style>
-${tokensCss()}${STYLE}</style>
-</head>
-<body>
-<main>
-${parts.join("\n")}
-</main>
-</body>
-</html>
-`;
+export function reportSummaryHtml(view: ReportView): string {
+  return summaryHtml(view.dashboard, view.offer);
 }

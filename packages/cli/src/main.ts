@@ -3,7 +3,7 @@ import path from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { BRAND, DEFAULT_AUDIT_PAGES, DEFAULT_PAGES, MAX_AUDIT_PAGES, PIECE_STATUSES, initWorkspace, InitError, loadWorkspace, offerLine, offerText, REUSE_DAYS, runDoctor, WORKSPACE_DIR, type DoctorReport, type Status } from "@answerkit/core";
 import { CliError, evidence, exportCommand, learn, voice } from "./commands.ts";
-import { answers, check, report, type CheckOptions } from "./tracking.ts";
+import { answers, check, report, type CheckOptions, type ReportCommandOptions } from "./tracking.ts";
 import { audit } from "./audit.ts";
 import { plan, research } from "./planning.ts";
 import { comment, diff, draft, edit, refresh, revise } from "./writing.ts";
@@ -113,7 +113,14 @@ Commands:
       --concurrency <n>    Questions asked at once, 1 to 8 (default: 4)
       --json          Print the quote (or the result) as JSON
   report [check]  Write the report for a check (default: the latest) to
-                  reports/ as Markdown and HTML.
+                  reports/ as Markdown and HTML. The HTML is a dashboard of
+                  the days up to the check, every check in them pooled.
+      --period <days> The days it covers, such as 7, 28 or 90 (default: 28)
+      --assistant <key>  Only one assistant
+      --intent <intent>  Only questions with this intent
+      --summary       Also write a one-page summary, for email
+      --csv           Also write the answers, brands, questions, sources and
+                      searches as CSV
       --json          Print the report data as JSON
   answers [check] Print a check's answers, for reading or review.
       --named         Only answers that name you
@@ -448,9 +455,17 @@ export async function main(argv: string[]): Promise<number> {
         return await check(values as CheckOptions, style);
       }
       case "report": {
-        const { values, positionals } = parse(rest, { dir: { type: "string" }, json: { type: "boolean" } });
+        const { values, positionals } = parse(rest, {
+          dir: { type: "string" },
+          period: { type: "string" },
+          assistant: { type: "string" },
+          intent: { type: "string" },
+          summary: { type: "boolean" },
+          csv: { type: "boolean" },
+          json: { type: "boolean" },
+        });
         if (positionals.length > 1) throw new UsageError("report takes one check at most.");
-        return await report(positionals[0], values as { dir?: string; json?: boolean }, style);
+        return await report(positionals[0], values as ReportCommandOptions, style);
       }
       case "answers": {
         const { values, positionals } = parse(rest, {

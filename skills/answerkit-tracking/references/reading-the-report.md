@@ -1,8 +1,30 @@
 # Reading the report
 
 `npx answerkit report` writes `answerkit/reports/<check>.md` and a
-self-contained `.html` page with the same content. `--json` gives you the
-numbers directly.
+self-contained `.html` dashboard. `--json` gives you the numbers
+directly: `report` for the check itself, `dashboard` for the period.
+
+The dashboard pools every check in the 28 days up to the check
+(`--period` to change it) and compares them with the 28 days before, on
+the questions and assistants asked in both. Questions with the
+business's name in them are left out of its figures, unless all are.
+Its measures, for the business and each competitor:
+
+- **Visibility**: answers that name the brand, out of all answers.
+- **Share of voice**: the brand's mentions out of all tracked brands'
+  mentions, each brand counted once per answer.
+- **Position**: where the brand comes among the brands an answer names,
+  from 1, averaged over the answers that name it. Lower is better.
+- **First place**: answers that name the brand first.
+- **Recommended**: answers that present it as something to hire or buy.
+- **Your site cited**: answers citing one of the business's domains.
+
+Its first part, "What to do next", lists what the kit found worth doing,
+biggest first, each with the evidence and the command; use it for step 5
+below. In the questions grid, each question opens to its answers.
+
+The sections below are the check's own report, in the Markdown and the
+JSON's `report`.
 
 ## What each part means
 

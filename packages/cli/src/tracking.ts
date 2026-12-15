@@ -30,6 +30,11 @@ import {
   recordsByJob,
   reportHtml,
   reportMarkdown,
+  reportSummaryHtml,
+  dashboardCsv,
+  loadAnswerRows,
+  DASHBOARD_DAYS,
+  type ReportOptions,
   REUSE_DAYS,
   runnableSurfaces,
   SURFACES,
@@ -45,11 +50,14 @@ import type { Style } from "./terminal.ts";
 
 export const REPORTS_DIR = "reports";
 
-/** A check's report view, with published pieces' before and after when there are any. */
-async function viewOf(store: FileCheckStore, id: string) {
-  const view = await loadView(store, id);
-  if (!view) return view;
+/**
+ * A check's report view, with published pieces' before and after when there
+ * are any. The re-checks are brought up to date first, so the report sees them.
+ */
+async function viewOf(store: FileCheckStore, id: string, options: ReportOptions = {}) {
   const published = await recheckStatus(store.workspace);
+  const view = await loadView(store, id, new Date(), options);
+  if (!view) return view;
   return published.length ? { ...view, published } : view;
 }
 
@@ -88,15 +96,28 @@ async function allRecords(store: FileCheckStore, ids: string[]) {
   return all;
 }
 
-function writeReport(workspace: string, view: ReportView) {
+/** The report's file name: the check, then the period and filter when they aren't the default. */
+function reportName(id: string, options: ReportOptions) {
+  const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x";
+  return [id, ...(options.days && options.days !== DASHBOARD_DAYS ? [`${options.days}d`] : []), ...(options.assistant ? [slug(options.assistant)] : []), ...(options.intent ? [slug(options.intent)] : [])].join("-");
+}
+
+function writeReport(workspace: string, view: ReportView, options: ReportOptions = {}, extra: { summary?: boolean } = {}) {
   view = { ...view, offer: offerLine("report", loadWorkspace(workspace).settings) };
   const dir = path.join(workspace, REPORTS_DIR);
   fs.mkdirSync(dir, { recursive: true });
-  const markdown = path.join(dir, `${view.report.check.id}.md`);
-  const html = path.join(dir, `${view.report.check.id}.html`);
+  const name = reportName(view.report.check.id, options);
+  const markdown = path.join(dir, `${name}.md`);
+  const html = path.join(dir, `${name}.html`);
   fs.writeFileSync(markdown, reportMarkdown(view));
   fs.writeFileSync(html, reportHtml(view));
-  return { markdown, html };
+  const written = [markdown, html];
+  if (extra.summary) {
+    const summary = path.join(dir, `${name}-summary.html`);
+    fs.writeFileSync(summary, reportSummaryHtml(view));
+    written.push(summary);
+  }
+  return { markdown, html, written };
 }
 
 function printHeadline(view: ReportView, style: Style) {
@@ -327,10 +348,28 @@ async function pickCheck(store: FileCheckStore, wanted: string | undefined) {
   return latest;
 }
 
-export async function report(id: string | undefined, options: { dir?: string; json?: boolean }, style: Style) {
+export type ReportCommandOptions = { dir?: string; json?: boolean; period?: string; assistant?: string; intent?: string; summary?: boolean; csv?: boolean };
+
+/** The period and filter asked for, checked against what the check has. */
+async function reportOptions(store: FileCheckStore, id: string, options: ReportCommandOptions): Promise<ReportOptions> {
+  const days = positiveInt(options.period, "period", 366);
+  const assistant = options.assistant?.trim() || null;
+  if (assistant && !SURFACES[assistant]) throw new CliError(`--assistant should be one of: ${Object.keys(SURFACES).join(", ")}.`, 2);
+  const intent = options.intent?.trim() || null;
+  if (intent) {
+    const run = await store.loadCheck(id);
+    const intents = [...new Set((run?.questions ?? []).map((question) => question.intent).filter((value): value is string => Boolean(value)))];
+    if (!intents.includes(intent)) throw new CliError(intents.length ? `No question has the intent "${intent}". Its questions' intents: ${intents.join(", ")}.` : "This check's questions have no intents.", 2);
+  }
+  return { days, assistant, intent };
+}
+
+export async function report(id: string | undefined, options: ReportCommandOptions, style: Style) {
   const workspace = workspaceFrom(options.dir);
   const store = new FileCheckStore(workspace);
-  const view = await viewOf(store, await pickCheck(store, id));
+  const checkId = await pickCheck(store, id);
+  const wanted = await reportOptions(store, checkId, options);
+  const view = await viewOf(store, checkId, wanted);
   if (!view) throw new CliError("That check couldn't be read.");
   if (options.json) {
     console.log(JSON.stringify(view, null, 2));
@@ -340,14 +379,30 @@ export async function report(id: string | undefined, options: { dir?: string; js
     console.log(`Check ${view.report.check.id} has no parsed answers yet. Run: npx answerkit check --yes`);
     return 0;
   }
-  const files = writeReport(workspace, view);
-  appendLog(workspace, { command: "report", check: view.report.check.id });
+  const files = writeReport(workspace, view, wanted, { summary: options.summary });
+  if (options.csv) {
+    const name = reportName(view.report.check.id, wanted);
+    const sheets = dashboardCsv(view.dashboard, await loadAnswerRows(store, checkId, wanted));
+    for (const [sheet, text] of Object.entries(sheets)) {
+      const file = path.join(workspace, REPORTS_DIR, `${name}-${sheet}.csv`);
+      fs.writeFileSync(file, text);
+      files.written.push(file);
+    }
+  }
+  appendLog(workspace, { command: "report", check: view.report.check.id, ...(wanted.days ? { days: wanted.days } : {}), ...(wanted.assistant ? { assistant: wanted.assistant } : {}), ...(wanted.intent ? { intent: wanted.intent } : {}) });
   printHeadline(view, style);
+  const period = view.dashboard;
+  if (period.period.checks.length > 1 || wanted.days || wanted.assistant || wanted.intent) {
+    const you = period.figures[0];
+    console.log(
+      `Over the ${period.period.days} days to ${period.period.end} (${plural(period.period.checks.length, "check")}${wanted.assistant ? `, ${SURFACES[wanted.assistant]?.assistant ?? wanted.assistant} only` : ""}${wanted.intent ? `, intent ${wanted.intent}` : ""}): named in ${you.tally?.n ?? 0} of ${you.tally?.of ?? 0} (${you.value}).`,
+    );
+  }
   for (const issue of view.statementIssues) {
     console.log(`  ${style.bold(issue.level === "problem" ? "problem" : "warning")} statements.yaml: ${issue.message}${issue.fix ? ` ${issue.fix}` : ""}`);
   }
   if (view.statements === null) console.log(style.dim("Wrong statements: not reviewed yet (the answerkit-tracking skill explains how)."));
-  console.log(`Report: ${shown(files.markdown)} and ${shown(files.html)}`);
+  console.log(`Report: ${files.written.map(shown).join(", ")}`);
   return view.statementIssues.some((issue) => issue.level === "problem") ? 1 : 0;
 }
 

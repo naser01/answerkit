@@ -193,9 +193,10 @@ async function runCheck(workspace: string, loaded: Workspace, startNew: boolean,
   // Search and visit numbers from the add-ons that are set up, then the report, with published pieces' before and after.
   const extras = result.status === "done" ? await fetchExtras(store, run.id, loaded.settings, { now }) : [];
   for (const line of extras) options.log?.(line);
+  // Re-checks first, so the report's "what was done" sees their results.
+  const published = await recheckStatus(workspace, now);
   const view = await loadView(store, run.id, now);
   if (view?.report.totals.answers) {
-    const published = await recheckStatus(workspace, now);
     const full = { ...view, ...(published.length ? { published } : {}), offer: offerLine("report", loaded.settings) };
     const dir = path.join(workspace, "reports");
     fs.mkdirSync(dir, { recursive: true });

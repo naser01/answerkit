@@ -108,9 +108,15 @@ describe("report, answers and doctor on a stored check", () => {
     assert.match(result.out, /Wrong statements: not reviewed yet/);
     const markdown = fs.readFileSync(path.join(project, "answerkit", "reports", "2026-11-30.md"), "utf8");
     assert.match(markdown, /Acme Analytics was named in 14 of 24 \(58%\)/);
-    assert.match(fs.readFileSync(path.join(project, "answerkit", "reports", "2026-11-30.html"), "utf8"), /<title>AI visibility: Acme Analytics, 2026-11-30<\/title>/);
+    const html = fs.readFileSync(path.join(project, "answerkit", "reports", "2026-11-30.html"), "utf8");
+    assert.match(html, /<title>AI visibility: Acme Analytics, 28 days to 30 Nov 2026<\/title>/);
+    assert.match(html, /Content-Security-Policy/);
+    assert.ok(!fs.existsSync(path.join(project, "answerkit", "reports", "2026-11-30-summary.html")));
     const json = JSON.parse(run(project, "report", "2026-11-30", "--json").out);
     assert.equal(json.report.totals.answers, 24);
+    assert.equal(json.dashboard.period.days, 28);
+    assert.equal(run(project, "report", "--period", "0").code, 2);
+    assert.equal(run(project, "report", "--assistant", "nope").code, 2);
     assert.equal(run(project, "report", "2025-01-01").code, 2);
   });
 

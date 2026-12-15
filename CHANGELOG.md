@@ -8,8 +8,8 @@ version, and so does the kit (`kit.md`).
 
 Images that reach every site, the kit in full Kit Standard v1, the
 audit's crawl kept on file and read by the rest of the kit, its fix
-list in order of what is at stake, and the site's llms.txt written from
-what the kit knows and kept current.
+list in order of what is at stake, the site's llms.txt written from what
+the kit knows and kept current, and the report redrawn as a dashboard.
 
 - A piece's cover and charts go with its draft to every target. WordPress
   gets them in the media library with their alt text, the cover as the
@@ -370,6 +370,49 @@ what the kit knows and kept current.
   little time left, the audit and llms.txt wait for the next run. An
   unfinished crawl is never packed in a bundle, and one over a week old
   is started again. `crawlSite` and `auditSite` take it as `carryOn`.
+- The HTML report is a dashboard. It covers the days up to the check (28
+  by default) with every check in them pooled, and compares them with the
+  days before on the same questions and assistants only, so a question
+  added since doesn't move the figures. Its measures, for you and each
+  tracked competitor: named in (visibility), share of voice (your
+  mentions out of all tracked brands' mentions, each brand once per
+  answer), average position among the brands an answer names, first
+  place, recommended, and your own site cited. Each change says whether
+  it is more than the usual variation, as before. Questions with your
+  name in them are left out of the figures, unless every question has it.
+- What the dashboard shows: what to do next (up to 10 items from the fix
+  list, the content plan, questions no page covers, sites where
+  competitors are named and you aren't, and wrong statements, each with
+  the evidence and its command); the figures with sparklines; your
+  visibility over the checks against your competitors', with fixes and
+  published pieces marked; the brands, tracked and found in answers;
+  questions against assistants, where each question opens to its
+  answers, the brands in them marked; the sites and pages AI relies on,
+  the pages ChatGPT read and the searches behind the answers; what was
+  done and how it moved. A part with nothing in it says so in one line.
+- The page works with scripts blocked and makes no request: charts are
+  SVG drawn when the report is written, the Geist font is in the page,
+  and the page's Content-Security-Policy allows only its own short
+  script, which sorts tables and filters questions. Answers are shown as
+  escaped text; a link in an answer shows its words, the address in a
+  tooltip. Printed, the first page is the summary.
+- `answerkit report` takes `--period <days>` (1 to 366), `--assistant
+  <key>` and `--intent <intent>`, which add to the file names
+  (`<check>-90d-openai-luna-web.html`); `--summary`, which also writes a
+  one-page summary for email (no fonts, no script); and `--csv`, which
+  writes the answers, brands, questions, sources and searches as CSV
+  (UTF-8 with a byte-order mark, a cell that a spreadsheet would read as
+  a formula marked as text). `--json` includes `dashboard`. The Markdown
+  report keeps its sections and adds the period's figures, what to do
+  next, the brands, the grid, and the sources and searches.
+- For code: `loadView` takes the period and filter, and `ReportView` has
+  `dashboard`. `buildDashboard`, `dashboardHtml`, `summaryHtml`,
+  `dashboardCsv` and `loadAnswerRows` are exported from
+  `@answerkit/core`. The check's own report (`report`) and its numbers
+  are unchanged.
+- The re-checks of published pieces are brought up to date before the
+  report is written, by `answerkit report` and by the daily run, so the
+  report's "what was done" sees their latest results.
 - Fixed: the audit's requests refuse a private address written as
   numbers (`http://10.0.0.5/`, `http://[::ffff:7f00:1]/`), in a link or
   a redirect. Only names were checked, as they resolve; an address in
