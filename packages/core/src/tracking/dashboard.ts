@@ -1182,7 +1182,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       queryMap.set(key, entry);
     }
   }
-  const joinSearch = searchJoiner({ console: input.search?.now ?? null, pages: input.sitePages ?? [] });
+  const joinSearch = searchJoiner({ console: input.search?.now ?? null, pages: input.sitePages ?? [], commands: input.commands !== false });
   const searchRows: SearchQuery[] = [...queryMap.values()]
     .map((entry) => {
       const citedOwn = [...entry.answers].filter((fact) => fact.cites.some((cite) => isOwnDomain(cite.domain, ownDomains))).length;

@@ -75,7 +75,7 @@ const pathOf = (url: string) => {
  * Builds the joiner once per report: Search Console's rows and the
  * crawl's pages are read into word sets once.
  */
-export function searchJoiner(params: { console: SearchConsoleData | null; pages: SitePageTitle[] }) {
+export function searchJoiner(params: { console: SearchConsoleData | null; pages: SitePageTitle[]; commands?: boolean }) {
   const consoleRows = (params.console?.queries ?? []).map((row) => ({ row, words: new Set(searchWords(row.key)) }));
   const pairs = params.console?.pairs ?? [];
   const pages = params.pages.map((page) => ({
@@ -119,6 +119,7 @@ export function searchJoiner(params: { console: SearchConsoleData | null; pages:
         impressions: null,
       };
     }
-    return { state: "none", detail: params.pages.length ? "no page of yours on it" : "your site's pages aren't known yet (npx answerkit audit)", page: null, position: null, impressions: null };
+    const unknown = params.commands === false ? "your site's pages aren't known yet" : "your site's pages aren't known yet (npx answerkit audit)";
+    return { state: "none", detail: params.pages.length ? "no page of yours on it" : unknown, page: null, position: null, impressions: null };
   };
 }

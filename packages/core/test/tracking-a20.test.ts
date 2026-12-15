@@ -465,6 +465,12 @@ describe("the searches the assistants ran, joined to your site", () => {
     const join = searchJoiner({ console: null, pages: [] });
     assert.deepEqual(join("anything", 3, 0).detail, "your site's pages aren't known yet (npx answerkit audit)");
     assert.equal(join("best quote tool", 3, 2).detail, "cited in 2 of the 3 answers that ran it");
+    // For a service's clients, who have no terminal: no command, in the searches or in what to do.
+    assert.equal(searchJoiner({ console: null, pages: [], commands: false })("anything", 3, 0).detail, "your site's pages aren't known yet");
+    const hosted = buildDashboard(input({ sitePages: [], commands: false }));
+    assert.ok(hosted.searches.rows.length > 0);
+    assert.doesNotMatch(JSON.stringify(hosted), /npx answerkit/);
+    assert.doesNotMatch(dashboardHtml(hosted), /npx answerkit/);
   });
 });
 
