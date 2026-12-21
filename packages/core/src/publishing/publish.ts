@@ -239,6 +239,13 @@ export async function publishPiece(workspace: string, id: string, target: Target
   const plan = loadPlan(workspace);
   const piece = plan?.pieces.find((item) => item.id === id);
   if (!plan || !piece) throw new PublishError(`There's no piece called ${id} in the plan.`);
+  // A post that's live isn't sent to its CMS again: the update would turn it back into a draft there.
+  const sent = loadPublish(workspace, id);
+  if (sent?.live && (target === "wordpress" || target === "webflow") && sent.targets[target]) {
+    throw new PublishError(
+      `${id} is live at ${sent.live.url}: sending it to ${target === "wordpress" ? "WordPress" : "Webflow"} again would turn the post back into a draft. Change it there, or start a change from the live page: npx answerkit refresh ${id}`,
+    );
+  }
   const reasons = await publishGates(workspace, piece, plan, now);
   if (reasons.length) throw new PublishBlocked(reasons);
 

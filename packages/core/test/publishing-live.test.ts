@@ -6,7 +6,7 @@ import { after, describe, test } from "node:test";
 import { PLAN_FILE, PLAN_MARKDOWN, loadPlan, refreshPlan, savePlan } from "../src/planning/plan.ts";
 import { articleInPage, articleOf, checkLivePage, confirmLive, findLive, onSite } from "../src/publishing/live.ts";
 import { markdownToHtml } from "../src/publishing/markdown.ts";
-import { loadPublish, markPublished, PublishError, recheckDates, type PublishRecord } from "../src/publishing/publish.ts";
+import { loadPublish, markPublished, publishPiece, PublishError, recheckDates, type PublishRecord } from "../src/publishing/publish.ts";
 import type { Fetcher } from "../src/site.ts";
 import { runScheduled } from "../src/unattended/run.ts";
 import { initWorkspace } from "../src/workspace/init.ts";
@@ -193,6 +193,8 @@ describe("finding live pages", () => {
     assert.deepEqual(record.rechecks.map((recheck) => recheck.due), ["2027-01-01", "2027-01-15", "2027-02-12"]);
     assert.equal(record.liveCheck, undefined);
     assert.equal(loadPlan(dir)!.pieces.find((piece) => piece.id === published.id)!.status, "published");
+    // Live, it isn't sent to WordPress again: the update would make the post a draft.
+    await assert.rejects(publishPiece(dir, published.id, "wordpress", { credentials, fetcher: apiFetcher, now: tuesday }), (error: Error) => error instanceof PublishError && /is live at .*would turn the post back into a draft.*answerkit refresh/.test(error.message));
     // What stands in the way is kept, and said again only when it changes.
     assert.equal(loadPublish(dir, draft.id)!.liveCheck?.outcome, "waiting");
     const again = await findLive(dir, { credentials, apiFetcher, fetcher, now: tuesday });

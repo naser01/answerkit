@@ -59,6 +59,10 @@ and why, raises alerts and proposes the questions worth asking.
   when it changes. `findLive` and `confirmLive` (an address given by
   hand, checked the same way) are exported; `runScheduled` uses
   `pageFetcher` for the pages and `publishFetcher` for the APIs.
+- A piece that's live isn't sent to WordPress or Webflow again: the update
+  would have turned the post back into a draft there, taking the page off
+  the site. `publish` says so; change it there, or start a change from
+  the live page with `answerkit refresh`.
 - Bundles (`pack`, `connect`) leave out Word documents
   (`content/<piece>/*.docx`), which are made again whenever wanted, so a
   bundle stays as small as before; one that holds them still unpacks.
