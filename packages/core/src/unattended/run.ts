@@ -109,6 +109,12 @@ export type RunOptions = {
    */
   publish?: Pick<PublishOptions, "repo" | "wordpressUrl" | "webflowCollection" | "webflowSite" | "webflowImageField" | "credentials">;
   /**
+   * Where the site shows the articles its own code reads (a content API's,
+   * say): https://example.com/blog/{slug}. Approved pieces sent nowhere
+   * are looked for there and recorded as live once there (findLive).
+   */
+  articleAddress?: string;
+  /**
    * When this run makes the workspace's first plan (on a writing day), write
    * its best piece today instead of from the next writing day, so a new
    * workspace has a draft after its first run. Later plans keep their days.
@@ -467,7 +473,7 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
   if (msLeft(options.deadline) - AUDIT_MARGIN_MS - MIN_CRAWL_MS >= MIN_LIVE_MS) {
     try {
       const until = new Date(Math.min(Date.now() + LIVE_MS, options.deadline ? options.deadline.getTime() - AUDIT_MARGIN_MS - MIN_CRAWL_MS : Infinity));
-      const found = await findLive(workspace, { credentials: options.publish?.credentials, fetcher: options.pageFetcher ?? options.fetcher ?? fetchPage, apiFetcher: options.publishFetcher, now, until });
+      const found = await findLive(workspace, { credentials: options.publish?.credentials, fetcher: options.pageFetcher ?? options.fetcher ?? fetchPage, apiFetcher: options.publishFetcher, now, until, articleAddress: options.articleAddress });
       for (const item of found) {
         if (item.outcome === "live" || item.outcome === "unreadable") steps.push({ job: "live", piece: item.piece, outcome: "done", detail: item.outcome === "live" ? `live at ${item.url}` : `live at ${item.url}, but ${item.note}`, spentUsd: 0 });
         else if (item.changed && item.outcome !== "waiting") steps.push({ job: "live", piece: item.piece, outcome: "skipped", detail: item.note, spentUsd: 0 });

@@ -34,9 +34,15 @@ import { canonicalFor } from "./static.ts";
    title but not the words is built in the visitor's browser, which AI
    crawlers don't read: it's recorded as live, and said.
 
+   A site whose own code reads approved articles (from a content API, as
+   a service running the kit may offer) gives the address its articles
+   live at (`articleAddress`, https://example.com/blog/{slug}): approved
+   pieces sent nowhere are looked for there.
+
    Then the kit's own markPublished records it, exactly as
    `answerkit published <piece> --url` does. Free: a few requests a
-   piece, only for pieces sent and not yet live.
+   piece, only for pieces sent (or approved, with an address) and not
+   yet live.
    --------------------------------------------------------------- */
 
 const SOURCES = ["wordpress", "webflow", "repo"] as const;
@@ -49,6 +55,20 @@ const PASSAGES = 6;
 const PASSAGE_WORDS = 6;
 
 export type Article = { title: string; slug: string; passages: string[] };
+
+/**
+ * The name a page goes by at the end of its address: the last part of the
+ * draft's slug, in lowercase letters, digits and hyphens (/guides/Bookkeeping
+ * Cost → bookkeeping-cost). `fallback` when nothing is left.
+ */
+export function addressName(slug: string, fallback = "") {
+  return (
+    (slug.split("/").filter(Boolean).pop() || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "") || fallback
+  );
+}
 
 /* ---------- Is the article in the page? ---------- */
 
@@ -282,7 +302,7 @@ async function repoAddresses(sent: Record<string, unknown>, asking: Asking): Pro
   if (!site) return [];
   const file = typeof sent.file === "string" ? sent.file : "";
   if (/(^|\/)index\.html$/.test(file)) return [canonicalFor(site, asking.article.slug)];
-  const name = (asking.article.slug.split("/").filter(Boolean).pop() || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+  const name = addressName(asking.article.slug);
   if (!name) return [];
   const lastSegment = (url: string) => {
     try {
@@ -360,6 +380,14 @@ export type FindLiveOptions = {
   pieces?: string[];
   /** Stop before the next piece or address once this time is reached (the rest are looked for next time). */
   until?: Date;
+  /**
+   * Where the site shows the articles its own code reads (from a content
+   * API, say): an address with {slug} in it, such as
+   * https://example.com/blog/{slug}, where {slug} is the draft's
+   * `addressName`. Approved pieces sent nowhere are looked for there, from
+   * the day they were approved.
+   */
+  articleAddress?: string;
 };
 
 const lastSent = (record: PublishRecord) =>
@@ -367,18 +395,28 @@ const lastSent = (record: PublishRecord) =>
     .sort()
     .pop() ?? "";
 
-const keep = (record: PublishRecord, check: Omit<LiveCheck, "at"> | null, workspace: string, now: Date) => {
+/** Keeps what the look found in publish.json, when the piece has one; says whether that changed what was on record. */
+const keep = (record: PublishRecord | null, check: Omit<LiveCheck, "at"> | null, workspace: string, now: Date) => {
+  // An approved piece looked for at the site's article address has nothing on record until it's live.
+  if (!record) return false;
   const before = record.liveCheck ?? null;
   const same = before && check ? before.outcome === check.outcome && before.note === check.note && before.url === check.url : before === check;
   if (!same) saveLiveCheck(workspace, record.piece, check, now);
   return !same;
 };
 
+/** The article address for a draft's slug: {slug} filled in with its address name. */
+export function articleAddressFor(pattern: string, slug: string, id: string) {
+  return pattern.split("{slug}").join(encodeURIComponent(addressName(slug, id)));
+}
+
 /**
  * For each piece sent to WordPress, Webflow or a repository and not live
  * yet: asks where it went, finds its page and checks it shows the
  * article; then records it as `answerkit published` does. What stands in
  * the way is kept in publish.json (`liveCheck`), changed only when it does.
+ * With `articleAddress`, approved pieces sent nowhere are looked for at
+ * their address there.
  */
 export async function findLive(workspace: string, options: FindLiveOptions = {}): Promise<LiveFinding[]> {
   const now = options.now ?? new Date();
@@ -387,23 +425,45 @@ export async function findLive(workspace: string, options: FindLiveOptions = {})
   loadEnv();
   const site = loadWorkspace(workspace).profile.site;
   const since = now.getTime() - LOOK_DAYS * 86_400_000;
-  const pending = allPublished(workspace)
-    .filter((record) => !record.live && (!options.pieces || options.pieces.includes(record.piece)))
+  const wanted = (id: string) => !options.pieces || options.pieces.includes(id);
+  const records = allPublished(workspace);
+  const sent: { record: PublishRecord | null; piece: string; at: string }[] = records
+    .filter((record) => !record.live && wanted(record.piece))
     .filter((record) => plan.pieces.some((piece) => piece.id === record.piece && piece.status !== "dismissed"))
     .filter((record) => SOURCES.some((source) => record.targets[source] && Date.parse(record.targets[source]!.at) >= since))
-    // The most recently sent first: an older one that never goes live doesn't keep a new one waiting.
-    .sort((a, b) => lastSent(b).localeCompare(lastSent(a)))
-    .slice(0, MAX_PIECES);
+    .map((record) => ({ record, piece: record.piece, at: lastSent(record) }));
+  const pattern = options.articleAddress?.includes("{slug}") ? options.articleAddress : null;
+  const atAddress: typeof sent = pattern
+    ? plan.pieces
+        .filter((piece) => piece.status === "approved" && wanted(piece.id) && Date.parse(piece.updatedAt) >= since)
+        .map((piece) => ({ piece: piece.id, at: piece.updatedAt, record: records.find((record) => record.piece === piece.id) ?? null }))
+        .filter((item) => !item.record?.live && !SOURCES.some((source) => item.record?.targets[source]))
+    : [];
+  // The most recently sent (or approved) first: an older one that never goes live doesn't keep a new one waiting.
+  const pending = [...sent, ...atAddress].sort((a, b) => b.at.localeCompare(a.at)).slice(0, MAX_PIECES);
   const findings: LiveFinding[] = [];
   const late = () => Boolean(options.until && Date.now() >= options.until.getTime());
-  for (const record of pending) {
+  for (const { record: kept, piece: id } of pending) {
     if (late()) break;
     let article: Article;
     try {
-      article = articleOf(workspace, record.piece);
+      article = articleOf(workspace, id);
     } catch {
       continue;
     }
+    if (!kept || !SOURCES.some((source) => kept.targets[source])) {
+      // Approved, and read by the site's own code: its page is at the article address once the site has it.
+      const url = articleAddressFor(pattern!, article.slug, id);
+      const check = await checkLivePage(url, { site, article, fetcher: options.fetcher ?? fetchPage });
+      if (check.shows) {
+        findings.push(await recordLive(workspace, id, check, { date: localDay(now), now, apiFetcher: options.apiFetcher }));
+        continue;
+      }
+      const note = `not on the site yet: ${check.note}`;
+      findings.push({ piece: id, outcome: "waiting", url: null, note, changed: keep(kept, { outcome: "waiting", url: null, note }, workspace, now) });
+      continue;
+    }
+    const record = kept;
     const asking: Asking = { site, article, credentials: options.credentials, apiFetcher: options.apiFetcher ?? fetch, fetcher: options.fetcher ?? fetchPage, workspace };
     const answers: Answer[] = [];
     for (const source of SOURCES) {

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 import { PLAN_FILE, PLAN_MARKDOWN, loadPlan, refreshPlan, savePlan } from "../src/planning/plan.ts";
-import { articleInPage, articleOf, checkLivePage, confirmLive, findLive, onSite } from "../src/publishing/live.ts";
+import { addressName, articleAddressFor, articleInPage, articleOf, checkLivePage, confirmLive, findLive, onSite } from "../src/publishing/live.ts";
 import { markdownToHtml } from "../src/publishing/markdown.ts";
 import { loadPublish, markPublished, publishPiece, PublishError, recheckDates, type PublishRecord } from "../src/publishing/publish.ts";
 import type { Fetcher } from "../src/site.ts";
@@ -381,5 +381,81 @@ describe("the daily run", () => {
     assert.deepEqual(first.steps.map((step) => [step.job, step.piece, step.outcome]), [["live", pieces[1].id, "skipped"]]);
     assert.match(first.steps[0].detail, /published in WordPress, but https:\/\/acme\.example\/gone\/ didn't open/);
     assert.deepEqual((await runScheduled(dir, options)).steps, []);
+  });
+});
+
+describe("the site's article address (a site whose own code reads approved articles)", () => {
+  const ADDRESS = `${SITE}/blog/{slug}`;
+
+  test("the address name: the slug's last part, in lowercase letters, digits and hyphens", () => {
+    assert.equal(addressName("/guides/Bookkeeping Cost/"), "bookkeeping-cost");
+    assert.equal(addressName("what's-new"), "what-s-new");
+    assert.equal(addressName("///", "piece-id"), "piece-id");
+    assert.equal(articleAddressFor(ADDRESS, "/guides/piece-0", "x"), `${SITE}/blog/piece-0`);
+  });
+
+  test("an approved piece sent nowhere is found there and recorded as `answerkit published` would; one not there yet waits, with nothing written", async () => {
+    const found = workspace("address-found", [TITLE, "What does a bookkeeper do for a shop?"]);
+    const typed = workspace("address-typed", [TITLE]);
+    const [there, notYet] = found.pieces;
+    const fetched: string[] = [];
+    const fetcher = pages({ [`${SITE}/blog/piece-0`]: articlePage(TITLE) }, fetched);
+    const findings = await findLive(found.dir, { articleAddress: ADDRESS, fetcher, apiFetcher: apis({}), now: tuesday });
+    const of = (id: string) => findings.find((item) => item.piece === id)!;
+    assert.equal(findings.length, 2);
+    assert.deepEqual([of(there.id).outcome, of(there.id).url, of(there.id).changed], ["live", `${SITE}/blog/piece-0`, true]);
+    assert.deepEqual([of(notYet.id).outcome, of(notYet.id).url, of(notYet.id).changed], ["waiting", null, false]);
+    assert.match(of(notYet.id).note, /^not on the site yet: https:\/\/acme\.example\/blog\/piece-1 didn't open/);
+    assert.deepEqual(fetched.sort(), [`${SITE}/blog/piece-0`, `${SITE}/blog/piece-1`]);
+    assert.equal(loadPublish(found.dir, notYet.id), null, "nothing is written for a piece still waiting");
+    // Byte for byte what `answerkit published <piece> --url` writes, dated the day it was found.
+    await markPublished(typed.dir, typed.pieces[0].id, `${SITE}/blog/piece-0`, { date: "2026-12-22", now: tuesday });
+    const file = (dir: string, name: string) => fs.readFileSync(path.join(dir, name), "utf8");
+    assert.equal(file(found.dir, path.join("content", there.id, "publish.json")), file(typed.dir, path.join("content", typed.pieces[0].id, "publish.json")));
+    // The live one isn't looked for again; the other is, and still says nothing new.
+    const again = await findLive(found.dir, { articleAddress: ADDRESS, fetcher: pages({}), apiFetcher: apis({}), now: tuesday });
+    assert.deepEqual(again.map(({ piece, outcome, changed }) => [piece, outcome, changed]), [[notYet.id, "waiting", false]]);
+  });
+
+  test("only approved pieces, not sent elsewhere, approved in the last 120 days; nothing without an address", async () => {
+    const { dir, pieces } = workspace("address-which", [TITLE, "Sent to WordPress?", "In review?", "Approved long ago?", "Made a Word document?"]);
+    const [, toWordPress, inReview, old, document] = pieces;
+    sent(dir, toWordPress.id, { wordpress: wordpressSent });
+    sent(dir, document.id, { document: { at: "2026-12-15T10:00:00.000Z", file: "x.docx" } });
+    const plan = loadPlan(dir)!;
+    savePlan(
+      dir,
+      {
+        ...plan,
+        pieces: plan.pieces.map((piece) => (piece.id === inReview.id ? { ...piece, status: "review" as const } : piece.id === old.id ? { ...piece, updatedAt: "2026-07-01T09:00:00.000Z" } : piece)),
+      },
+      "",
+    );
+    const fetched: string[] = [];
+    assert.deepEqual(await findLive(dir, { fetcher: pages({}, fetched), apiFetcher: apis({ [WP_POST]: { status: "draft" } }), credentials, now: tuesday }).then((items) => items.map((item) => item.piece)), [toWordPress.id]);
+    assert.deepEqual(fetched, [], "without an address, no approved piece is looked for on the site");
+    const calls: Call[] = [];
+    const findings = await findLive(dir, { articleAddress: ADDRESS, fetcher: pages({}, fetched), apiFetcher: apis({ [WP_POST]: { status: "draft" } }, calls), credentials, now: tuesday });
+    assert.deepEqual(findings.map((item) => item.piece).sort(), [pieces[0].id, toWordPress.id, document.id].sort());
+    assert.deepEqual(fetched.sort(), [`${SITE}/blog/piece-0`, `${SITE}/blog/piece-4`], "WordPress's piece is asked of WordPress, not looked for at the address");
+    assert.deepEqual(calls.map((call) => call.url), [`${WP_POST}?context=edit&_fields=status,link,date_gmt`]);
+    // A piece with a Word document has a record, so what the look found is kept there (and said only when it changes).
+    assert.equal(loadPublish(dir, document.id)!.liveCheck?.outcome, "waiting");
+  });
+
+  test("the daily run records it, with a step; a piece still waiting adds none", async () => {
+    const { dir, pieces } = workspace("address-run", [TITLE, "What does a bookkeeper do for a shop?"]);
+    const options = { now: tuesday, writer: null, articleAddress: ADDRESS, publishFetcher: apis({}), pageFetcher: pages({ [`${SITE}/blog/piece-0`]: articlePage(TITLE) }), envFile: null };
+    const report = await runScheduled(dir, options);
+    assert.deepEqual(
+      report.steps.map(({ job, piece, outcome, detail }) => ({ job, piece, outcome, detail })),
+      [{ job: "live", piece: pieces[0].id, outcome: "done", detail: `live at ${SITE}/blog/piece-0` }],
+    );
+    assert.deepEqual((await runScheduled(dir, options)).steps, []);
+    // Built in the visitor's browser: recorded, and said.
+    const shell = workspace("address-shell", [TITLE]);
+    const shellRun = await runScheduled(shell.dir, { ...options, pageFetcher: pages({ [`${SITE}/blog/piece-0`]: shellPage(TITLE) }) });
+    assert.match(shellRun.steps[0].detail, /^live at https:\/\/acme\.example\/blog\/piece-0, but .*AI crawlers read none of it/);
+    assert.equal(loadPublish(shell.dir, shell.pieces[0].id)!.liveCheck?.outcome, "unreadable");
   });
 });

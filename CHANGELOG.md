@@ -59,6 +59,14 @@ and why, raises alerts and proposes the questions worth asking.
   when it changes. `findLive` and `confirmLive` (an address given by
   hand, checked the same way) are exported; `runScheduled` uses
   `pageFetcher` for the pages and `publishFetcher` for the APIs.
+- A site whose own code reads approved articles (from a content API a
+  service offers) can be given the address its articles live at:
+  `findLive`'s and `runScheduled`'s `articleAddress`, such as
+  `https://example.com/blog/{slug}`. Approved pieces sent nowhere, in the
+  last 120 days, are looked for there and recorded as live the same way;
+  one not there yet writes nothing. `{slug}` is the draft's
+  `addressName` (its slug's last part, in lowercase letters, digits and
+  hyphens), exported with `articleAddressFor`.
 - A piece that's live isn't sent to WordPress or Webflow again: the update
   would have turned the post back into a draft there, taking the page off
   the site. `publish` says so; change it there, or start a change from
