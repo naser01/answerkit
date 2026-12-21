@@ -42,6 +42,23 @@ and why, raises alerts and proposes the questions worth asking.
   found from the token and the collection when left out), as do
   `publishPiece` (`webflowSite`, `webflowImageField`, and `uploadFetcher`
   for the upload to Webflow's storage) and `runScheduled`'s `publish`.
+- Pieces are found once they're live. The daily run (and `answerkit
+  published` with no address) asks where each piece sent in the last 120
+  days went: WordPress for the post's status and link, Webflow for the
+  item's live version at its collection's address, GitHub whether the
+  pull request was merged (or the file reached the base branch). A static
+  page is then at its own address; a Markdown post is looked for in the
+  sitemap, the last crawl and where the site's other posts are. The page
+  counts only on the site's own host, answering, with the article's
+  title or most of its sentences in its HTML; then it's recorded exactly
+  as `answerkit published <piece> --url` records it, dated the day it was
+  published there. A page with the title but not the words is built in
+  the visitor's browser: recorded, and said, since AI crawlers read none
+  of it. What stands in the way (a draft, a pull request not merged, a
+  page not found) is kept in `publish.json` as `liveCheck` and logged
+  when it changes. `findLive` and `confirmLive` (an address given by
+  hand, checked the same way) are exported; `runScheduled` uses
+  `pageFetcher` for the pages and `publishFetcher` for the APIs.
 - Bundles (`pack`, `connect`) leave out Word documents
   (`content/<piece>/*.docx`), which are made again whenever wanted, so a
   bundle stays as small as before; one that holds them still unpacks.

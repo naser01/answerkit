@@ -66,6 +66,7 @@ export * from "./publishing/docx.ts";
 export * from "./publishing/repo.ts";
 export * from "./publishing/cms.ts";
 export * from "./publishing/publish.ts";
+export * from "./publishing/live.ts";
 export * from "./writing/api-writer.ts";
 export * from "./unattended/run.ts";
 export * from "./unattended/scheduler.ts";

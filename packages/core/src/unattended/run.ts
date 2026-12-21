@@ -36,6 +36,7 @@ import { siteRepository } from "../llms/build.ts";
 import { llmsDue, refreshLlms } from "../llms/send.ts";
 import { makeFix, syncFixes, type Suggest } from "../fixes/fixes.ts";
 import { fetchPage } from "../safe-fetch.ts";
+import { findLive } from "../publishing/live.ts";
 import { offerLine } from "../hosted/offers.ts";
 import { detectColors, makeImages } from "../images/images.ts";
 import { DRAFT_FILE, pieceDir } from "../writing/pieces.ts";
@@ -61,7 +62,7 @@ import { loggedSpend } from "./spending.ts";
    --------------------------------------------------------------- */
 
 export type RunStep = {
-  job: "check" | "plan" | "topics" | "research" | "draft" | "revise" | "publish" | "fix" | "audit" | "llms";
+  job: "check" | "plan" | "topics" | "research" | "draft" | "revise" | "publish" | "live" | "fix" | "audit" | "llms";
   piece?: string;
   outcome: "done" | "skipped" | "stopped" | "failed";
   detail: string;
@@ -137,6 +138,9 @@ const AUDIT_MARGIN_MS = 45_000;
 const MIN_CRAWL_MS = 30_000;
 /** Nor is llms.txt rebuilt with less than this left. */
 const MIN_LLMS_MS = 20_000;
+/** Looking for live pages gets at most this long, and isn't started with less than MIN_LIVE_MS beyond what the audit needs. */
+const LIVE_MS = 90_000;
+const MIN_LIVE_MS = 15_000;
 const msLeft = (deadline: Date | undefined) => (deadline ? deadline.getTime() - Date.now() : Infinity);
 
 export { LOGGED_SPEND, loggedSpend, monthSpending, writingSpend } from "./spending.ts";
@@ -455,6 +459,21 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
       if (!written.some((step) => step.outcome === "failed")) jobs.push("write");
     } catch (error) {
       steps.push(failed("draft", error));
+    }
+  }
+
+  // Pages found live (free), every day: a piece sent as a draft is recorded published once its page shows it, as `answerkit published` records it.
+  // With too little time left it waits for the next run, without a word (nothing is lost by a day).
+  if (msLeft(options.deadline) - AUDIT_MARGIN_MS - MIN_CRAWL_MS >= MIN_LIVE_MS) {
+    try {
+      const until = new Date(Math.min(Date.now() + LIVE_MS, options.deadline ? options.deadline.getTime() - AUDIT_MARGIN_MS - MIN_CRAWL_MS : Infinity));
+      const found = await findLive(workspace, { credentials: options.publish?.credentials, fetcher: options.pageFetcher ?? options.fetcher ?? fetchPage, apiFetcher: options.publishFetcher, now, until });
+      for (const item of found) {
+        if (item.outcome === "live" || item.outcome === "unreadable") steps.push({ job: "live", piece: item.piece, outcome: "done", detail: item.outcome === "live" ? `live at ${item.url}` : `live at ${item.url}, but ${item.note}`, spentUsd: 0 });
+        else if (item.changed && item.outcome !== "waiting") steps.push({ job: "live", piece: item.piece, outcome: "skipped", detail: item.note, spentUsd: 0 });
+      }
+    } catch (error) {
+      steps.push(failed("live", error));
     }
   }
 

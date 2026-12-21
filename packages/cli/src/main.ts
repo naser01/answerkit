@@ -101,8 +101,13 @@ Commands:
                       repo: instead of answerkit.yaml's publish.repo
       --url <site>    wordpress: instead of publish.wordpress.url
       --collection <id>  webflow: instead of publish.webflow.collection_id
-  published <piece> --url <address> [--date <day>]
-                  Record that a piece went live; tells IndexNow if it's on.
+  published [piece]
+                  Find which pieces sent as drafts are live: asks WordPress
+                  or Webflow, or GitHub whether the pull request was merged,
+                  then opens the page and checks it shows the article. Each
+                  one found is recorded as live. Free; the daily run does it.
+      --url <address> Record a piece as live at this address yourself
+      --date <day>    With --url: the day it went live (default: today)
   rechecks        Show each published piece's re-checks: before and after.
   check           Ask your buyer questions on each assistant and store the
                   answers, the brands they name and the pages they cite.

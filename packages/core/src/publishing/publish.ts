@@ -61,9 +61,14 @@ export type PublishRecord = {
   baseline: { question: string; questionId: string | null; named: number | null; total: number | null; check: string | null }[];
   rechecks: Recheck[];
   live: { url: string; date: string; indexnow: string | null } | null;
+  /** What the last look for its page found, when that wasn't simply live (publishing/live.ts). */
+  liveCheck?: LiveCheck;
 };
 
-const recordFile = (workspace: string, id: string) => path.join(pieceDir(workspace, id), "publish.json");
+/** Why a sent piece isn't recorded live yet, or why its page needs work: kept until that changes. */
+export type LiveCheck = { at: string; outcome: "unreadable" | "not-found" | "waiting" | "unknown"; url: string | null; note: string };
+
+const recordFile =(workspace: string, id: string) => path.join(pieceDir(workspace, id), "publish.json");
 
 export function loadPublish(workspace: string, id: string): PublishRecord | null {
   try {
@@ -76,6 +81,16 @@ export function loadPublish(workspace: string, id: string): PublishRecord | null
 function saveRecord(workspace: string, record: PublishRecord) {
   fs.mkdirSync(pieceDir(workspace, record.piece), { recursive: true });
   fs.writeFileSync(recordFile(workspace, record.piece), `${JSON.stringify(record, null, 2)}\n`);
+}
+
+/** Keeps (or, with null, clears) what the last look for a piece's page found. */
+export function saveLiveCheck(workspace: string, id: string, check: Omit<LiveCheck, "at"> | null, now = new Date()) {
+  const record = loadPublish(workspace, id);
+  if (!record) return null;
+  if (check) record.liveCheck = { at: now.toISOString(), ...check };
+  else delete record.liveCheck;
+  saveRecord(workspace, record);
+  return record;
 }
 
 export function allPublished(workspace: string): PublishRecord[] {

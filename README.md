@@ -228,6 +228,7 @@ npx answerkit publish <piece> --to repo --push     # a branch and a draft pull r
 npx answerkit publish <piece> --to wordpress       # a draft post
 npx answerkit publish <piece> --to webflow         # a draft CMS item
 npx answerkit publish <piece> --to document        # a Word document
+npx answerkit published                            # which sent pieces are live now
 npx answerkit published <piece> --url https://example.com/guides/...
 npx answerkit rechecks                             # before, and at 2, 4 and 8 weeks
 ```
@@ -237,9 +238,12 @@ review and make live. A piece is sent only when you've approved it, it
 passes the editor, nothing is left `[to confirm]` or open, it uses your
 own facts, and it fits the weekly limit. A repository branch is made in a
 temporary worktree, so your checkout is never touched. When a page goes
-live, it's registered against its questions (and IndexNow is told, if you
-turn it on), and the weekly check re-asks them at two, four and eight
-weeks, so the report shows before and after. Setup for each target:
+live, the daily run finds it (WordPress or Webflow says it's published,
+or GitHub that the pull request was merged, and the page shows the
+article); a page it can't find you give with `--url`. It's registered
+against its questions (and IndexNow is told, if you turn it on), and the
+weekly check re-asks them at two, four and eight weeks, so the report
+shows before and after. Setup for each target:
 [skills/answerkit-publish/references/targets.md](skills/answerkit-publish/references/targets.md).
 
 ### Run unattended
@@ -348,6 +352,7 @@ The formats are described in
 | `npx answerkit comment <piece> <text>` | Records the owner's comment for the next revision |
 | `npx answerkit refresh <piece> [--file <path>]` | Starts a change to a live page from its source, then writes the patch and checks it applies |
 | `npx answerkit publish <piece> --to <target> [--push] [--date <day>]` | Sends an approved piece as a draft to the repository, WordPress, Webflow or a Word document, and schedules its re-checks |
+| `npx answerkit published` | Finds which pieces sent as drafts are live, and records them |
 | `npx answerkit published <piece> --url <address>` | Records that a piece went live (and tells IndexNow) |
 | `npx answerkit rechecks` | Shows published pieces' re-checks: before and after |
 | `npx answerkit run [--json]` | Does what's due today: finishes a cut-off check; the weekly check on tracking days; on writing days plans, researches, writes due pieces, revises from comments and sends approved pieces as drafts; keeps llms.txt current after a crawl or a piece going live. Logged, within the caps |

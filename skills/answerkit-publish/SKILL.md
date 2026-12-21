@@ -45,10 +45,17 @@ questions and re-checked.
    and charts (`npx answerkit images <piece>`) go with it; pass on any
    note the command gives about an image that didn't (see Images in
    [references/targets.md](references/targets.md)).
-4. **When it's live:** `npx answerkit published <piece> --url <address>`.
-   The plan marks it published, re-checks count from that day, and
-   IndexNow is told if it's on. For Google, the owner can ask for indexing
-   in Search Console's URL Inspection; the sitemap covers the rest.
+4. **When it's live:** the daily run finds it (WordPress or Webflow says
+   it's published, or GitHub says the pull request was merged, and the
+   page shows the article); `npx answerkit published` looks now. A page
+   it can't find, or one live somewhere it wasn't sent:
+   `npx answerkit published <piece> --url <address>`. Either way the plan
+   marks it published, re-checks count from that day, and IndexNow is
+   told if it's on. If it says the article's words aren't in the page's
+   HTML, the site builds the page in the visitor's browser and AI
+   crawlers read none of it: tell the owner, it matters more than the
+   article. For Google, the owner can ask for indexing in Search
+   Console's URL Inspection; the sitemap covers the rest.
 5. **Follow the re-checks.** The weekly check (`npx answerkit check`) asks
    the piece's questions; `npx answerkit rechecks` and the report show the
    numbers before and at two, four and eight weeks. Explain them with

@@ -2,6 +2,7 @@ import path from "node:path";
 import {
   appendLog,
   CmsError,
+  findLive,
   markPublished,
   publishPiece,
   PublishBlocked,
@@ -11,6 +12,7 @@ import {
   TARGETS,
   useEnvFile,
   FILES,
+  type LiveFinding,
   type Target,
 } from "@answerkit/core";
 import { CliError, workspaceFrom } from "./commands.ts";
@@ -76,7 +78,13 @@ export async function publish(id: string | undefined, options: PublishCliOptions
   for (const line of imageLines(options.to as Target, result)) console.log(`  ${line}`);
   for (const note of (result.imageNotes as string[] | undefined) ?? []) console.log(style.dim(`  ${note.charAt(0).toUpperCase()}${note.slice(1)}${/[.!?]$/.test(note) ? "" : "."}`));
   console.log(`Re-checks: ${record.rechecks.map((recheck) => `${recheck.due} (${recheck.weeks} weeks)`).join(", ")}, counted from ${record.publishDate}.`);
-  console.log(style.dim(`When it's live: npx answerkit published ${id} --url <address>`));
+  console.log(
+    style.dim(
+      options.to === "document"
+        ? `When it's live: npx answerkit published ${id} --url <address>`
+        : `When it's live, the daily run finds it (or now: npx answerkit published ${id}; somewhere else: --url <address>)`,
+    ),
+  );
   return 0;
 }
 
@@ -106,10 +114,32 @@ function imageLines(target: Target, result: Record<string, unknown>) {
   }
 }
 
+const LIVE_WORDS: Record<LiveFinding["outcome"], string> = { live: "Live", unreadable: "Live", "not-found": "Not found", waiting: "Not yet", unknown: "Can't tell" };
+
 export async function published(id: string | undefined, options: { dir?: string; url?: string; date?: string }, style: Style) {
   const workspace = workspaceFrom(options.dir);
   useEnvFile(path.join(workspace, FILES.env));
-  if (!id || !options.url) throw new CliError("npx answerkit published <piece> --url <the live page's address> [--date YYYY-MM-DD]", 2);
+  if (!options.url) {
+    if (options.date) throw new CliError("--date goes with --url: npx answerkit published <piece> --url <address> --date YYYY-MM-DD", 2);
+    const found = await findLive(workspace, id ? { pieces: [id] } : {});
+    if (!found.length) {
+      console.log(id ? `${id} isn't waiting to go live: it's live already, or wasn't sent to WordPress, Webflow or a repository (record it with --url).` : "Nothing sent is waiting to go live (pieces sent to WordPress, Webflow or a repository in the last 120 days).");
+      return 0;
+    }
+    for (const item of found) {
+      const word = LIVE_WORDS[item.outcome];
+      const shown = item.outcome === "live" || item.outcome === "unreadable" ? style.highlight(word) : item.outcome === "waiting" ? style.dim(word) : word;
+      console.log(`${shown} ${item.piece}: ${item.outcome === "live" ? item.url : item.note}`);
+    }
+    const live = found.filter((item) => item.outcome === "live" || item.outcome === "unreadable");
+    if (live.length) {
+      appendLog(workspace, { command: "published", found: live.map((item) => ({ piece: item.piece, url: item.url })) });
+      console.log(`\nRecorded as published; re-checks count from the day each went live: npx answerkit rechecks`);
+    }
+    if (found.some((item) => item.outcome === "not-found")) console.log("Give a page that's live somewhere else: npx answerkit published <piece> --url <address>");
+    return 0;
+  }
+  if (!id) throw new CliError("npx answerkit published <piece> --url <the live page's address> [--date YYYY-MM-DD]", 2);
   if (options.date && (!DATE.test(options.date) || Number.isNaN(Date.parse(options.date)))) throw new CliError("--date should be a date such as 2026-12-14.", 2);
   let record;
   try {
