@@ -67,6 +67,22 @@ and why, raises alerts and proposes the questions worth asking.
   one not there yet writes nothing. `{slug}` is the draft's
   `addressName` (its slug's last part, in lowercase letters, digits and
   hyphens), exported with `articleAddressFor`.
+- A repository on GitLab or Bitbucket Cloud gets its draft as a request
+  there, as one on GitHub does: a merge request titled "Draft:" on GitLab
+  (gitlab.com, or a server whose name starts with `gitlab.`; nested
+  groups too), a draft pull request on Bitbucket. Each host's token comes
+  from `GITLAB_TOKEN` or `BITBUCKET_TOKEN` (with `BITBUCKET_EMAIL` for an
+  Atlassian API token), or from a caller's `credentials` (`gitlab`,
+  `bitbucket`, beside `github`); without one, the link that opens it.
+  One already open from the branch is pointed at, not duplicated. The
+  same goes for fixes and llms.txt sent to the repository. The daily run
+  (and `answerkit published`) asks the same host whether it was merged,
+  dated the day it was merged. `repoHost` (where a remote lives) and
+  `repoTokens` are exported; a repository function's `token` takes one
+  token per host (a string is still GitHub's).
+- A fix the daily run sends to the repository uses the tokens a caller
+  gives in `runScheduled`'s `publish.credentials`, as a piece does; it
+  read only `GITHUB_TOKEN` from the environment before.
 - A piece that's live isn't sent to WordPress or Webflow again: the update
   would have turned the post back into a draft there, taking the page off
   the site. `publish` says so; change it there, or start a change from

@@ -8,7 +8,7 @@ import { noindexOf } from "../audit/page.ts";
 import { latestCrawl } from "../audit/store.ts";
 import { buildLlms } from "../llms/build.ts";
 import { allPublished } from "../publishing/publish.ts";
-import { repoSnapshot, sendChangesToRepo, type RepoChange, type RepoSnapshot } from "../publishing/repo.ts";
+import { repoSnapshot, repoTokens, sendChangesToRepo, type RepoChange, type RepoSnapshot, type RepoTokens } from "../publishing/repo.ts";
 import { readablePage } from "../safe-fetch.ts";
 import type { Fetcher } from "../site.ts";
 import { localDay } from "../tracking/run.ts";
@@ -205,6 +205,8 @@ export type MakeFixOptions = {
   suggest?: Suggest | null;
   /** Push the branch and open a draft pull request (the schedule's publish targets include repo). */
   push?: boolean;
+  /** The repository host's token for the pull request (a service's own); left out, the environment's. */
+  token?: RepoTokens;
   repoFetcher?: typeof fetch;
 };
 
@@ -518,7 +520,7 @@ export async function makeFix(workspace: string, options: MakeFixOptions & { id?
             "Merge when it looks right: the next audit checks that it worked.",
           ].join("\n"),
         },
-        token: process.env.GITHUB_TOKEN,
+        token: options.token ?? repoTokens(),
         fetcher: options.repoFetcher,
       });
       delivery = { kind: "pull request", file: "", pullRequest: sent.pullRequest?.url ?? sent.compareUrl ?? null, branch: sent.branch };

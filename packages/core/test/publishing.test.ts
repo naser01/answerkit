@@ -10,7 +10,7 @@ import { CmsError, publishToWebflow, publishToWordPress } from "../src/publishin
 import { crc32, draftDocx } from "../src/publishing/docx.ts";
 import { markdownToHtml, inlineHtml } from "../src/publishing/markdown.ts";
 import { firstHandFacts, loadPublish, markPublished, publishPiece, PublishBlocked, recheckDates, recheckStatus } from "../src/publishing/publish.ts";
-import { publishToRepo, repoConventions, RepoError } from "../src/publishing/repo.ts";
+import { publishToRepo, repoConventions, RepoError, repoHost, repoTokens } from "../src/publishing/repo.ts";
 import { canonicalFor, staticPage, staticPagePath } from "../src/publishing/static.ts";
 import { FileCheckStore } from "../src/tracking/file-store.ts";
 import { initWorkspace } from "../src/workspace/init.ts";
@@ -177,6 +177,84 @@ describe("the repository target", { skip: !hasGit }, () => {
         : new Response(JSON.stringify([{ html_url: "https://github.com/acme/site/pull/3", draft: true }]), { status: 200 })) as typeof fetch;
     const result = await publishToRepo({ repoPath: repo, base: "main", branch: "answerkit/z", page: PAGE, push: true, pullRequest: { title: "t", body: "b" }, token: "t", fetcher });
     assert.deepEqual(result.pullRequest, { url: "https://github.com/acme/site/pull/3", draft: true });
+  });
+
+  test("where a repository lives: GitHub, GitLab (nested groups, its own server) or Bitbucket; any other isn't asked", () => {
+    assert.deepEqual(repoHost("https://github.com/acme/site.git"), { host: "github", origin: "https://github.com", path: "acme/site" });
+    assert.deepEqual(repoHost("git@github.com:acme/site.git"), { host: "github", origin: "https://github.com", path: "acme/site" });
+    assert.deepEqual(repoHost("https://oauth2@gitlab.com/acme/web/site.git"), { host: "gitlab", origin: "https://gitlab.com", path: "acme/web/site" });
+    assert.deepEqual(repoHost("ssh://git@gitlab.acme.example:2222/team/site.git"), { host: "gitlab", origin: "https://gitlab.acme.example", path: "team/site" });
+    assert.deepEqual(repoHost("https://x-token-auth@bitbucket.org/acme/site"), { host: "bitbucket", origin: "https://bitbucket.org", path: "acme/site" });
+    for (const other of ["/srv/git/site.git", "C:\\repos\\site", "https://codeberg.org/acme/site.git", "https://github.com/acme/site/extra", "https://gitlab.com/acme/../site.git", "https://bitbucket.org/acme"]) {
+      assert.equal(repoHost(other), null, other);
+    }
+  });
+
+  test("GitLab: a draft merge request, found again if one is open; Bitbucket: a draft pull request; each with its own token", async () => {
+    const remote = fs.mkdtempSync(path.join(temp, "remote-hosts-"));
+    spawnSync("git", ["init", "-q", "--bare", remote]);
+    const hosted = (name: string, url: string) => {
+      const made = gitRepo(name, { "index.html": "x\n" });
+      made.git("remote", "add", "origin", remote);
+      made.git("config", "remote.origin.url", url);
+      made.git("config", "remote.origin.pushurl", remote);
+      return made.repo;
+    };
+    const calls: { url: string; method: string; authorization: string | null; body: Record<string, unknown> | null }[] = [];
+    const respond = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    const fetcher = (async (input: string | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      const method = init.method ?? "GET";
+      calls.push({ url, method, authorization: new Headers(init.headers).get("authorization"), body: init.body ? JSON.parse(String(init.body)) : null });
+      const project = "https://gitlab.com/api/v4/projects/acme%2Fweb%2Fsite/merge_requests";
+      if (url === project && method === "POST") {
+        return calls.filter((call) => call.url === project && call.method === "POST").length === 1
+          ? respond(201, { iid: 4, web_url: "https://gitlab.com/acme/web/site/-/merge_requests/4", draft: true })
+          : respond(409, { message: ["Another open merge request already exists for this source branch: !4"] });
+      }
+      if (url === `${project}?state=opened&source_branch=${encodeURIComponent("answerkit/lab-again")}`) return respond(200, [{ iid: 4, web_url: "https://gitlab.com/acme/web/site/-/merge_requests/4", draft: true }]);
+      if (url === "https://api.bitbucket.org/2.0/repositories/acme/site/pullrequests" && method === "POST") return respond(201, { id: 9, draft: true, links: { html: { href: "https://bitbucket.org/acme/site/pull-requests/9" } } });
+      return respond(404, { message: "not here" });
+    }) as typeof fetch;
+    const tokens = { github: "site-github", gitlab: "site-gitlab", bitbucket: "site-bitbucket" };
+
+    const lab = hosted("lab", "https://gitlab.com/acme/web/site.git");
+    const merge = await publishToRepo({ repoPath: lab, base: "main", branch: "answerkit/lab", page: PAGE, push: true, pullRequest: { title: "Draft: Pricing", body: "For review." }, token: tokens, fetcher });
+    assert.deepEqual(merge.pullRequest, { url: "https://gitlab.com/acme/web/site/-/merge_requests/4", draft: true });
+    assert.deepEqual(calls[0].body, { source_branch: "answerkit/lab", target_branch: "main", title: "Draft: Pricing", description: "For review.", remove_source_branch: true });
+    assert.equal(calls[0].authorization, "Bearer site-gitlab");
+    assert.match(merge.compareUrl!, /^https:\/\/gitlab\.com\/acme\/web\/site\/-\/merge_requests\/new\?merge_request%5Bsource_branch%5D=answerkit%2Flab/);
+    // A fix's title gets GitLab's draft mark; sent again, the open one is pointed at.
+    const again = await publishToRepo({ repoPath: lab, base: "main", branch: "answerkit/lab-again", page: PAGE, push: true, pullRequest: { title: "Fix: titles", body: "b" }, token: tokens, fetcher });
+    assert.equal(calls.filter((call) => call.method === "POST").at(-1)!.body!.title, "Draft: Fix: titles");
+    assert.deepEqual(again.pullRequest, { url: "https://gitlab.com/acme/web/site/-/merge_requests/4", draft: true });
+
+    const bucket = hosted("bucket", "https://bitbucket.org/acme/site.git");
+    const pull = await publishToRepo({ repoPath: bucket, base: "main", branch: "answerkit/bucket", page: PAGE, push: true, pullRequest: { title: "Draft: Pricing", body: "For review." }, token: tokens, fetcher });
+    assert.deepEqual(pull.pullRequest, { url: "https://bitbucket.org/acme/site/pull-requests/9", draft: true });
+    const sentToBucket = calls.at(-1)!;
+    assert.deepEqual(sentToBucket.body, { title: "Draft: Pricing", description: "For review.", source: { branch: { name: "answerkit/bucket" } }, destination: { branch: { name: "main" } }, draft: true, close_source_branch: true });
+    assert.equal(sentToBucket.authorization, "Bearer site-bitbucket");
+    assert.ok(!calls.some((call) => call.url.includes("api.github.com")), "GitHub's API isn't asked");
+
+    // Without a token: pushed, with the link that opens it.
+    const bare = await publishToRepo({ repoPath: bucket, base: "main", branch: "answerkit/bucket-link", page: PAGE, push: true, pullRequest: { title: "t", body: "b" }, token: { github: "site-github" }, fetcher });
+    assert.equal(bare.pullRequest, null);
+    assert.match(bare.note!, /^Open the draft pull request from https:\/\/bitbucket\.org\/acme\/site\/pull-requests\/new\?source=answerkit%2Fbucket-link&dest=main \(or set BITBUCKET_TOKEN/);
+    // Refused: said, with the link.
+    const refusing = (async () => respond(403, { error: { message: "Your credentials lack one or more required privilege scopes." } })) as typeof fetch;
+    const refused = await publishToRepo({ repoPath: lab, base: "main", branch: "answerkit/lab-refused", page: PAGE, push: true, pullRequest: { title: "t", body: "b" }, token: tokens, fetcher: refusing });
+    assert.match(refused.note!, /^GitLab didn't open the merge request \(403: .*\)\. The token can't open merge requests here: it needs the api scope.*Open it from https:\/\/gitlab\.com\//);
+  });
+
+  test("each host's token: those given are the only ones used, else the environment's", () => {
+    Object.assign(process.env, { GITHUB_TOKEN: "env-github", GITLAB_TOKEN: "env-gitlab", BITBUCKET_TOKEN: "env-bitbucket", BITBUCKET_EMAIL: "owner@acme.example" });
+    try {
+      assert.deepEqual(repoTokens(), { github: "env-github", gitlab: "env-gitlab", bitbucket: "env-bitbucket", bitbucketEmail: "owner@acme.example" });
+      assert.deepEqual(repoTokens({ gitlab: { token: "site-gitlab" } }), { github: undefined, gitlab: "site-gitlab", bitbucket: undefined });
+    } finally {
+      for (const name of ["GITHUB_TOKEN", "GITLAB_TOKEN", "BITBUCKET_TOKEN", "BITBUCKET_EMAIL"]) delete process.env[name];
+    }
   });
 
   test("pushes, and opens a draft pull request (or an ordinary one where drafts aren't allowed)", async () => {

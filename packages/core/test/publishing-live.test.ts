@@ -258,6 +258,58 @@ describe("finding live pages", () => {
     assert.ok(calls.every((call) => call.authorization === "Bearer site-github"));
   });
 
+  test("GitLab and Bitbucket: a merged request's page is live from the day it was merged; open, closed and declined ones wait", async () => {
+    const titles = [TITLE, "What does a bookkeeper do for a shop?", "Do I need a bookkeeper for Etsy?", "Is bookkeeping software enough?", "When should a shop hire an accountant?"];
+    const { dir, pieces } = workspace("repo-hosts", titles);
+    const [mergedLab, closedLab, mergedBucket, declined, branchOnly] = pieces;
+    const record = (id: string, file: string, pullRequest: string | null, compareUrl: string) => ({ at: "2026-12-15T10:00:00.000Z", branch: `answerkit/${id}`, base: "main", file, commit: "abc123", pushed: true, pullRequest: pullRequest ? { url: pullRequest, draft: true } : null, compareUrl, note: null });
+    const labNew = "https://gitlab.com/acme/web/site/-/merge_requests/new?merge_request%5Bsource_branch%5D=x&merge_request%5Btarget_branch%5D=main";
+    const bucketNew = "https://bitbucket.org/acme/site/pull-requests/new?source=x&dest=main";
+    sent(dir, mergedLab.id, { repo: record(mergedLab.id, "public/guides/piece-0/index.html", "https://gitlab.com/acme/web/site/-/merge_requests/4", labNew) });
+    sent(dir, closedLab.id, { repo: record(closedLab.id, "public/guides/piece-1/index.html", "https://gitlab.com/acme/web/site/-/merge_requests/5", labNew) });
+    sent(dir, mergedBucket.id, { repo: record(mergedBucket.id, "public/guides/piece-2/index.html", "https://bitbucket.org/acme/site/pull-requests/9", bucketNew) });
+    sent(dir, declined.id, { repo: record(declined.id, "public/guides/piece-3/index.html", "https://bitbucket.org/acme/site/pull-requests/10", bucketNew) });
+    // Pushed without a request (no token then): merged once its file is on the base branch.
+    sent(dir, branchOnly.id, { repo: record(branchOnly.id, "public/guides/piece-4/index.html", null, bucketNew) });
+    const calls: Call[] = [];
+    const apiFetcher = apis(
+      {
+        "https://gitlab.com/api/v4/projects/acme%2Fweb%2Fsite/merge_requests/4": { iid: 4, state: "merged", merged_at: "2026-12-19T09:00:00.000Z" },
+        "https://gitlab.com/api/v4/projects/acme%2Fweb%2Fsite/merge_requests/5": { iid: 5, state: "closed", merged_at: null },
+        "https://api.bitbucket.org/2.0/repositories/acme/site/pullrequests/9": { id: 9, state: "MERGED", closed_on: "2026-12-20T11:00:00.000000+00:00", updated_on: "2026-12-21T08:00:00.000000+00:00" },
+        "https://api.bitbucket.org/2.0/repositories/acme/site/pullrequests/10": { id: 10, state: "DECLINED", closed_on: "2026-12-20T11:00:00.000000+00:00" },
+        "https://api.bitbucket.org/2.0/repositories/acme/site/src/main/public/guides/piece-4/index.html": { path: "public/guides/piece-4/index.html" },
+      },
+      calls,
+    );
+    const given = { gitlab: { token: "site-gitlab" }, bitbucket: { token: "site-bitbucket" } };
+    const fetcher = pages(Object.fromEntries([0, 2, 4].map((index) => [`${SITE}/guides/piece-${index}/`, articlePage(titles[index])])));
+    const found = await findLive(dir, { credentials: given, apiFetcher, fetcher, now: tuesday });
+    const byPiece = Object.fromEntries(found.map((item) => [item.piece, item]));
+    assert.deepEqual([byPiece[mergedLab.id].outcome, byPiece[mergedLab.id].url, loadPublish(dir, mergedLab.id)!.live!.date], ["live", `${SITE}/guides/piece-0/`, "2026-12-19"]);
+    assert.deepEqual([byPiece[closedLab.id].outcome, byPiece[closedLab.id].note], ["waiting", "the merge request was closed without merging"]);
+    assert.deepEqual([byPiece[mergedBucket.id].outcome, loadPublish(dir, mergedBucket.id)!.live!.date], ["live", "2026-12-20"], "merged on the day it closed, not when it was last touched");
+    assert.deepEqual([byPiece[declined.id].outcome, byPiece[declined.id].note], ["waiting", "the pull request was closed without merging"]);
+    assert.equal(byPiece[branchOnly.id].outcome, "live");
+    assert.ok(calls.filter((call) => call.url.startsWith("https://gitlab.com/")).every((call) => call.authorization === "Bearer site-gitlab"));
+    assert.ok(calls.filter((call) => call.url.startsWith("https://api.bitbucket.org/")).every((call) => call.authorization === "Bearer site-bitbucket"));
+    assert.ok(calls.every((call) => /^https:\/\/(gitlab\.com|api\.bitbucket\.org)\//.test(call.url)), "GitHub isn't asked about them");
+
+    // From the environment when none are given; an Atlassian API token signs in with the account's email.
+    const { dir: other, pieces: more } = workspace("repo-hosts-env", [TITLE]);
+    sent(other, more[0].id, { repo: record(more[0].id, "public/guides/piece-0/index.html", "https://bitbucket.org/acme/site/pull-requests/11", bucketNew) });
+    Object.assign(process.env, { BITBUCKET_TOKEN: "env-bitbucket", BITBUCKET_EMAIL: "owner@acme.example" });
+    try {
+      const envCalls: Call[] = [];
+      const waiting = await findLive(other, { apiFetcher: apis({ "https://api.bitbucket.org/2.0/repositories/acme/site/pullrequests/11": { id: 11, state: "OPEN" } }, envCalls), fetcher: pages({}), now: tuesday });
+      assert.deepEqual([waiting[0].outcome, waiting[0].note], ["waiting", "the pull request isn't merged yet"]);
+      assert.equal(envCalls[0].authorization, `Basic ${Buffer.from("owner@acme.example:env-bitbucket").toString("base64")}`);
+    } finally {
+      delete process.env.BITBUCKET_TOKEN;
+      delete process.env.BITBUCKET_EMAIL;
+    }
+  });
+
   test("a repository's Markdown post: found in the sitemap, or where the crawl's other posts are", async () => {
     const { dir, pieces } = workspace("repo-markdown", [TITLE, "What does a bookkeeper do for a shop?"]);
     const [inSitemap, inCrawl] = pieces;

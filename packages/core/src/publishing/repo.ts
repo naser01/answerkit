@@ -297,10 +297,42 @@ export type RepoPublish = {
 /** A PNG copy for a Markdown post, with what it shows. */
 export type RepoImage = { file: string; kind: "cover" | "chart"; alt: string; table?: number; png: Buffer; pngName: string };
 
-function githubRepo(remote: string) {
-  const match = remote.match(/github\.com[:/]([^/]+)\/([^/\s]+?)(?:\.git)?\/?$/i);
-  return match ? { owner: match[1], repo: match[2] } : null;
+/** Where a repository lives: GitHub, GitLab (gitlab.com, or a server named gitlab.*) or Bitbucket Cloud, with its path there. */
+export type RepoHost = { host: "github" | "gitlab" | "bitbucket"; origin: string; path: string };
+
+/** The host of a remote's address (https or ssh); null for any other (a folder, another git host). */
+export function repoHost(remote: string): RepoHost | null {
+  const match = remote.trim().match(/^(?:(?:https?|ssh|git):\/\/)?(?:[^@/\s]+@)?([A-Za-z0-9.-]+\.[A-Za-z]{2,})(?::\d+)?[:/]+(.+?)(?:\.git)?\/*$/);
+  if (!match) return null;
+  const name = match[1].toLowerCase();
+  const parts = match[2].split("/").filter(Boolean);
+  if (parts.some((part) => part === "." || part === ".." || !/^[\w.~-]+$/.test(part))) return null;
+  const path = parts.join("/");
+  if (name === "github.com" && parts.length === 2) return { host: "github", origin: "https://github.com", path };
+  if (name === "bitbucket.org" && parts.length === 2) return { host: "bitbucket", origin: "https://bitbucket.org", path };
+  if ((name === "gitlab.com" || name.startsWith("gitlab.")) && parts.length >= 2) return { host: "gitlab", origin: `https://${name}`, path };
+  return null;
 }
+
+/** A token for each git host the kit opens pull requests (merge requests on GitLab) on. */
+export type RepoTokens = { github?: string; gitlab?: string; bitbucket?: string; /** With an Atlassian API token: the account's email (Basic sign-in); else the token is sent as a bearer token. */ bitbucketEmail?: string };
+
+type GivenTokens = { github?: { token: string } | null; gitlab?: { token: string } | null; bitbucket?: { token: string } | null } | null | undefined;
+
+/**
+ * Each host's token: those a caller gives (a service publishing for many
+ * sites; then the only ones used), else GITHUB_TOKEN, GITLAB_TOKEN and
+ * BITBUCKET_TOKEN (with BITBUCKET_EMAIL for an Atlassian API token) from
+ * the environment.
+ */
+export function repoTokens(given?: GivenTokens): RepoTokens {
+  if (given) return { github: given.github?.token || undefined, gitlab: given.gitlab?.token || undefined, bitbucket: given.bitbucket?.token || undefined };
+  const env = (name: string) => process.env[name]?.trim() || undefined;
+  return { github: env("GITHUB_TOKEN"), gitlab: env("GITLAB_TOKEN"), bitbucket: env("BITBUCKET_TOKEN"), bitbucketEmail: env("BITBUCKET_EMAIL") };
+}
+
+/** A token given as a string is GitHub's (as before GitLab and Bitbucket). */
+const asTokens = (token: string | RepoTokens | undefined): RepoTokens => (typeof token === "string" ? { github: token || undefined } : (token ?? {}));
 
 /** Creates the branch and commit in a temporary worktree, then (if asked) pushes and opens a draft pull request. */
 export async function publishToRepo(params: {
@@ -311,7 +343,8 @@ export async function publishToRepo(params: {
   page: { title: string; description: string; slug: string; date: string; body: string; heading: string | null };
   push: boolean;
   pullRequest: { title: string; body: string };
-  token?: string;
+  /** The host's token (a string is GitHub's), for the pull request (a merge request on GitLab). */
+  token?: string | RepoTokens;
   fetcher?: typeof fetch;
   /** This piece already went to this branch: use it as it is (to push it, or open its pull request). */
   reuse?: boolean;
@@ -427,13 +460,24 @@ function commitOnBranch(root: string, branch: string, startPoint: string, files:
   }
 }
 
-/** Opens the draft pull request for a pushed branch: through GitHub's API with a token, else GitHub's gh, else a link to open it. */
-async function openPullRequest(root: string, base: string, branch: string, pushed: boolean, pullRequest: { title: string; body: string }, token?: string, fetcher?: typeof fetch) {
-  const params = { branch, token, fetcher };
+type Opened = { opened: RepoPublish["pullRequest"]; compareUrl: string | null; note: string | null };
+
+/**
+ * Opens the draft pull request for a pushed branch: on GitHub through its
+ * API with a token, else GitHub's gh, else a link to open it; on GitLab a
+ * draft merge request, and on Bitbucket a draft pull request, through
+ * their APIs with a token, else a link.
+ */
+async function openPullRequest(root: string, base: string, branch: string, pushed: boolean, pullRequest: { title: string; body: string }, token?: string | RepoTokens, fetcher?: typeof fetch): Promise<Opened> {
+  const tokens = asTokens(token);
+  const params = { branch, token: tokens.github, fetcher };
   let opened: RepoPublish["pullRequest"] = null;
   let compareUrl: string | null = null;
   let note: string | null = null;
-  const github = githubRepo(out(git(root, ["remote", "get-url", "origin"])));
+  const remote = repoHost(out(git(root, ["remote", "get-url", "origin"])));
+  if (pushed && remote?.host === "gitlab") return openMergeRequest(remote, base, branch, pullRequest, tokens.gitlab, fetcher ?? fetch);
+  if (pushed && remote?.host === "bitbucket") return openBitbucketPullRequest(remote, base, branch, pullRequest, tokens, fetcher ?? fetch);
+  const github = remote?.host === "github" ? { owner: remote.path.split("/")[0], repo: remote.path.split("/")[1] } : null;
   if (pushed && github) {
     compareUrl = `https://github.com/${github.owner}/${github.repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(params.branch)}?expand=1`;
     if (params.token) {
@@ -477,11 +521,89 @@ async function openPullRequest(root: string, base: string, branch: string, pushe
       note = `Open the draft pull request from ${compareUrl} (or set GITHUB_TOKEN, or install GitHub's gh, for Answerkit to open it).`;
     }
   } else if (pushed) {
-    note = "Pushed. This remote isn't on GitHub: open the pull request (or merge request) on your git host.";
+    note = "Pushed. This remote isn't on GitHub, GitLab or Bitbucket: open the pull request (or merge request) on your git host.";
   } else {
     note = `Committed on ${params.branch}, not pushed. Push it with --push, or: git -C "${root}" push -u origin ${params.branch}`;
   }
   return { opened, compareUrl, note };
+}
+
+const answerOf = async (response: Response) => {
+  const text = await response.text().catch(() => "");
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+};
+const messageOf = (body: unknown) => {
+  const value = (body as { message?: unknown; error?: { message?: unknown } } | null)?.message ?? (body as { error?: { message?: unknown } } | null)?.error?.message;
+  return (Array.isArray(value) ? value.join("; ") : typeof value === "string" ? value : value ? JSON.stringify(value) : "no reason given").slice(0, 300);
+};
+/** GitLab shows "Draft:" at the start of a title as a draft. */
+const draftTitle = (title: string) => (/^draft:/i.test(title) ? title : `Draft: ${title}`);
+
+/** A draft merge request on GitLab (its API), or the link to open one. */
+async function openMergeRequest(remote: RepoHost, base: string, branch: string, pullRequest: { title: string; body: string }, token: string | undefined, fetcher: typeof fetch): Promise<Opened> {
+  const compareUrl = `${remote.origin}/${remote.path}/-/merge_requests/new?${new URLSearchParams({ "merge_request[source_branch]": branch, "merge_request[target_branch]": base })}`;
+  if (!token) return { opened: null, compareUrl, note: `Open the draft merge request from ${compareUrl} (or set GITLAB_TOKEN for Answerkit to open it).` };
+  const api = `${remote.origin}/api/v4/projects/${encodeURIComponent(remote.path)}/merge_requests`;
+  const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+  const response = await fetcher(api, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ source_branch: branch, target_branch: base, title: draftTitle(pullRequest.title), description: pullRequest.body, remove_source_branch: true }),
+  });
+  const body = (await answerOf(response)) as { web_url?: string } | null;
+  if (response.ok && body?.web_url) return { opened: { url: body.web_url, draft: true }, compareUrl, note: null };
+  if (response.status === 409 || /already exists/i.test(JSON.stringify(body))) {
+    // Sent before: point at the merge request that's open.
+    const open = await fetcher(`${api}?state=opened&source_branch=${encodeURIComponent(branch)}`, { headers });
+    const list = (await answerOf(open)) as { web_url?: string; draft?: boolean }[] | null;
+    if (open.ok && Array.isArray(list) && list[0]?.web_url) return { opened: { url: list[0].web_url, draft: list[0].draft !== false }, compareUrl, note: null };
+  }
+  const hint =
+    response.status === 401
+      ? " The token wasn't accepted (expired or revoked)."
+      : response.status === 403
+        ? " The token can't open merge requests here: it needs the api scope and Developer access or more."
+        : response.status === 404
+          ? " The token can't see this project."
+          : "";
+  return { opened: null, compareUrl, note: `GitLab didn't open the merge request (${response.status}: ${messageOf(body)}).${hint} Open it from ${compareUrl}` };
+}
+
+/** A draft pull request on Bitbucket Cloud (its API), or the link to open one. */
+async function openBitbucketPullRequest(remote: RepoHost, base: string, branch: string, pullRequest: { title: string; body: string }, tokens: RepoTokens, fetcher: typeof fetch): Promise<Opened> {
+  const compareUrl = `https://bitbucket.org/${remote.path}/pull-requests/new?${new URLSearchParams({ source: branch, dest: base })}`;
+  if (!tokens.bitbucket) return { opened: null, compareUrl, note: `Open the draft pull request from ${compareUrl} (or set BITBUCKET_TOKEN for Answerkit to open it).` };
+  const api = `https://api.bitbucket.org/2.0/repositories/${remote.path}/pullrequests`;
+  const authorization = tokens.bitbucketEmail ? `Basic ${Buffer.from(`${tokens.bitbucketEmail}:${tokens.bitbucket}`).toString("base64")}` : `Bearer ${tokens.bitbucket}`;
+  const headers = { Authorization: authorization, Accept: "application/json" };
+  const response = await fetcher(api, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ title: pullRequest.title, description: pullRequest.body, source: { branch: { name: branch } }, destination: { branch: { name: base } }, draft: true, close_source_branch: true }),
+  });
+  const body = (await answerOf(response)) as { links?: { html?: { href?: string } }; draft?: boolean } | null;
+  if (response.ok && body?.links?.html?.href) return { opened: { url: body.links.html.href, draft: body.draft !== false }, compareUrl, note: null };
+  if (response.status === 400 || response.status === 409) {
+    // Sent before: point at the pull request that's open from this branch.
+    const query = encodeURIComponent(`source.branch.name="${branch}" AND state="OPEN"`);
+    const open = await fetcher(`${api}?q=${query}`, { headers });
+    const list = (await answerOf(open)) as { values?: { links?: { html?: { href?: string } }; draft?: boolean }[] } | null;
+    const found = open.ok ? list?.values?.[0] : undefined;
+    if (found?.links?.html?.href) return { opened: { url: found.links.html.href, draft: found.draft !== false }, compareUrl, note: null };
+  }
+  const hint =
+    response.status === 401
+      ? " The token wasn't accepted (expired or revoked)."
+      : response.status === 403
+        ? " The token can't open pull requests here: it needs Pull requests: write."
+        : response.status === 404
+          ? " The token can't see this repository."
+          : "";
+  return { opened: null, compareUrl, note: `Bitbucket didn't open the pull request (${response.status}: ${messageOf(body)}).${hint} Open it from ${compareUrl}` };
 }
 
 /** The repository as its base branch has it: its files, and each file's text there (not the owner's checkout, which may differ). */
@@ -531,7 +653,7 @@ export async function sendChangesToRepo(params: {
   message: string;
   push: boolean;
   pullRequest: { title: string; body: string };
-  token?: string;
+  token?: string | RepoTokens;
   fetcher?: typeof fetch;
 }) {
   const { root, base, startPoint } = resolveRepo(params.repoPath, params.base);
@@ -611,7 +733,7 @@ export async function updateFilesInRepo(params: {
   direct?: boolean;
   push: boolean;
   pullRequest: { title: string; body: string };
-  token?: string;
+  token?: string | RepoTokens;
   fetcher?: typeof fetch;
 }): Promise<RepoUpdate> {
   const first = resolveRepo(params.repoPath, params.base);

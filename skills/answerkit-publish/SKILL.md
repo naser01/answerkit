@@ -46,7 +46,8 @@ questions and re-checked.
    note the command gives about an image that didn't (see Images in
    [references/targets.md](references/targets.md)).
 4. **When it's live:** the daily run finds it (WordPress or Webflow says
-   it's published, or GitHub says the pull request was merged, and the
+   it's published, or GitHub, GitLab or Bitbucket says the pull request
+   was merged, and the
    page shows the article); `npx answerkit published` looks now. A page
    it can't find, or one live somewhere it wasn't sent:
    `npx answerkit published <piece> --url <address>`. Either way the plan

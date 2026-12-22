@@ -9,7 +9,7 @@ import { latestCrawl } from "../audit/store.ts";
 import { servedFolder } from "../fixes/site-files.ts";
 import { allPublished } from "../publishing/publish.ts";
 import type { CrawlResult } from "../audit/crawl.ts";
-import { RepoError, updateFilesInRepo, type RepoFile, type RepoSnapshot, type RepoUpdate } from "../publishing/repo.ts";
+import { RepoError, repoTokens, updateFilesInRepo, type RepoFile, type RepoTokens, type RepoSnapshot, type RepoUpdate } from "../publishing/repo.ts";
 import type { Settings } from "../workspace/formats.ts";
 import { loadWorkspace } from "../workspace/load.ts";
 import { buildLlms, checkLlmsLinks, LLMS_DIR, LLMS_FILES, llmsChanges, saveLlms, siteRepository, type LinkCheck, type LlmsBuild, type LlmsChanges } from "./build.ts";
@@ -132,7 +132,8 @@ export type RefreshOptions = {
   send?: boolean;
   /** Push the branch (or the base branch, with `send: auto`) and open the pull request. */
   push?: boolean;
-  token?: string;
+  /** The repository host's token (a string is GitHub's); left out, GITHUB_TOKEN, GITLAB_TOKEN or BITBUCKET_TOKEN from the environment. */
+  token?: string | RepoTokens;
   repoFetcher?: typeof fetch;
   /** The WordPress sign-in (a user and an application password); left out, WORDPRESS_USER and WORDPRESS_APP_PASSWORD from the environment. */
   wordpress?: { user: string; password: string } | null;
@@ -356,7 +357,7 @@ export async function refreshLlms(workspace: string, options: RefreshOptions = {
           direct: choice.send === "auto" && live?.mode !== "install",
           push: Boolean(options.push),
           pullRequest,
-          token: options.token ?? process.env.GITHUB_TOKEN,
+          token: options.token ?? repoTokens(),
           fetcher: options.repoFetcher,
         });
       } catch (error) {

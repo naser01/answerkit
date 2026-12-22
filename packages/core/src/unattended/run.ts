@@ -37,6 +37,7 @@ import { llmsDue, refreshLlms } from "../llms/send.ts";
 import { makeFix, syncFixes, type Suggest } from "../fixes/fixes.ts";
 import { fetchPage } from "../safe-fetch.ts";
 import { findLive } from "../publishing/live.ts";
+import { repoTokens } from "../publishing/repo.ts";
 import { offerLine } from "../hosted/offers.ts";
 import { detectColors, makeImages } from "../images/images.ts";
 import { DRAFT_FILE, pieceDir } from "../writing/pieces.ts";
@@ -524,6 +525,8 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
           fetcher: options.pageFetcher ?? fetchPage,
           suggest: options.suggest === undefined ? (model === "none" ? null : pageSuggester(model)) : options.suggest,
           push: schedule.publish.includes("repo"),
+          // Given sign-ins are the only ones used (a service running many sites), as when publishing.
+          ...(options.publish?.credentials ? { token: repoTokens(options.publish.credentials) } : {}),
           repoFetcher: options.publishFetcher,
         });
         if (!made) steps.push({ job: "fix", outcome: "skipped", detail: "nothing left to fix from the latest audit", spentUsd: 0 });
@@ -553,7 +556,7 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
         repoFetcher: options.publishFetcher,
         wordpressFetcher: options.publishFetcher,
         publicOnly: options.publicOnly,
-        ...(given ? { token: given.github?.token ?? "", wordpress: given.wordpress ?? null } : {}),
+        ...(given ? { token: repoTokens(given), wordpress: given.wordpress ?? null } : {}),
       });
       const links = refreshed.build.sections.reduce((sum, section) => sum + section.links.length, 0);
       const what = refreshed.changes.first ? "written" : refreshed.changes.added.length || refreshed.changes.removed.length ? `${refreshed.changes.added.length} added, ${refreshed.changes.removed.length} removed` : "no link changed";

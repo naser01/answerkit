@@ -32,13 +32,24 @@ publish:
 - The branch (`answerkit/<piece>`) is made in a temporary worktree, so the
   owner's checkout, branch and uncommitted work are never touched.
 - `--push` pushes the branch with the repository's own git credentials.
-  To open the pull request, set `GITHUB_TOKEN` in `.env` (a fine-grained
-  token with that repository under Repository access, and the
-  permissions Contents: read-only and Pull requests: read and write), or
-  install GitHub's `gh` and sign in; otherwise the command prints the
-  link to open it by hand. Private repositories on GitHub's free plan
-  can't have draft pull requests: the command then opens an ordinary one
-  titled "Draft:".
+  To open the pull request, set the token for where the repository
+  lives in `.env`; otherwise the command prints the link to open it by
+  hand:
+  - GitHub: `GITHUB_TOKEN` (a fine-grained token with that repository
+    under Repository access, and the permissions Contents: read-only and
+    Pull requests: read and write), or install GitHub's `gh` and sign in.
+    Private repositories on GitHub's free plan can't have draft pull
+    requests: the command then opens an ordinary one titled "Draft:".
+  - GitLab (gitlab.com, or a server whose name starts with `gitlab.`):
+    `GITLAB_TOKEN`, a project access token with the `api` scope and the
+    Developer role. It opens a merge request titled "Draft:", which
+    GitLab shows as a draft.
+  - Bitbucket Cloud: `BITBUCKET_TOKEN`, a repository access token with
+    Pull requests: write; or an Atlassian API token with
+    `BITBUCKET_EMAIL` (the account's email) beside it. It opens a draft
+    pull request.
+  The daily run (and `answerkit published`) asks the same host, with the
+  same token, whether it was merged.
 
 ## WordPress
 

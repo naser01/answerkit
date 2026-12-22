@@ -38,7 +38,7 @@ const ALLOWED = [/(^|\/)\.env\.example$/i];
 
 /** Text that looks like a key: the kit's own key names with a value, common token shapes, private keys. */
 const SECRET = [
-  /\b(OPENAI_API_KEY|OPENROUTER_API_KEY|DATAFORSEO_PASSWORD|BING_WEBMASTER_API_KEY|GITHUB_TOKEN|WEBFLOW_API_TOKEN|WORDPRESS_APP_PASSWORD)\s*=\s*\S{8,}/,
+  /\b(OPENAI_API_KEY|OPENROUTER_API_KEY|DATAFORSEO_PASSWORD|BING_WEBMASTER_API_KEY|GITHUB_TOKEN|GITLAB_TOKEN|BITBUCKET_TOKEN|WEBFLOW_API_TOKEN|WORDPRESS_APP_PASSWORD)\s*=\s*\S{8,}/,
   /\bsk-(?:proj-|or-v1-)?[A-Za-z0-9_-]{20,}/,
   /\bgh[pousr]_[A-Za-z0-9]{30,}/,
   /\bgithub_pat_[A-Za-z0-9_]{30,}/,

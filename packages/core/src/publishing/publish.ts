@@ -16,7 +16,7 @@ import { DRAFT_FILE, pieceDir, readComments } from "../writing/pieces.ts";
 import { publishToWebflow, publishToWordPress, webflowFigure, wordPressFigure, type CmsImage, type PlacedImage, type SentImage } from "./cms.ts";
 import { draftDocx } from "./docx.ts";
 import { markdownToHtml } from "./markdown.ts";
-import { publishToRepo } from "./repo.ts";
+import { publishToRepo, repoTokens } from "./repo.ts";
 import { canonicalFor, staticPage, staticPagePath } from "./static.ts";
 import { figureHtml, outgoingImages, type OutgoingImage } from "../images/images.ts";
 
@@ -190,6 +190,9 @@ async function baselineFor(workspace: string, piece: Piece): Promise<PublishReco
  */
 export type PublishCredentials = {
   github?: { token: string } | null;
+  /** For a repository on GitLab (its merge requests) or Bitbucket Cloud. */
+  gitlab?: { token: string } | null;
+  bitbucket?: { token: string } | null;
   wordpress?: { user: string; password: string } | null;
   webflow?: { token: string } | null;
 };
@@ -337,7 +340,7 @@ export async function publishPiece(workspace: string, id: string, target: Target
             .filter((line) => line !== "")
             .join("\n"),
         },
-        token: given ? (given.github?.token ?? undefined) : process.env.GITHUB_TOKEN,
+        token: repoTokens(given),
         fetcher: options.fetcher,
         // Sent before to this branch: reuse it (to push it, or open its pull request).
         reuse: existing?.targets.repo?.branch === `answerkit/${id}`.slice(0, 80),

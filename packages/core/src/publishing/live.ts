@@ -268,11 +268,70 @@ async function askWebflow(sent: Record<string, unknown>, asking: Asking): Promis
 /** owner/name, from the pull request's or the comparison's address on GitHub. */
 const githubRepo = (url: unknown) => (typeof url === "string" ? url.match(/^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(?:pull\/(\d+)|compare\/)/) : null);
 
+/** A merge request on GitLab (its server, project path and number), from its address or the address that opens one. */
+const gitlabRequest = (url: unknown) => (typeof url === "string" ? url.match(/^(https:\/\/[A-Za-z0-9.-]+)\/([\w.~-]+(?:\/[\w.~-]+)+?)\/-\/merge_requests\/(\d+|new\b)/) : null);
+/** A pull request on Bitbucket Cloud (workspace, repository and number), from its address or the address that opens one. */
+const bitbucketRequest = (url: unknown) => (typeof url === "string" ? url.match(/^https:\/\/bitbucket\.org\/([\w.~-]+)\/([\w.~-]+)\/pull-requests\/(\d+|new\b)/) : null);
+
+/** The repository's file on its base branch: whether a branch pushed without a request was merged. */
+async function fileOnBase(sent: Record<string, unknown>, ask: (route: string) => Promise<Response>, host: string, route: (file: string, base: string) => string): Promise<Answer | null> {
+  if (typeof sent.file !== "string" || typeof sent.base !== "string") return { state: "unknown", from: "repo", note: "the file sent wasn't kept" };
+  const response = await ask(route(sent.file, sent.base));
+  if (response.status === 404) return { state: "waiting", from: "repo", note: `the branch isn't merged into ${sent.base} yet` };
+  if (!response.ok) return { state: "unknown", from: "repo", note: `${host} answered ${response.status} about the file` };
+  return null;
+}
+
+async function askGitLab(match: RegExpMatchArray, sent: Record<string, unknown>, asking: Asking): Promise<Answer> {
+  const [, origin, project, number] = match;
+  const token = asking.credentials ? asking.credentials.gitlab?.token : process.env.GITLAB_TOKEN;
+  const get = (route: string) =>
+    asking.apiFetcher(`${origin}/api/v4/projects/${encodeURIComponent(project)}${route}`, { headers: { Accept: "application/json", "User-Agent": "answerkit", ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+  let merged: string | null = null;
+  if (number !== "new") {
+    const response = await get(`/merge_requests/${number}`);
+    if (!response.ok) return { state: "unknown", from: "repo", note: `GitLab answered ${response.status} about the merge request` };
+    const request = await jsonOf(response);
+    if (request.state !== "merged") return { state: "waiting", from: "repo", note: request.state === "closed" ? "the merge request was closed without merging" : "the merge request isn't merged yet" };
+    merged = dayOf(request.merged_at);
+  } else {
+    const waiting = await fileOnBase(sent, get, "GitLab", (file, base) => `/repository/files/${encodeURIComponent(file)}?ref=${encodeURIComponent(base)}`);
+    if (waiting) return waiting;
+  }
+  return { state: "published", from: "repo", urls: await repoAddresses(sent, asking), date: merged, note: "merged" };
+}
+
+async function askBitbucket(match: RegExpMatchArray, sent: Record<string, unknown>, asking: Asking): Promise<Answer> {
+  const [, workspace, repository, number] = match;
+  const token = asking.credentials ? asking.credentials.bitbucket?.token : process.env.BITBUCKET_TOKEN;
+  const email = asking.credentials ? undefined : process.env.BITBUCKET_EMAIL?.trim();
+  const authorization = token ? (email ? `Basic ${Buffer.from(`${email}:${token}`).toString("base64")}` : `Bearer ${token}`) : null;
+  const get = (route: string) =>
+    asking.apiFetcher(`https://api.bitbucket.org/2.0/repositories/${workspace}/${repository}${route}`, { headers: { Accept: "application/json", "User-Agent": "answerkit", ...(authorization ? { Authorization: authorization } : {}) } });
+  let merged: string | null = null;
+  if (number !== "new") {
+    const response = await get(`/pullrequests/${number}`);
+    if (!response.ok) return { state: "unknown", from: "repo", note: `Bitbucket answered ${response.status} about the pull request` };
+    const request = await jsonOf(response);
+    if (request.state !== "MERGED") return { state: "waiting", from: "repo", note: request.state === "DECLINED" || request.state === "SUPERSEDED" ? "the pull request was closed without merging" : "the pull request isn't merged yet" };
+    // closed_on: when it was merged (updated_on, for one merged before Bitbucket recorded it).
+    merged = dayOf(request.closed_on) ?? dayOf(request.updated_on);
+  } else {
+    const waiting = await fileOnBase(sent, get, "Bitbucket", (file, base) => `/src/${encodeURIComponent(base)}/${file.split("/").map(encodeURIComponent).join("/")}`);
+    if (waiting) return waiting;
+  }
+  return { state: "published", from: "repo", urls: await repoAddresses(sent, asking), date: merged, note: "merged" };
+}
+
 async function askRepo(sent: Record<string, unknown>, asking: Asking): Promise<Answer> {
   const pull = (sent.pullRequest as { url?: string } | null)?.url;
-  const match = githubRepo(pull) ?? githubRepo(sent.compareUrl);
   if (!sent.pushed && !pull) return { state: "waiting", from: "repo", note: "the branch hasn't been pushed to the repository yet" };
-  if (!match) return { state: "unknown", from: "repo", note: "only GitHub is asked whether a branch was merged; give the address once it's live" };
+  const gitlab = gitlabRequest(pull) ?? gitlabRequest(sent.compareUrl);
+  if (gitlab) return askGitLab(gitlab, sent, asking);
+  const bitbucket = bitbucketRequest(pull) ?? bitbucketRequest(sent.compareUrl);
+  if (bitbucket) return askBitbucket(bitbucket, sent, asking);
+  const match = githubRepo(pull) ?? githubRepo(sent.compareUrl);
+  if (!match) return { state: "unknown", from: "repo", note: "only GitHub, GitLab and Bitbucket are asked whether a branch was merged; give the address once it's live" };
   const [, owner, repo, number] = match;
   const token = asking.credentials ? asking.credentials.github?.token : process.env.GITHUB_TOKEN;
   const get = (route: string) =>
