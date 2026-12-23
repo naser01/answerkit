@@ -106,10 +106,19 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, (char
  * A title with each brand written the way its owner writes it: topics and
  * searches come in lower case, so "savvycal vs cal.com" becomes "SavvyCal
  * vs Cal.com". Only the letters' case changes; longer names go first, so
- * "Acuity Scheduling" wins over "Acuity".
+ * "Acuity Scheduling" wins over "Acuity", and of two spellings of one name
+ * (an alias "savvycal" and the name "SavvyCal") the first given wins.
  */
 export function brandSpelling(text: string, names: string[] = []) {
-  const known = [...new Set(names.map((name) => name.trim()).filter((name) => name.length >= 2))].sort((a, b) => b.length - a.length);
+  // Spellings that differ only in case are one name: the first given wins (the brand's own name comes before its aliases).
+  const seen = new Set<string>();
+  const known: string[] = [];
+  for (const name of names.map((item) => item.trim())) {
+    if (name.length < 2 || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    known.push(name);
+  }
+  known.sort((a, b) => b.length - a.length);
   let out = text;
   for (const name of known) {
     out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, "giu"), name);

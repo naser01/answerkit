@@ -231,6 +231,8 @@ ${body}
   test("plan titles write brand names as their owners do", () => {
     const names = ["SavvyCal", "Cal.com", "Calendly", "Acuity Scheduling", "Acuity"];
     assert.equal(brandSpelling("Savvycal vs cal.com", names), "SavvyCal vs Cal.com");
+    // An alias spelled in lower case doesn't undo the name's own spelling.
+    assert.equal(brandSpelling("savvycal vs cal.com", ["SavvyCal", "savvycal", "Cal.com"]), "SavvyCal vs Cal.com");
     assert.equal(brandSpelling("Savvycal vs acuity scheduling", names), "SavvyCal vs Acuity Scheduling");
     assert.equal(brandSpelling("Calendly alternative for apple calendar", names), "Calendly alternative for apple calendar");
     // A name inside another word is left alone.
