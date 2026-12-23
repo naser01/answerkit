@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 import { updatePiece } from "../src/planning/make.ts";
-import { loadPlan } from "../src/planning/plan.ts";
+import { loadPlan, savePlan } from "../src/planning/plan.ts";
 import { loadPublish, markPublished } from "../src/publishing/publish.ts";
 import { buildProof, proofMarkdown } from "../src/proof/proof.ts";
 import { FileCheckStore } from "../src/tracking/file-store.ts";
@@ -229,6 +229,26 @@ describe("when writing can't happen", () => {
     // Still due on the next writing day, not moved later by the plan's refresh.
     const monday = await runScheduled(dir, { ask, extract, writer: null, fetcher, now: at(14) });
     assert.equal(monday.steps.find((step) => step.job === "draft")?.piece, draft.piece);
+  });
+
+  test("a page that compares waits for the facts it needs; with them, it's written", async () => {
+    const dir = workspace("compares");
+    const { ask, extract } = assistants();
+    await runScheduled(dir, { ask, extract, writer: null, fetcher, now: at(7) });
+    // Every page of the plan a comparison, and the fact base with two sourced facts: none can present the business yet.
+    const plan = loadPlan(dir)!;
+    savePlan(dir, { ...plan, pieces: plan.pieces.map((piece) => (piece.kind === "new_page" ? { ...piece, format: "Comparison page" } : piece)) }, "");
+    const calls: { kind: string; piece: string }[] = [];
+    const waiting = await runScheduled(dir, { ask, extract, writer: writer(calls), fetcher, now: at(10) });
+    const step = waiting.steps.find((item) => item.job === "draft")!;
+    assert.equal(step.outcome, "skipped");
+    assert.match(step.detail, /waits? for facts: the fact base has 2 sourced facts about Acme Books, and a comparison needs 3/);
+    assert.equal(calls.length, 0, "nothing is written to fail the editor");
+    // A third sourced fact: the next writing day writes it.
+    fs.appendFileSync(path.join(dir, "facts.md"), "- Over 120 shops use Acme Books [source: owner interview]\n");
+    const written = await runScheduled(dir, { ask, extract, writer: writer(calls), fetcher, now: at(14) });
+    assert.ok(written.steps.some((item) => item.job === "draft" && item.outcome !== "skipped"), JSON.stringify(written.steps));
+    assert.ok(calls.some((call) => call.kind === "draft"));
   });
 
   test("the cap: writing that could go over it waits, and nothing is spent", async () => {

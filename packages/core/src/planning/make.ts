@@ -81,6 +81,7 @@ export async function makePlan(workspace: string, options: { now?: Date } = {}) 
       topics: loadTopics(workspace).topics,
       audit: auditRefreshes(latestAudit(workspace)?.result ?? null),
       searches: tracked ? searchesForPlan(tracked.dashboard.searches.rows, brandWords) : [],
+      names: [loaded.profile.name, ...loaded.profile.aliases, ...loaded.competitors.flatMap((competitor) => [competitor.name, ...competitor.aliases])],
     },
     { pace: loaded.settings.content, check: report?.check.id ?? previous?.basedOn.check ?? null, facts: current, now: options.now },
   );

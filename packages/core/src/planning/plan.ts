@@ -96,12 +96,32 @@ export type PlanInputs = {
   audit?: AuditRefresh[];
   /** Searches assistants ran where the site has nothing, or a page Google doesn't show for it (searchesForPlan). */
   searches?: AssistantSearch[];
+  /** Brand names as their owners write them (the business's, its competitors', and their other spellings), for titles. */
+  names?: string[];
 };
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, (character) => `\\${character}`);
+
+/**
+ * A title with each brand written the way its owner writes it: topics and
+ * searches come in lower case, so "savvycal vs cal.com" becomes "SavvyCal
+ * vs Cal.com". Only the letters' case changes; longer names go first, so
+ * "Acuity Scheduling" wins over "Acuity".
+ */
+export function brandSpelling(text: string, names: string[] = []) {
+  const known = [...new Set(names.map((name) => name.trim()).filter((name) => name.length >= 2))].sort((a, b) => b.length - a.length);
+  let out = text;
+  for (const name of known) {
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, "giu"), name);
+  }
+  return out;
+}
 
 type Candidate = Omit<Piece, "id" | "status" | "date" | "pinned" | "addedAt" | "updatedAt" | "research">;
 
 export function candidates(inputs: PlanInputs): Candidate[] {
   const out: Candidate[] = [];
+  const titled = (text: string) => brandSpelling(text, inputs.names);
   for (const gap of inputs.gaps) {
     if (gap.kind === "new_article") {
       out.push({
@@ -149,7 +169,7 @@ export function candidates(inputs: PlanInputs): Candidate[] {
     });
   }
   for (const topic of inputs.topics ?? []) {
-    const title = topic.keyword.charAt(0).toUpperCase() + topic.keyword.slice(1);
+    const title = titled(topic.keyword.charAt(0).toUpperCase() + topic.keyword.slice(1));
     // Evidence in words (Google suggests it, shown N times in Search Console, ...); numbers only where a source gave them.
     const why = `${topic.evidence}${topic.difficulty === null || topic.difficulty === undefined ? "" : `; difficulty ${topic.difficulty} of 100`}`;
     const ranks = topic.own ? (topic.own.rank ? `ranks #${topic.own.rank}` : "already shows for it") : "";
@@ -192,7 +212,7 @@ export function candidates(inputs: PlanInputs): Candidate[] {
       fingerprint: `ai-search:${item.query.toLowerCase().replace(/\s+/g, " ").trim()}`,
       kind: item.state === "page" && item.page ? "refresh" : "new_page",
       source: "ai-search",
-      title: item.state === "page" && item.page ? `Make ${where} answer “${item.query}”` : item.query.charAt(0).toUpperCase() + item.query.slice(1),
+      title: titled(item.state === "page" && item.page ? `Make ${where} answer “${item.query}”` : item.query.charAt(0).toUpperCase() + item.query.slice(1)),
       targetQuestions: [{ id: null, text: item.query }],
       format: item.state === "page" && item.page ? "Page improvement" : formatFor(null, item.query),
       reason: `AI assistants searched “${item.query}” in ${item.times} answers${asked}; ${item.detail}.`,

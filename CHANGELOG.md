@@ -543,6 +543,23 @@ and why, raises alerts and proposes the questions worth asking.
   against the monthly cap. `--track daily` (or days such as
   `monday,thursday`) quotes it first and changes only the `track:` line
   of answerkit.yaml, with `--yes`.
+- A comparison, an alternatives page or a "best for" guide must present
+  the business itself: the editor's new check fails one when the fact
+  base has fewer than three sourced facts, when the business has no
+  section of its own (a title naming it doesn't count), or when the draft
+  says the business can't be assessed or recommended. Such a page is
+  written to get the business named; without its facts it recommended the
+  competitors and left the business out. The three formats say so to the
+  writer, and their headers carry `compares: true`, which a format of
+  your own can set too.
+- The daily run doesn't write a page that compares while the fact base is
+  too thin to pass that check: it says the page waits for facts, writes
+  the day's other pieces instead, and writes it once the facts are there.
+- The editor's opening check names the question's words that the opening
+  leaves out, as written ("bookkeeping", "cost"), instead of listing the
+  short forms it compares ("bookkeep, onlin").
+- Plan titles write brand names the way the brand files do: a topic found
+  as "savvycal vs cal.com" is planned as "SavvyCal vs Cal.com".
 - For a service running the kit for other people: `loadView(..., {
   commands: false })` draws the report and its summary without the kit's
   commands (`npx answerkit ...`), for readers who never type them; and

@@ -13,6 +13,8 @@ import type { Block } from "./draft.ts";
  *   name: Comparison page
  *   words: [1200, 2500]
  *   requires: [table, faq]
+ *   compares: true      (optional: it compares or recommends options,
+ *                        so it must present the business from its facts)
  *   ---
  *   (guidance for the writer)
  *
@@ -25,7 +27,17 @@ export const BUILT_IN_FORMATS = fileURLToPath(new URL("../../templates/formats/"
 export const REQUIREMENTS = ["table", "steps", "faq", "options", "price", "checklist", "definitions"] as const;
 export type Requirement = (typeof REQUIREMENTS)[number];
 
-export type Format = { id: string; name: string; words: [number, number]; requires: Requirement[]; guide: string; file: string; custom: boolean };
+export type Format = {
+  id: string;
+  name: string;
+  words: [number, number];
+  requires: Requirement[];
+  /** It compares or recommends options (compares: true): it must then present the business itself, from its facts. */
+  compares: boolean;
+  guide: string;
+  file: string;
+  custom: boolean;
+};
 
 function readFormat(file: string, custom: boolean): Format | { error: string; file: string } {
   const text = fs.readFileSync(file, "utf8").replace(/^﻿/, "");
@@ -33,14 +45,15 @@ function readFormat(file: string, custom: boolean): Format | { error: string; fi
   if (!header) return { error: "has no header between --- lines", file };
   const doc = parseDocument(header[1]);
   if (doc.errors.length) return { error: `has a broken header: ${doc.errors[0].message.split("\n")[0]}`, file };
-  const meta = (doc.toJS() ?? {}) as { id?: unknown; name?: unknown; words?: unknown; requires?: unknown };
+  const meta = (doc.toJS() ?? {}) as { id?: unknown; name?: unknown; words?: unknown; requires?: unknown; compares?: unknown };
   const id = typeof meta.id === "string" && meta.id ? meta.id : path.basename(file, ".md");
   const words = Array.isArray(meta.words) && meta.words.length === 2 && meta.words.every((value) => Number.isInteger(value) && value > 0) ? (meta.words as [number, number]) : null;
   if (!words || words[0] > words[1]) return { error: "needs `words: [least, most]`", file };
   const requires = Array.isArray(meta.requires) ? meta.requires.map(String) : [];
   const unknown = requires.filter((item) => !(REQUIREMENTS as readonly string[]).includes(item));
   if (unknown.length) return { error: `requires ${unknown.join(", ")}, which the editor doesn't know (it knows ${REQUIREMENTS.join(", ")})`, file };
-  return { id, name: typeof meta.name === "string" ? meta.name : id, words, requires: requires as Requirement[], guide: text.slice(header[0].length).trim(), file, custom };
+  if (meta.compares !== undefined && typeof meta.compares !== "boolean") return { error: "`compares` is true or false", file };
+  return { id, name: typeof meta.name === "string" ? meta.name : id, words, requires: requires as Requirement[], compares: meta.compares === true, guide: text.slice(header[0].length).trim(), file, custom };
 }
 
 /** Every format: built in, then the workspace's own (which win on the same id). Broken custom files are reported, not fatal. */

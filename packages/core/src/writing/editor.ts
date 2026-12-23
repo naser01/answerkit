@@ -177,6 +177,51 @@ function checkClaims(draft: Draft, input: EditorInput): { check: EditorCheck; to
   };
 }
 
+/* ---------- The business, presented in a page that compares ---------- */
+
+/** How many sourced facts a page that compares or recommends needs, to present the business fairly. */
+export const BRAND_FACTS_NEEDED = 3;
+
+/** The facts with a source: what a page may state about the business. */
+export function sourcedFacts(facts: Fact[]) {
+  return facts.filter((fact) => fact.status === "sourced").length;
+}
+
+/** A sentence that says the business can't be assessed, recommended or compared: the page is then no use to it. */
+const CANT_PRESENT =
+  /\b(?:can(?:not|'t|’t)|could(?:n't|n’t| not)|unable to|isn't able to|is not able to)\s+(?:be\s+)?(?:assess|recommend|evaluat|verif|compar|review|rank|includ)|\bno (?:verified|confirmed|reliable)\s+(?:product|pricing|price|customer|use|facts?|information|details)/i;
+
+/**
+ * A comparison, an alternatives page or a "best for" guide is written to
+ * get the business named. It must present the business itself: from
+ * enough sourced facts, in a section of its own (or across the page), and
+ * without saying it can't be judged. Without the facts, the page would
+ * recommend the competitors and leave the business out.
+ */
+function checkBrandPresented(draft: Draft, input: EditorInput, format: Format): EditorCheck {
+  const name = input.profile.name;
+  const fails: EditorCheck["details"] = [];
+  const sourced = sourcedFacts(input.facts);
+  if (sourced < BRAND_FACTS_NEEDED) {
+    fails.push({
+      text: `the fact base has ${sourced} sourced fact${sourced === 1 ? "" : "s"}; a ${format.name.toLowerCase()} needs at least ${BRAND_FACTS_NEEDED} about ${name} (what it sells, its prices, why customers choose it) to present it. Add them to facts.md, each with its source`,
+    });
+  }
+  const brand = { name, aliases: input.profile.aliases };
+  // A section about it (the main title naming it doesn't present it), or enough of the page.
+  const inHeading = draft.blocks.some((block) => block.kind === "heading" && (block.level ?? 1) >= 2 && textNames(block.text, brand));
+  const paragraphs = draft.blocks.filter((block) => block.kind !== "heading" && block.kind !== "code" && textNames(block.text, brand)).length;
+  if (!inHeading && paragraphs < 2) {
+    fails.push({ text: `${name} isn't presented: give it a section of its own, with what the fact base says it offers` });
+  }
+  for (const sentence of sentences(draft.blocks)) {
+    if (textNames(sentence.text, brand) && CANT_PRESENT.test(sentence.text)) {
+      fails.push({ line: sentence.line, text: `it says ${name} can't be presented: add the facts it needs, or don't compare it. "${sentence.text.slice(0, 160)}"` });
+    }
+  }
+  return result("brand", `${name} is presented from its facts`, fails);
+}
+
 /* ---------- The rest ---------- */
 
 function isOwnUrl(url: string, profile: EditorInput["profile"]) {
@@ -284,9 +329,14 @@ export async function runEditor(input: EditorInput): Promise<Scorecard> {
       if (openingWords > 90) warns.push({ line: opening.line, text: `the opening is ${openingWords} words; give the direct answer in the first two or three sentences` });
       if (questions.length) {
         const terms = keywords(questions.join(" "));
-        const covered = terms.filter((term) => keywords(opening.text).includes(term));
+        const used = new Set(keywords(opening.text));
+        const covered = terms.filter((term) => used.has(term));
         if (terms.length && covered.length / terms.length < 0.4) {
-          warns.push({ line: opening.line, text: `the opening uses few of the question's words (${covered.join(", ") || "none"} of ${terms.join(", ")}); does it answer it directly?` });
+          const missing = questionWords(questions.join(" ")).filter((word) => !used.has(keywords(word)[0]));
+          warns.push({
+            line: opening.line,
+            text: `the opening doesn't use the question's own words (it leaves out ${listWords(missing)}): answer the question in its first sentence or two`,
+          });
         }
       }
     }
@@ -295,6 +345,8 @@ export async function runEditor(input: EditorInput): Promise<Scorecard> {
 
   const claims = checkClaims(draft, input);
   checks.push(claims.check, claims.toConfirm);
+
+  if (mode === "draft" && format?.compares && input.profile.name) checks.push(checkBrandPresented(draft, input, format));
 
   // Repeating the business's own pages, or another draft. A change to an existing page repeats it by design.
   if (mode === "draft") {
@@ -413,6 +465,28 @@ export async function runEditor(input: EditorInput): Promise<Scorecard> {
     humanReview: Boolean(meta.translation_of && !meta.reviewed_by),
     checks,
   };
+}
+
+/** The words of a question that carry its meaning, as written (each once): "Which tool lets clients pick a time?" → tool, clients, pick, time. */
+function questionWords(text: string) {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const word of text.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []) {
+    const key = keywords(word)[0];
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(word.replace(/['’]s$/, ""));
+  }
+  return out;
+}
+
+/** "a", "a and b", "a, b and c" (at most eight, then "and N more"). */
+function listWords(words: string[]) {
+  if (!words.length) return "most of them";
+  const shown = words.slice(0, 8).map((word) => `"${word}"`);
+  const more = words.length - shown.length;
+  if (more > 0) return `${shown.join(", ")} and ${more} more`;
+  return shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}`;
 }
 
 const pathOf = (url: string) => {

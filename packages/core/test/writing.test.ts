@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
-import { refreshPlan } from "../src/planning/plan.ts";
+import { brandSpelling, refreshPlan } from "../src/planning/plan.ts";
 import { savePlan } from "../src/planning/plan.ts";
 import { unifiedDiff } from "../src/writing/diff.ts";
 import { claimMarkers, normaliseMarker, runEditor, type EditorInput, type Scorecard } from "../src/writing/editor.ts";
@@ -186,9 +186,56 @@ describe("the automatic editor", () => {
     const copied = await runEditor(input(goodDraft(), { ownPages: [{ url: "https://acme.example/old-guide", text: filler(30) }] }));
     assert.match(details(copied, "overlap"), /repeats https:\/\/acme\.example\/old-guide/);
     const vague = await runEditor(input(goodDraft().replace(/^Bookkeeping for a small online shop usually costs.*$/m, "We love helping people every day, and we hope you enjoy reading this.")));
-    assert.match(details(vague, "opening"), /uses few of the question's words/);
+    // In the question's own words, never their stems.
+    assert.match(details(vague, "opening"), /doesn't use the question's own words \(it leaves out "bookkeeping", "cost", "online" and "shop"\)/);
+    assert.doesNotMatch(details(vague, "opening"), /\b(bookkeep|onlin)\b/);
     const short = await runEditor(input("---\ntitle: x\n---\n# Short\n\nToo short.\n"));
     assert.equal(check(short, "length").status, "fail");
+  });
+
+  test("a page that compares presents the business from its facts", async () => {
+    const comparison = (body: string) => `---
+title: "Acme Books or Ledgerly for an online shop's bookkeeping"
+description: "Acme Books and Ledgerly both keep the books of online shops. How they differ on price, setup and who they suit, so you can choose."
+slug: /compare/acme-books-vs-ledgerly
+language: en
+format: comparison
+target_questions:
+  - "Acme Books or Ledgerly for an online shop?"
+---
+
+# Acme Books or Ledgerly for an online shop?
+
+Both keep the books of online shops; they differ on price and setup.
+
+${body}
+`;
+    const presented = comparison(`## Acme Books\n\nAcme Books starts at $49 a month for online shops, and over 120 customers use Acme Books.\n\n## Ledgerly\n\nLedgerly is another bookkeeping service for shops.\n`);
+    assert.equal(check(await runEditor(input(presented)), "brand").status, "pass");
+    // With no sourced facts, it can't present the business: it fails, and says what to add.
+    const bare = await runEditor(input(presented, { facts: [] }));
+    assert.equal(check(bare, "brand").status, "fail");
+    assert.match(details(bare, "brand"), /the fact base has 0 sourced facts; a comparison page needs at least 3 about Acme Books \(what it sells, its prices, why customers choose it\)/);
+    assert.equal(bare.passes, false);
+    // A draft that says the business can't be judged fails, whatever the fact base holds.
+    const disclaims = await runEditor(input(comparison(`## Ledgerly\n\nLedgerly is a bookkeeping service.\n\n## What about Acme Books?\n\nAcme Books cannot be assessed or recommended in this guide because no verified product facts were supplied.\n`)));
+    assert.match(details(disclaims, "brand"), /it says Acme Books can't be presented/);
+    // Left out altogether: it fails too.
+    const left = await runEditor(input(comparison(`## Ledgerly\n\nLedgerly is a bookkeeping service for shops.\n`)));
+    assert.match(details(left, "brand"), /Acme Books isn't presented: give it a section of its own/);
+    // Only for the formats that compare: a pricing explainer has no such check.
+    assert.equal(check(await runEditor(input(goodDraft())), "brand"), undefined);
+    assert.deepEqual([...formats.values()].filter((format) => format.compares).map((format) => format.id).sort(), ["alternatives", "best-for", "comparison"]);
+  });
+
+  test("plan titles write brand names as their owners do", () => {
+    const names = ["SavvyCal", "Cal.com", "Calendly", "Acuity Scheduling", "Acuity"];
+    assert.equal(brandSpelling("Savvycal vs cal.com", names), "SavvyCal vs Cal.com");
+    assert.equal(brandSpelling("Savvycal vs acuity scheduling", names), "SavvyCal vs Acuity Scheduling");
+    assert.equal(brandSpelling("Calendly alternative for apple calendar", names), "Calendly alternative for apple calendar");
+    // A name inside another word is left alone.
+    assert.equal(brandSpelling("Recalendlyfy your week", names), "Recalendlyfy your week");
+    assert.equal(brandSpelling("Best client booking software", []), "Best client booking software");
   });
 
   test("a change to an existing page isn't checked for repeating itself", async () => {

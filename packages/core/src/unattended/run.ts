@@ -23,6 +23,8 @@ import { appendLog, FILES } from "../workspace/files.ts";
 import { parseLog } from "../workspace/formats.ts";
 import { loadWorkspace, type Workspace } from "../workspace/load.ts";
 import { apiWriter, draftWithApi, pageSuggester, seedProposer, topicPicker, writingWorstCase, type Writer } from "../writing/api-writer.ts";
+import { BRAND_FACTS_NEEDED, sourcedFacts } from "../writing/editor.ts";
+import { formatId, loadFormats } from "../writing/formats.ts";
 import { loadTopics, type TopicPicker } from "../planning/topics.ts";
 import { findTopics, topicsQuote } from "../planning/find-topics.ts";
 import { auditSite, saveAudit } from "../audit/audit.ts";
@@ -256,8 +258,19 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
   // the weekly pace. They're claimed ("writing") before the plan is refreshed, because a refresh
   // moves pieces that aren't being written to the days ahead, and they'd never come due.
   const draftOf = (id: string) => path.join(pieceDir(workspace, id), DRAFT_FILE);
+  // A page that compares or recommends must present the business from its facts (the editor's "brand" check):
+  // with too few sourced facts it would fail, so it waits, and the day's other pieces are written instead.
+  const { formats } = loadFormats(workspace);
+  const factsShort = loaded.profile.name && sourcedFacts(loaded.facts) < BRAND_FACTS_NEEDED;
+  const waitsForFacts = (piece: Piece) => Boolean(factsShort && formats.get(formatId(piece.format) ?? "")?.compares);
   const isDue = (piece: Piece) =>
-    piece.kind === "new_page" && (piece.status === "planned" || piece.status === "researched" || piece.status === "writing") && Boolean(piece.date) && piece.date! <= today && !fs.existsSync(draftOf(piece.id));
+    piece.kind === "new_page" &&
+    (piece.status === "planned" || piece.status === "researched" || piece.status === "writing") &&
+    Boolean(piece.date) &&
+    piece.date! <= today &&
+    !fs.existsSync(draftOf(piece.id)) &&
+    !waitsForFacts(piece);
+  const waiting = (loadPlan(workspace)?.pieces ?? []).filter((piece) => piece.kind === "new_page" && (piece.status === "planned" || piece.status === "researched" || piece.status === "writing") && Boolean(piece.date) && piece.date! <= today && !fs.existsSync(draftOf(piece.id)) && waitsForFacts(piece));
   const perDay = Math.max(1, Math.ceil(loaded.settings.content.perWeek / Math.max(1, loaded.settings.content.days.length)));
   const hadPlan = loadPlan(workspace) !== null;
   const dueIds = rank((loadPlan(workspace)?.pieces ?? []).filter(isDue))
@@ -268,6 +281,16 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
 
   const made = await makePlan(workspace, { now });
   steps.push({ job: "plan", outcome: "done", detail: `${made.plan.pieces.length} pieces; ${made.added.length} new, ${made.withdrawn.length} withdrawn`, spentUsd: 0 });
+  if (waiting.length) {
+    const sourced = sourcedFacts(loaded.facts);
+    steps.push({
+      job: "draft",
+      piece: waiting[0].id,
+      outcome: "skipped",
+      detail: `${waiting.length === 1 ? "a page that compares waits" : `${waiting.length} pages that compare wait`} for facts: the fact base has ${sourced} sourced fact${sourced === 1 ? "" : "s"} about ${loaded.profile.name}, and a comparison needs ${BRAND_FACTS_NEEDED} (what it sells, its prices, why customers choose it)`,
+      spentUsd: 0,
+    });
+  }
 
   const model = loaded.settings.schedule.writerModel;
   // writer_model: none leaves the writing to the agent; the run still plans, researches and sends what's approved.
