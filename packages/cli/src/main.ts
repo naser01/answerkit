@@ -154,11 +154,13 @@ Commands:
                   news, reference, social, edu, company, other. Pages: home,
                   product, pricing, comparison, best-of, alternatives,
                   review, discussion, how-to, article, documentation.
+      --clear         Take a correction back: the kit's own reading again
   competitors     Brands the answers recommend that you don't track, and
                   spellings that look like a tracked brand's.
       --add <name>    Add one to competitors.yaml
       --alias <spelling>  Add a proposed spelling to its brand's aliases
       --reject <name> Not a competitor ("A = B": not one brand); remembered
+      --undo <name>   Take a --reject back ("A = B" for spellings)
       --json          Print the proposals as JSON
   statements [check]
                   Wrong statements proposed by rules: prices, numbers and
@@ -166,6 +168,7 @@ Commands:
                   or has differently. Nothing is wrong until confirmed.
       --add <n>       Confirm proposal n into the check's statements.yaml
       --reject <n>    Not wrong; remembered in tracking.yaml
+      --undo <text>   Take a --reject back, given as the statement was said
       --json          Print the proposals as JSON
   questions       Questions worth adding (from the assistants' searches,
                   Search Console, your competitors and topics or intents
@@ -179,6 +182,7 @@ Commands:
       --reject <n>    Not wanted; remembered in tracking.yaml
       --pause <n>     Pause question n of those proposed for pausing
       --keep <n>      Keep it asked; remembered in tracking.yaml
+      --undo <text>   Take a --reject or --keep back, by the question's words
       --json          Print the proposals as JSON
   reparse [check...]
                   Read stored answers again with this kit's reading (tone
@@ -558,17 +562,17 @@ export async function main(argv: string[]): Promise<number> {
         return await gaps(positionals[0], values as GapsOptions, style);
       }
       case "kind": {
-        const { values, positionals } = parse(rest, { dir: { type: "string" } });
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, clear: { type: "boolean" } });
         if (positionals.length > 2) throw new UsageError("kind takes an address and a kind.");
-        return await kind(positionals[0], positionals[1], values as { dir?: string });
+        return await kind(positionals[0], positionals[1], values as { dir?: string; clear?: boolean });
       }
       case "competitors": {
-        const { values, positionals } = parse(rest, { dir: { type: "string" }, add: { type: "string" }, alias: { type: "string" }, reject: { type: "string" }, json: { type: "boolean" } });
-        if (positionals.length) throw new UsageError("competitors takes no arguments; use --add, --alias or --reject.");
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, add: { type: "string" }, alias: { type: "string" }, reject: { type: "string" }, undo: { type: "string" }, json: { type: "boolean" } });
+        if (positionals.length) throw new UsageError("competitors takes no arguments; use --add, --alias, --reject or --undo.");
         return await competitors(values as CompetitorsOptions, style);
       }
       case "statements": {
-        const { values, positionals } = parse(rest, { dir: { type: "string" }, add: { type: "string" }, reject: { type: "string" }, json: { type: "boolean" } });
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, add: { type: "string" }, reject: { type: "string" }, undo: { type: "string" }, json: { type: "boolean" } });
         if (positionals.length > 1) throw new UsageError("statements takes one check at most.");
         return await statements(positionals[0], values as StatementsOptions, style);
       }
@@ -582,9 +586,10 @@ export async function main(argv: string[]): Promise<number> {
           reject: { type: "string" },
           pause: { type: "string" },
           keep: { type: "string" },
+          undo: { type: "string" },
           json: { type: "boolean" },
         });
-        if (positionals.length) throw new UsageError("questions takes no arguments; use --add, --reject, --pause or --keep with a number.");
+        if (positionals.length) throw new UsageError("questions takes no arguments; use --add, --reject, --pause or --keep with a number, or --undo with a question's words.");
         return await questions(values as QuestionsOptions, style);
       }
       case "reparse": {

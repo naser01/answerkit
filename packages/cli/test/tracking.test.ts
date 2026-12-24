@@ -162,6 +162,12 @@ describe("kind, competitors, statements and reparse on a stored check", () => {
     assert.match(tracking(), /kinds:\n  sites:\n    listly\.example: news/);
     assert.equal(run(project, "kind", "listly.example", "blog").code, 2);
     assert.equal(run(project, "kind").code, 2);
+    assert.equal(run(project, "kind", "listly.example", "news", "--clear").code, 2);
+    const cleared = run(project, "kind", "listly.example", "--clear");
+    assert.equal(cleared.code, 0, cleared.err);
+    assert.match(cleared.out, /Taken back from tracking\.yaml: listly\.example is read by the kit again/);
+    assert.doesNotMatch(tracking(), /listly\.example/);
+    assert.match(run(project, "kind", "listly.example", "--clear").out, /tracking\.yaml has no kind set for listly\.example/);
   });
 
   test("competitors proposes, and a rejection is remembered", () => {
@@ -173,12 +179,28 @@ describe("kind, competitors, statements and reparse on a stored check", () => {
     assert.match(run(project, "competitors", "--reject", "dynamo").out, /already turned down/);
     assert.match(tracking(), /not_competitors:\n  - Dynamo/);
     assert.equal(run(project, "competitors", "--alias", "Nothing Like It").code, 2);
+
+    assert.equal(run(project, "competitors", "--reject", "Crate Labs = Crate").code, 0);
+    const undone = run(project, "competitors", "--undo", "dynamo");
+    assert.equal(undone.code, 0, undone.err);
+    assert.match(undone.out, /Taken back from tracking\.yaml: dynamo can be proposed again\./);
+    assert.doesNotMatch(tracking(), /^  - Dynamo$/m);
+    assert.match(run(project, "competitors", "--undo", "crate = CRATE LABS").out, /"crate" and "CRATE LABS" can be proposed again/);
+    assert.doesNotMatch(tracking(), /^not_aliases:/m);
+    assert.match(run(project, "competitors", "--undo", "Dynamo").out, /tracking\.yaml hasn't turned down Dynamo\./);
   });
 
   test("statements: nothing read for points yet, and a number out of range is refused", () => {
     assert.match(run(project, "statements").out, /No answer in the period was read for the points made about you\. Read them: npx answerkit reparse/);
     assert.deepEqual(JSON.parse(run(project, "statements", "--json").out).proposed, []);
     assert.equal(run(project, "statements", "--reject", "1").code, 2);
+    assert.match(run(project, "statements", "--undo", "Plans start at $29").out, /tracking\.yaml hasn't turned that statement down\./);
+    // By the time this runs every answer above was taken back: the file holds its comments alone.
+    fs.appendFileSync(path.join(dir, "tracking.yaml"), "not_wrong:\n  - Plans start at $29 a month\n");
+    const undone = run(project, "statements", "--undo", "plans start at  $29 a month");
+    assert.equal(undone.code, 0, undone.err);
+    assert.match(undone.out, /Taken back from tracking\.yaml: “plans start at {2}\$29 a month” can be proposed again\./);
+    assert.doesNotMatch(tracking(), /^not_wrong:/m);
   });
 
   test("reparse quotes the reading and spends nothing without --yes, or without a key", () => {
@@ -257,6 +279,13 @@ describe("questions worth adding and pausing, and the pace of tracking", () => {
     assert.match(rejected.out, /It won't be proposed again\./);
     assert.match(fs.readFileSync(path.join(dir, "tracking.yaml"), "utf8"), /not_questions:\n  - What are the best alternatives to Crate\?\n/);
     assert.ok(!listed(project).add.some((item) => item.key === third.key));
+
+    const undone = run(project, "questions", "--undo", "what are the best alternatives to crate");
+    assert.equal(undone.code, 0, undone.err);
+    assert.match(undone.out, /can be proposed again\./);
+    assert.doesNotMatch(fs.readFileSync(path.join(dir, "tracking.yaml"), "utf8"), /^not_questions:/m);
+    assert.ok(listed(project).add.some((item) => item.key === third.key));
+    assert.match(run(project, "questions", "--undo", "what are the best alternatives to crate").out, /has neither turned down/);
   });
 
   test("--pause marks the question paused and keeps the file's comments; --keep remembers", () => {
@@ -276,6 +305,10 @@ describe("questions worth adding and pausing, and the pace of tracking", () => {
     assert.match(fs.readFileSync(path.join(kept.dir, "tracking.yaml"), "utf8"), /keep_asking:\n  - What are good alternatives to big web analytics suites\?\n/);
     assert.deepEqual(listed(kept.project).pause, []);
     assert.equal(run(kept.project, "questions", "--pause", "1").code, 2);
+    const back = run(kept.project, "questions", "--undo", "What are good alternatives to big web analytics suites?");
+    assert.equal(back.code, 0, back.err);
+    assert.match(back.out, /can be proposed for pausing again\./);
+    assert.equal(listed(kept.project).pause.length, 1);
   });
 
   test("schedule --track quotes a month first, and with --yes changes only the track line", () => {

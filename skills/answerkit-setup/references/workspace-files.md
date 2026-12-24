@@ -173,7 +173,8 @@ its history still shows in reports; new checks skip it. Remove
 with its evidence. Adding one writes it here with
 `source: proposed by tracking, ...`; pausing one sets `paused: true`.
 Turning a proposal down is kept in `tracking.yaml` (`not_questions`, and
-`keep_asking` for a question to keep asked), so it isn't proposed again.
+`keep_asking` for a question to keep asked), so it isn't proposed again;
+`npx answerkit questions --undo "<the question>"` takes it back.
 
 Questions shouldn't name the business itself: the point is to see whether
 AI recommends it unprompted. Doctor warns when one does, and when two

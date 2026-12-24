@@ -5,6 +5,7 @@ import {
   allowance,
   appendLog,
   brandsFromWorkspace,
+  clearKind,
   confirmStatement,
   extractionUsd,
   extractRoute,
@@ -26,6 +27,7 @@ import {
   setKind,
   SITE_KIND_LABELS,
   kindReader,
+  takeBack,
   type CheckRecords,
   type ProposedStatement,
   type ReparseJob,
@@ -39,10 +41,13 @@ import { pickCheck, viewOf } from "./tracking.ts";
    Tracking's sources and proposals:
    - gaps         read the pages answers cite most, and show where
                   competitors are named and you aren't (free)
-   - kind         correct the kind of a site or a page
+   - kind         correct the kind of a site or a page (--clear: back
+                  to the kit's own reading)
    - competitors  brands the answers recommend that you don't track,
                   and spellings that look like yours: add or turn down
-   - statements   wrong statements proposed by rules: confirm or turn down
+                  (--undo takes a turn-down back)
+   - statements   wrong statements proposed by rules: confirm or turn
+                  down (--undo takes a turn-down back)
    - reparse      read stored answers again with this kit's reading
                   (the reading call only; quoted first)
    --------------------------------------------------------------- */
@@ -84,9 +89,21 @@ export async function gaps(id: string | undefined, options: GapsOptions, style: 
   return 0;
 }
 
-export async function kind(address: string | undefined, value: string | undefined, options: { dir?: string }) {
+export async function kind(address: string | undefined, value: string | undefined, options: { dir?: string; clear?: boolean }) {
   const workspace = workspaceFrom(options.dir);
   if (!address) throw new CliError("Say which site or page: npx answerkit kind <domain or address> [kind].", 2);
+  if (options.clear) {
+    if (value) throw new CliError("--clear takes back a correction: give the address alone.", 2);
+    let cleared: boolean;
+    try {
+      cleared = clearKind(workspace, address);
+    } catch (error) {
+      throw new CliError(error instanceof Error ? error.message : String(error), 2);
+    }
+    if (cleared) appendLog(workspace, { command: "kind", address, clear: true });
+    console.log(cleared ? `Taken back from tracking.yaml: ${address} is read by the kit again. The next report uses it.` : `tracking.yaml has no kind set for ${address}.`);
+    return 0;
+  }
   if (!value) {
     const loaded = loadWorkspace(workspace);
     const competitors = loaded.competitors.map((brand) => ({ name: brand.name, aliases: brand.aliases, domains: brand.domains }));
@@ -117,10 +134,18 @@ export async function taking<T>(work: () => T | Promise<T>): Promise<T> {
   }
 }
 
-export type CompetitorsOptions = { dir?: string; add?: string; reject?: string; alias?: string; json?: boolean };
+export type CompetitorsOptions = { dir?: string; add?: string; reject?: string; alias?: string; undo?: string; json?: boolean };
 
 export async function competitors(options: CompetitorsOptions, style: Style) {
   const workspace = workspaceFrom(options.dir);
+  if (options.undo) {
+    // A turn-down taken back, so it can be proposed again: a brand, or two spellings as "A = B".
+    const [a, b] = options.undo.split("=").map((part) => part.trim());
+    const undone = b ? takeBack(workspace, "not_aliases", `${a} = ${b}`) : takeBack(workspace, "not_competitors", a);
+    if (undone) appendLog(workspace, { command: "competitors", undo: options.undo });
+    console.log(undone ? `Taken back from tracking.yaml: ${b ? `"${a}" and "${b}"` : a} can be proposed again.` : `tracking.yaml hasn't turned down ${b ? `"${a} = ${b}"` : a}.`);
+    return 0;
+  }
   const store = new FileCheckStore(workspace);
   const view = await viewOf(store, await pickCheck(store, undefined));
   const d = view?.dashboard;
@@ -160,7 +185,7 @@ export async function competitors(options: CompetitorsOptions, style: Style) {
   if (d.untracked.length) {
     console.log(style.bold(`Recommended in two answers or more, not tracked (${d.period.days} days to ${d.period.end}):`));
     for (const item of d.untracked) console.log(`  ${item.name.padEnd(28)} recommended in ${item.recommended}, named in ${item.named}, ${plural(item.questions, "question")}${item.aliases?.length ? style.dim(` (also ${item.aliases.join(", ")})`) : ""}`);
-    console.log(`Track one: npx answerkit competitors --add "Name". Not a competitor: npx answerkit competitors --reject "Name" (remembered).`);
+    console.log(`Track one: npx answerkit competitors --add "Name". Not a competitor: npx answerkit competitors --reject "Name" (remembered; --undo "Name" takes it back).`);
   }
   if (d.aliases.length) {
     console.log(style.bold("Spellings that look like a tracked brand:"));
@@ -170,10 +195,17 @@ export async function competitors(options: CompetitorsOptions, style: Style) {
   return 0;
 }
 
-export type StatementsOptions = { dir?: string; add?: string; reject?: string; json?: boolean };
+export type StatementsOptions = { dir?: string; add?: string; reject?: string; undo?: string; json?: boolean };
 
 export async function statements(id: string | undefined, options: StatementsOptions, style: Style) {
   const workspace = workspaceFrom(options.dir);
+  if (options.undo) {
+    // Given as it was said: the statement turned down, so it can be proposed again.
+    const undone = takeBack(workspace, "not_wrong", options.undo);
+    if (undone) appendLog(workspace, { command: "statements", undo: options.undo });
+    console.log(undone ? `Taken back from tracking.yaml: “${options.undo.trim()}” can be proposed again.` : "tracking.yaml hasn't turned that statement down.");
+    return 0;
+  }
   const store = new FileCheckStore(workspace);
   const checkId = await pickCheck(store, id);
   const view = await viewOf(store, checkId);

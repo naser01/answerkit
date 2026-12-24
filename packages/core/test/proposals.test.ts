@@ -128,6 +128,24 @@ describe("taking an answer back", () => {
     assert.match(text, /^# Your answers to what tracking reads and proposes/);
   });
 
+  test("with every answer taken back, the file keeps its comments, and the next answer is written as a list again", () => {
+    const dir = workspace();
+    setKind(dir, "g2.com", "reviews");
+    rejectCompetitor(dir, "Dynamo");
+    assert.equal(clearKind(dir, "g2.com"), true);
+    assert.equal(takeBack(dir, "not_competitors", "Dynamo"), true);
+    const emptied = read(dir, TRACKING_FILE);
+    assert.match(emptied, /^# Your answers to what tracking reads and proposes/);
+    assert.doesNotMatch(emptied, /\{\}/);
+    assert.deepEqual(loadTracking(dir).issues, []);
+    rejectCompetitor(dir, "Zeta");
+    assert.match(read(dir, TRACKING_FILE), /\nnot_competitors:\n  - Zeta\n$/);
+    // A file someone emptied to "{}" by hand takes answers the same way.
+    fs.writeFileSync(path.join(dir, TRACKING_FILE), "{}\n");
+    rejectStatement(dir, "Plans start at $29 a month");
+    assert.match(read(dir, TRACKING_FILE), /\nnot_wrong:\n  - Plans start at \$29 a month\n$/);
+  });
+
   test("nothing to take back writes nothing", () => {
     const dir = workspace();
     assert.equal(takeBack(dir, "not_competitors", "Dynamo"), false);

@@ -1,4 +1,4 @@
-import { addQuestion, appendLog, FileCheckStore, keepAsking, loadWorkspace, pauseQuestion, quotePace, rejectQuestion, type CheckRecords } from "@answerkit/core";
+import { addQuestion, appendLog, FileCheckStore, keepAsking, loadWorkspace, pauseQuestion, quotePace, rejectQuestion, takeBack, type CheckRecords } from "@answerkit/core";
 import { CliError, workspaceFrom } from "./commands.ts";
 import { taking } from "./sources.ts";
 import type { Style } from "./terminal.ts";
@@ -7,10 +7,11 @@ import { pickCheck, viewOf } from "./tracking.ts";
 /* ---------------------------------------------------------------
    questions: questions worth adding and worth pausing, from the
    latest check's report. Each with what it rests on. Nothing changes
-   without a flag naming the proposal: --add, --pause, --reject, --keep.
+   without a flag naming the proposal: --add, --pause, --reject, --keep;
+   --undo takes a --reject or --keep back, by its words.
    --------------------------------------------------------------- */
 
-export type QuestionsOptions = { dir?: string; add?: string; text?: string; intent?: string; topic?: string; reject?: string; pause?: string; keep?: string; json?: boolean };
+export type QuestionsOptions = { dir?: string; add?: string; text?: string; intent?: string; topic?: string; reject?: string; pause?: string; keep?: string; undo?: string; json?: boolean };
 
 const usd = (value: number) => `$${value < 0.1 ? value.toFixed(3) : value.toFixed(2)}`;
 
@@ -30,6 +31,19 @@ async function allRecords(store: FileCheckStore) {
 
 export async function questions(options: QuestionsOptions, style: Style) {
   const workspace = workspaceFrom(options.dir);
+  if (options.undo) {
+    // Out of whichever list has it: a question turned down (or a gap's key, such as "intent: problem"), or one kept asked.
+    const rejected = takeBack(workspace, "not_questions", options.undo);
+    const kept = takeBack(workspace, "keep_asking", options.undo);
+    if (rejected || kept) appendLog(workspace, { command: "questions", undo: options.undo });
+    const words = `"${options.undo.trim()}"`;
+    console.log(
+      rejected ? `Taken back from tracking.yaml: ${words} can be proposed again.`
+      : kept ? `Taken back from tracking.yaml: ${words} can be proposed for pausing again.`
+      : `tracking.yaml has neither turned down ${words} nor kept it asked.`,
+    );
+    return 0;
+  }
   const store = new FileCheckStore(workspace);
   const ids = await store.listChecks();
   if (!ids.length) throw new CliError("No check yet. Questions are proposed from a check's answers: npx answerkit check");

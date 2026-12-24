@@ -134,11 +134,13 @@ Commands:
                   news, reference, social, edu, company, other. Pages: home,
                   product, pricing, comparison, best-of, alternatives,
                   review, discussion, how-to, article, documentation.
+      --clear         Take a correction back: the kit's own reading again
   competitors     Brands the answers recommend that you don't track, and
                   spellings that look like a tracked brand's.
       --add <name>    Add one to competitors.yaml
       --alias <spelling>  Add a proposed spelling to its brand's aliases
       --reject <name> Not a competitor ("A = B": not one brand); remembered
+      --undo <name>   Take a --reject back ("A = B" for spellings)
       --json          Print the proposals as JSON
   statements [check]
                   Wrong statements proposed by rules: prices, numbers and
@@ -146,6 +148,7 @@ Commands:
                   or has differently. Nothing is wrong until confirmed.
       --add <n>       Confirm proposal n into the check's statements.yaml
       --reject <n>    Not wrong; remembered in tracking.yaml
+      --undo <text>   Take a --reject back, given as the statement was said
       --json          Print the proposals as JSON
   questions       Questions worth adding (from the assistants' searches,
                   Search Console, your competitors and topics or intents
@@ -159,6 +162,7 @@ Commands:
       --reject <n>    Not wanted; remembered in tracking.yaml
       --pause <n>     Pause question n of those proposed for pausing
       --keep <n>      Keep it asked; remembered in tracking.yaml
+      --undo <text>   Take a --reject or --keep back, by the question's words
       --json          Print the proposals as JSON
   reparse [check...]
                   Read stored answers again with this kit's reading (tone

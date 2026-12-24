@@ -598,6 +598,12 @@ and why, raises alerts and proposes the questions worth asking.
   `keep_asking`) so it can be proposed again, and `clearKind` removes a
   kind set for a site or a page. Confirming a statement twice, or a
   spelling a brand has already, leaves the file as it is and says so.
+- An answer to what tracking proposes can be taken back:
+  `answerkit competitors --undo "Name"` (or `"A = B"` for two spellings),
+  `questions --undo "<the question>"` (a `--reject` or a `--keep`),
+  `statements --undo "<what was said>"`, and `kind <address> --clear`,
+  which gives the site or page back to the kit's own reading. Each says
+  when there was nothing to take back.
 - The report's figures add First place: the share of answers that name
   you first, beside Position, with its change and its line over the
   checks (the brands table had it already).

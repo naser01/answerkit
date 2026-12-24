@@ -59,7 +59,8 @@ explaining.
    `npx answerkit statements`: it lists the prices, numbers and product
    names said about the business that `facts.md` doesn't have, or has
    differently. Read each in its answer; confirm a wrong one with
-   `--add <n>`, turn down a right one with `--reject <n>` (remembered).
+   `--add <n>`, turn down a right one with `--reject <n>` (remembered;
+   `--undo "<what was said>"` takes it back).
    Then run `npx answerkit answers --named` for what a rule can't catch,
    and write each claim the fact base contradicts into the check's
    `statements.yaml` (`answerkit/checks/<check>/statements.yaml`), following
@@ -69,9 +70,10 @@ explaining.
 6. **Settle what tracking proposes,** with the owner's say:
    `npx answerkit competitors` lists brands recommended in two answers or
    more that aren't tracked (`--add "Name"`, or `--reject "Name"`, which is
-   remembered in `tracking.yaml`), and spellings that look like a tracked
-   brand. Where a site or page has the wrong kind, `npx answerkit kind
-   <address> <kind>` corrects it for every report.
+   remembered in `tracking.yaml`; `--undo "Name"` takes it back), and
+   spellings that look like a tracked brand. Where a site or page has the
+   wrong kind, `npx answerkit kind <address> <kind>` corrects it for every
+   report (`kind <address> --clear` takes the correction back).
    `npx answerkit questions` lists questions worth adding (from what the
    assistants searched, question-shaped Google searches when Search
    Console is connected, the competitors named most, and intents or
@@ -80,8 +82,9 @@ explaining.
    each with its evidence to the owner. On their yes: `--add <n>` (a gap
    has no wording: write one as a buyer would ask it, with `--text`),
    `--pause <n>`; on their no: `--reject <n>` or `--keep <n>`, both
-   remembered in `tracking.yaml`. The command prints what a check and a
-   month cost after an addition.
+   remembered in `tracking.yaml` (`--undo "<the question>"` takes either
+   back when the owner changes their mind). The command prints what a
+   check and a month cost after an addition.
 7. **Write the report:** `npx answerkit report`. It writes
    `answerkit/reports/<check>.md` and `.html`, a dashboard of the 28 days
    up to the check. `--period 7` or `--period 90` changes the days,

@@ -147,11 +147,15 @@ function openDoc(workspace: string): Document {
   if (doc.errors.length) throw new Error(`${TRACKING_FILE} isn't valid YAML (${doc.errors[0].message.split("\n")[0]}); fix it first.`);
   if (doc.contents === null) (doc as Document).contents = doc.createNode({});
   else if (!isMap(doc.contents)) throw new Error(`${TRACKING_FILE} should hold a mapping (kinds:, not_competitors: ...); fix it first.`);
+  // An empty mapping written as "{}" by hand: what's added goes in as lists, one item a line.
+  else if (!doc.contents.items.length) doc.contents.flow = false;
   return doc;
 }
 
 function save(workspace: string, doc: Document) {
-  const text = doc.toString({ lineWidth: 0 });
+  // With every answer taken back, the file keeps its comments and no "{}".
+  const empty = isMap(doc.contents) && !doc.contents.items.length;
+  const text = empty ? doc.toString({ lineWidth: 0 }).replace(/\{\}\s*$/, "") : doc.toString({ lineWidth: 0 });
   const check = parseTracking(text);
   const problem = check.issues.find((issue) => issue.level === "problem");
   if (problem) throw new Error(`${TRACKING_FILE} ${problem.message}`);
