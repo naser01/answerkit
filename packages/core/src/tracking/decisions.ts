@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { isMap, isSeq, parseDocument, type Document } from "yaml";
+import { isMap, isScalar, isSeq, parseDocument, type Document } from "yaml";
 import type { Issue, Parsed } from "../workspace/formats.ts";
 import { NO_CORRECTIONS, PAGE_KINDS, addressKey, SITE_KINDS, type Corrections, type SourcePageKind, type SiteKind } from "./kinds.ts";
 import { nameKey } from "./mentions.ts";
@@ -169,42 +169,69 @@ function addToList(workspace: string, key: string, item: string, same: (a: strin
   return true;
 }
 
+/** The lists of answers tracking.yaml keeps, by their key in the file. */
+export type DecisionList = "not_competitors" | "not_aliases" | "not_wrong" | "not_questions" | "keep_asking";
+
+const questionKey = (text: string) => text.toLowerCase().replace(/[?!.]+$/, "").replace(/\s+/g, " ").trim();
+const pairKey = (text: string) => text.split("=").map((part) => nameKey(part)).sort().join("=");
+const saysKey = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
+
+/** When two items of a list are the same answer. */
+const SAME: Record<DecisionList, (a: string, b: string) => boolean> = {
+  not_competitors: (a, b) => nameKey(a) === nameKey(b),
+  not_aliases: (a, b) => pairKey(a) === pairKey(b),
+  not_wrong: (a, b) => saysKey(a) === saysKey(b),
+  not_questions: (a, b) => questionKey(a) === questionKey(b),
+  keep_asking: (a, b) => questionKey(a) === questionKey(b),
+};
+
 /** Remembers a brand as not a competitor. False when it already was. */
 export function rejectCompetitor(workspace: string, name: string) {
-  return addToList(workspace, "not_competitors", name.trim(), (a, b) => nameKey(a) === nameKey(b));
+  return addToList(workspace, "not_competitors", name.trim(), SAME.not_competitors);
 }
 
 /** Remembers two spellings as not one brand. */
 export function rejectAlias(workspace: string, a: string, b: string) {
-  const pair = (text: string) => text.split("=").map((part) => nameKey(part)).sort().join("=");
-  return addToList(workspace, "not_aliases", `${a.trim()} = ${b.trim()}`, (x, y) => pair(x) === pair(y));
+  return addToList(workspace, "not_aliases", `${a.trim()} = ${b.trim()}`, SAME.not_aliases);
 }
 
 /** Remembers a proposed wrong statement as right. */
 export function rejectStatement(workspace: string, says: string) {
-  const key = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
-  return addToList(workspace, "not_wrong", says.trim(), (a, b) => key(a) === key(b));
+  return addToList(workspace, "not_wrong", says.trim(), SAME.not_wrong);
 }
-
-const questionKey = (text: string) => text.toLowerCase().replace(/[?!.]+$/, "").replace(/\s+/g, " ").trim();
 
 /** Remembers a proposed question as not wanted (its text, or "intent: pricing" for a gap). */
 export function rejectQuestion(workspace: string, proposed: string) {
-  return addToList(workspace, "not_questions", proposed.trim(), (a, b) => questionKey(a) === questionKey(b));
+  return addToList(workspace, "not_questions", proposed.trim(), SAME.not_questions);
 }
 
 /** Remembers a question proposed for pausing as one to keep asking. */
 export function keepAsking(workspace: string, text: string) {
-  return addToList(workspace, "keep_asking", text.trim(), (a, b) => questionKey(a) === questionKey(b));
+  return addToList(workspace, "keep_asking", text.trim(), SAME.keep_asking);
 }
 
 /**
- * Sets the kind of a site (a bare domain) or a page (an address with a
- * path). Returns what was set, as it is kept.
+ * Takes an answer back: removes it from its list in tracking.yaml, so what
+ * it turned down can be proposed again. Two spellings are given as
+ * "A = B". False when the list didn't have it.
  */
-export function setKind(workspace: string, address: string, kind: string): { part: "sites" | "pages"; key: string; kind: string } {
+export function takeBack(workspace: string, list: DecisionList, item: string) {
+  if (!(list in SAME)) throw new Error(`tracking.yaml has no list called ${list}.`);
+  if (!fs.existsSync(path.join(workspace, TRACKING_FILE))) return false;
+  const doc = openDoc(workspace);
+  const node = doc.get(list);
+  if (!isSeq(node)) return false;
+  const kept = node.items.filter((entry) => !SAME[list](String(isScalar(entry) ? entry.value : entry), item.trim()));
+  if (kept.length === node.items.length) return false;
+  if (kept.length) node.items = kept;
+  else doc.delete(list);
+  save(workspace, doc);
+  return true;
+}
+
+/** Where a kind is kept for an address: a site by its domain, a page by its address. */
+function kindPlace(address: string): { part: "sites" | "pages"; key: string } {
   const raw = address.trim();
-  const value = kind.trim().toLowerCase();
   let url: URL;
   try {
     url = new URL(raw.includes("://") ? raw : `https://${raw}`);
@@ -212,14 +239,40 @@ export function setKind(workspace: string, address: string, kind: string): { par
     throw new Error(`"${address}" isn't a domain or a web address.`);
   }
   const isPage = url.pathname.replace(/\/+$/, "") !== "" || url.search !== "";
-  const part = isPage ? "pages" : "sites";
-  const allowed: readonly string[] = isPage ? PAGE_KINDS : SITE_KINDS;
-  if (!allowed.includes(value)) throw new Error(`"${kind}" isn't a kind of ${isPage ? "page" : "site"}. Use one of: ${allowed.join(", ")}.`);
-  const key = isPage ? addressKey(url.toString()) : url.hostname.toLowerCase().replace(/^www\./, "");
+  return isPage ? { part: "pages", key: addressKey(url.toString()) } : { part: "sites", key: url.hostname.toLowerCase().replace(/^www\./, "") };
+}
+
+/**
+ * Sets the kind of a site (a bare domain) or a page (an address with a
+ * path). Returns what was set, as it is kept.
+ */
+export function setKind(workspace: string, address: string, kind: string): { part: "sites" | "pages"; key: string; kind: string } {
+  const value = kind.trim().toLowerCase();
+  const { part, key } = kindPlace(address);
+  const allowed: readonly string[] = part === "pages" ? PAGE_KINDS : SITE_KINDS;
+  if (!allowed.includes(value)) throw new Error(`"${kind}" isn't a kind of ${part === "pages" ? "page" : "site"}. Use one of: ${allowed.join(", ")}.`);
   const doc = openDoc(workspace);
   if (!doc.hasIn(["kinds"]) || !isMap(doc.getIn(["kinds"]))) doc.set("kinds", doc.createNode({}));
   if (!doc.hasIn(["kinds", part]) || !isMap(doc.getIn(["kinds", part]))) doc.setIn(["kinds", part], doc.createNode({}));
   doc.setIn(["kinds", part, key], value);
   save(workspace, doc);
   return { part, key, kind: value };
+}
+
+/**
+ * Takes back a kind set for a site or a page: the kit's own reading of it
+ * holds again. False when none was set.
+ */
+export function clearKind(workspace: string, address: string) {
+  const { part, key } = kindPlace(address);
+  if (!fs.existsSync(path.join(workspace, TRACKING_FILE))) return false;
+  const doc = openDoc(workspace);
+  const node = doc.getIn(["kinds", part]);
+  if (!isMap(node) || !node.has(key)) return false;
+  node.delete(key);
+  if (!node.items.length) doc.deleteIn(["kinds", part]);
+  const kinds = doc.get("kinds");
+  if (isMap(kinds) && !kinds.items.length) doc.delete("kinds");
+  save(workspace, doc);
+  return true;
 }

@@ -33,6 +33,7 @@ export * from "./tracking/dashboard-html.ts";
 export * from "./tracking/exports.ts";
 export * from "./tracking/kinds.ts";
 export * from "./tracking/decisions.ts";
+export * from "./tracking/proposals.ts";
 export * from "./tracking/cited-pages.ts";
 export * from "./tracking/search-states.ts";
 export * from "./tracking/claims.ts";

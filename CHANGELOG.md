@@ -588,6 +588,27 @@ and why, raises alerts and proposes the questions worth asking.
   `setSettingText` (one setting in answerkit.yaml, the rest of the file
   kept) do what the commands do, so the workspace ends up the same
   whichever was used.
+- Taking up what tracking proposes is in `@answerkit/core` too:
+  `addCompetitor`, `addAlias`, `addQuestion`, `pauseQuestion` and
+  `confirmStatement` write what `answerkit competitors --add` and
+  `--alias`, `questions --add` and `--pause`, and `statements --add` write,
+  keep the file's comments, and refuse (`ProposalError`) without writing
+  anything. `takeBack` removes an answer from tracking.yaml
+  (`not_competitors`, `not_aliases`, `not_wrong`, `not_questions`,
+  `keep_asking`) so it can be proposed again, and `clearKind` removes a
+  kind set for a site or a page. Confirming a statement twice, or a
+  spelling a brand has already, leaves the file as it is and says so.
+- The report's figures add First place: the share of answers that name
+  you first, beside Position, with its change and its line over the
+  checks (the brands table had it already).
+- For a screen that draws the report itself: the headline as text
+  (`headlineParts`, your rate the one run marked), each thing to do with
+  what it's about (`target`: a fix, the audit, a piece, a question, a
+  cited page, a site, a search or a statement), and an answer as runs of
+  its own text with the names marked (`answerParts`, from
+  `answerMarkers`), the same runs the report's page draws.
+- Fixed: a brand named just before a semicolon ("Matomo; Umami…") is
+  marked in the report's answers, as it is anywhere else.
 - Fixed: a report drawn for one topic or tag (`--topic`, `--tag`) says
   so, in the line under its title and in how it was measured, as one
   drawn for an assistant or an intent already did.

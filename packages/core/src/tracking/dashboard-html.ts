@@ -60,31 +60,121 @@ function moveText(moved: Moved & { unit?: string }, lowerIsBetter = false) {
 
 /* ---------- Answers: escaped text, brand names marked ---------- */
 
-type Marker = { name: string; you: boolean; color: string | null };
+/** A brand name to mark in answers: yours, a tracked competitor's (with its colour) or one the answers recommend that isn't tracked. */
+export type AnswerMarker = { name: string; you: boolean; color: string | null };
+type Marker = AnswerMarker;
+
+/** The names the report marks in answers: every tracked brand's, by each of its names, and the brands proposed for tracking. */
+export function answerMarkers(d: Pick<Dashboard, "brands" | "untracked">): AnswerMarker[] {
+  const markers: AnswerMarker[] = [];
+  for (const brand of d.brands) for (const name of [brand.name, ...brand.aliases]) markers.push({ name, you: brand.you, color: brand.you ? null : brand.color });
+  for (const item of d.untracked) markers.push({ name: item.name, you: false, color: null });
+  return markers;
+}
+
+/**
+ * A run of an answer's text, as written (not escaped), with what the report
+ * makes of it: a brand named, bold, a heading, or a link's label with its
+ * address. A screen that draws answers itself draws these, and marks the
+ * same names the report does.
+ */
+export type AnswerPart = {
+  text: string;
+  brand?: { name: string; you: boolean; color: string | null };
+  strong?: true;
+  heading?: true;
+  /** The part is a link's label; this is its address. */
+  ref?: string;
+};
 
 function namePattern(markers: Marker[]) {
   const names = [...new Set(markers.map((marker) => marker.name).filter((name) => name.trim().length > 1))]
     .sort((a, b) => b.length - a.length)
-    .map((name) => esc(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  // Not inside a word, an entity (&amp;) or a domain (acme.example).
-  return names.length ? new RegExp(`(?<![&#A-Za-z0-9])(${names.join("|")})(?![A-Za-z0-9;]|\\.[A-Za-z0-9])`, "gi") : null;
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  // Not inside a word or a domain (acme.example).
+  return names.length ? new RegExp(`(?<![A-Za-z0-9])(${names.join("|")})(?![A-Za-z0-9]|\\.[A-Za-z0-9])`, "gi") : null;
 }
 
-/** One pass over escaped text, so a mark never lands inside another. */
-function markNames(escaped: string, markers: Marker[], pattern: RegExp | null) {
-  if (!pattern) return escaped;
-  return escaped.replace(pattern, (match) => {
-    const marker = markers.find((item) => esc(item.name).toLowerCase() === match.toLowerCase());
-    if (!marker) return match;
-    if (marker.you) return `<mark class="you-mark">${match}</mark>`;
-    return marker.color ? `<span class="rival" style="text-decoration-color:${marker.color}">${match}</span>` : `<span class="other-brand">${match}</span>`;
-  });
+/** One pass over the text, so a mark never lands inside another. */
+function nameParts(text: string, style: Omit<AnswerPart, "text">, markers: Marker[], pattern: RegExp | null, out: AnswerPart[]) {
+  let last = 0;
+  if (pattern) {
+    for (const match of text.matchAll(pattern)) {
+      const marker = markers.find((item) => item.name.toLowerCase() === match[0].toLowerCase());
+      if (!marker) continue;
+      if (match.index! > last) out.push({ text: text.slice(last, match.index), ...style });
+      out.push({ text: match[0], ...style, brand: { name: marker.name, you: marker.you, color: marker.you ? null : marker.color } });
+      last = match.index! + match[0].length;
+    }
+  }
+  if (last < text.length) out.push({ text: text.slice(last), ...style });
 }
 
-function prose(text: string, markers: Marker[], pattern: RegExp | null) {
-  return markNames(esc(text), markers, pattern)
-    .replace(/\*\*([^*\n]{1,300})\*\*/g, "<strong>$1</strong>")
-    .replace(/^#{1,6} (.+)$/gm, '<strong class="answer-heading">$1</strong>');
+function boldParts(text: string, style: Omit<AnswerPart, "text">, markers: Marker[], pattern: RegExp | null, out: AnswerPart[]) {
+  let last = 0;
+  for (const match of text.matchAll(/\*\*([^*\n]{1,300})\*\*/g)) {
+    nameParts(text.slice(last, match.index), style, markers, pattern, out);
+    nameParts(match[1], { ...style, strong: true }, markers, pattern, out);
+    last = match.index! + match[0].length;
+  }
+  nameParts(text.slice(last), style, markers, pattern, out);
+}
+
+function proseParts(text: string, markers: Marker[], pattern: RegExp | null, out: AnswerPart[]) {
+  let last = 0;
+  for (const match of text.matchAll(/^#{1,6} (.+)$/gm)) {
+    boldParts(text.slice(last, match.index), {}, markers, pattern, out);
+    boldParts(match[1], { heading: true }, markers, pattern, out);
+    last = match.index! + match[0].length;
+  }
+  boldParts(text.slice(last), {}, markers, pattern, out);
+}
+
+/**
+ * An answer as runs of its own text: brand names marked (yours, competitors',
+ * others'), bold and headings kept, and Markdown links turned into their
+ * label with the address beside it. The text is never markup: a screen
+ * draws each run as text.
+ */
+export function answerParts(text: string, markers: AnswerMarker[]): AnswerPart[] {
+  const pattern = namePattern(markers);
+  const out: AnswerPart[] = [];
+  // [label](address), the address allowed one level of brackets, as in Markdown.
+  const link = /\[([^\]\n]{1,200})\]\(((?:[^()\s]|\([^()\s]{0,200}\)){1,2000})\)/g;
+  let last = 0;
+  for (const match of text.matchAll(link)) {
+    proseParts(text.slice(last, match.index), markers, pattern, out);
+    nameParts(match[1], { ref: match[2] }, markers, pattern, out);
+    last = match.index! + match[0].length;
+  }
+  proseParts(text.slice(last), markers, pattern, out);
+  return out;
+}
+
+function partHtml(part: AnswerPart) {
+  const text = esc(part.text);
+  if (!part.brand) return text;
+  if (part.brand.you) return `<mark class="you-mark">${text}</mark>`;
+  return part.brand.color ? `<span class="rival" style="text-decoration-color:${part.brand.color}">${text}</span>` : `<span class="other-brand">${text}</span>`;
+}
+
+/** Runs side by side with the same wrapper share one: a link's label, a heading, then bold inside it. */
+function wrapRuns(parts: AnswerPart[], level: number): string {
+  const out: string[] = [];
+  for (let start = 0; start < parts.length; ) {
+    const key = (part: AnswerPart) => (level === 0 ? (part.ref ?? null) : level === 1 ? (part.heading ?? null) : (part.strong ?? null));
+    const value = key(parts[start]);
+    let end = start + 1;
+    while (end < parts.length && key(parts[end]) === value) end += 1;
+    const group = parts.slice(start, end);
+    const inner = level === 2 ? group.map(partHtml).join("") : wrapRuns(group, level + 1);
+    if (value === null) out.push(inner);
+    else if (level === 0) out.push(`<span class="ref" title="${esc(String(value))}">${inner}</span>`);
+    else if (level === 1) out.push(`<strong class="answer-heading">${inner}</strong>`);
+    else out.push(`<strong>${inner}</strong>`);
+    start = end;
+  }
+  return out.join("");
 }
 
 /**
@@ -92,19 +182,8 @@ function prose(text: string, markers: Marker[], pattern: RegExp | null) {
  * marks added (your name, competitors' names, bold), and Markdown links
  * turned into their label, with the address as plain hover text.
  */
-export function answerHtml(text: string, markers: Marker[]) {
-  const pattern = namePattern(markers);
-  const out: string[] = [];
-  // [label](address), the address allowed one level of brackets, as in Markdown.
-  const link = /\[([^\]\n]{1,200})\]\(((?:[^()\s]|\([^()\s]{0,200}\)){1,2000})\)/g;
-  let last = 0;
-  for (const match of text.matchAll(link)) {
-    out.push(prose(text.slice(last, match.index), markers, pattern));
-    out.push(`<span class="ref" title="${esc(match[2])}">${markNames(esc(match[1]), markers, pattern)}</span>`);
-    last = match.index! + match[0].length;
-  }
-  out.push(prose(text.slice(last), markers, pattern));
-  return out.join("");
+export function answerHtml(text: string, markers: AnswerMarker[]) {
+  return wrapRuns(answerParts(text, markers), 0);
 }
 
 /* ---------- Pieces ---------- */
@@ -206,7 +285,7 @@ function figureTile(figure: Figure, hero: boolean) {
 
 function figuresGrid(figures: Figure[]) {
   // The hero spans two columns on wide screens and a full row below that.
-  return `<div class="figs" style="--cols:${figures.length + 1};--rest:${Math.max(1, Math.min(5, figures.length - 1))};--n:${figures.length}">${figures.map((figure, index) => figureTile(figure, index === 0)).join("")}</div>`;
+  return `<div class="figs" style="--cols:${figures.length + 1};--rest:${Math.max(1, Math.min(6, figures.length - 1))};--n:${figures.length}">${figures.map((figure, index) => figureTile(figure, index === 0)).join("")}</div>`;
 }
 
 function rateBar(value: number, you = false, color: string = CHART_INK.ink) {
@@ -642,9 +721,7 @@ function notices(d: Dashboard) {
 
 /** The full report for people: one self-contained page. */
 export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
-  const markers: Marker[] = [];
-  for (const brand of d.brands) for (const name of [brand.name, ...brand.aliases]) markers.push({ name, you: brand.you, color: brand.you ? null : brand.color });
-  for (const item of d.untracked) markers.push({ name: item.name, you: false, color: null });
+  const markers = answerMarkers(d);
   const parts: string[] = [];
   const counting = d.totals.branded.questions && !d.totals.branded.counted ? " Questions that name you are counted apart." : "";
 

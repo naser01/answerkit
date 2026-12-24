@@ -9,7 +9,7 @@ import path from "node:path";
 import { describe, test } from "node:test";
 import { findBrowser } from "../src/audit/browser.ts";
 import { answerRows, buildDashboard, type DashboardCheck } from "../src/tracking/dashboard.ts";
-import { DASHBOARD_SCRIPT, dashboardHtml, summaryHtml } from "../src/tracking/dashboard-html.ts";
+import { answerHtml, answerMarkers, answerParts, DASHBOARD_SCRIPT, dashboardHtml, summaryHtml } from "../src/tracking/dashboard-html.ts";
 import { csvCell, dashboardCsv } from "../src/tracking/exports.ts";
 import { FileCheckStore } from "../src/tracking/file-store.ts";
 import { nameKey, type TrackedBrand } from "../src/tracking/mentions.ts";
@@ -155,7 +155,12 @@ describe("the period and its measures, worked out by hand", () => {
   });
 
   test("share of voice, position, first place, recommended and site cited", () => {
-    const [, share, position, cited, recommended] = d.figures;
+    const [, share, position, first, cited, recommended] = d.figures;
+    assert.deepEqual(d.figures.map((figure) => figure.key), ["visibility", "share", "position", "first", "cited", "recommended"]);
+    // First place among the headline figures: the same count as Acme's row in the brands table.
+    assert.deepEqual(first.tally, { n: 2, of: 7 });
+    assert.equal(first.value, "29%");
+    assert.equal(first.detail, "named first in 2 of 7 answers");
     // Tracked brands' mentions, each brand once per answer: 2+1+3+1+2+1+1 = 11; Acme in 4.
     assert.deepEqual(share.tally, { n: 4, of: 11 });
     assert.equal(share.value, "36%");
@@ -248,6 +253,22 @@ describe("the period and its measures, worked out by hand", () => {
       ["own-pages", "Plan a page for “Which tool should I use?”", 2, "npx answerkit plan"],
       ["own-pages", "Plan a page for “Best tool for teams & <crews>?”", 1, "npx answerkit plan"],
     ]);
+    // Each says what it's about, so a screen can take the owner there.
+    assert.deepEqual(d.todo.map((item) => item.target), [
+      { kind: "audit" },
+      { kind: "question", text: "Which tool should I use?" },
+      { kind: "question", text: "Best tool for teams & <crews>?" },
+    ]);
+  });
+
+  test("the headline as text: the HTML's words, your rate the one run marked", () => {
+    const unescape = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+    assert.equal(d.headlineParts.map((part) => part.text).join(""), unescape(d.headline));
+    assert.deepEqual(d.headlineParts.filter((part) => part.mark).map((part) => part.text), [d.figures[0].value]);
+    assert.match(d.headline, new RegExp(`^Acme was named in <span class="hl">${d.figures[0].value}</span> of the 7 answers`));
+    const none = dashboard({ assistant: "nobody" });
+    assert.deepEqual(none.headlineParts.filter((part) => part.mark), []);
+    assert.equal(none.headlineParts.map((part) => part.text).join(""), unescape(none.headline));
   });
 
   test("periods of 7 and 90 days, one assistant, one intent", () => {
@@ -281,6 +302,37 @@ describe("the page", () => {
     // A question's text, escaped wherever it appears.
     assert.doesNotMatch(html, /<crews>/);
     assert.match(html, /teams &amp; &lt;crews&gt;\?/);
+  });
+
+  test("an answer as runs of its own text, marked as the page marks it", () => {
+    const markers = answerMarkers(d);
+    const color = (name: string) => d.brands.find((brand) => brand.name === name)!.color;
+    const text = "## Picks for **Acme** fans\nAcme first. Bolt, then [Crate's page](https://crate.example/a) and acme.example. **Bold** & <b>x</b>";
+    assert.deepEqual(answerParts(text, markers), [
+      { text: "Picks for ", heading: true },
+      { text: "Acme", heading: true, strong: true, brand: { name: "Acme", you: true, color: null } },
+      { text: " fans", heading: true },
+      { text: "\n" },
+      { text: "Acme", brand: { name: "Acme", you: true, color: null } },
+      { text: " first. " },
+      { text: "Bolt", brand: { name: "Bolt", you: false, color: color("Bolt") } },
+      { text: ", then " },
+      { text: "Crate", ref: "https://crate.example/a", brand: { name: "Crate", you: false, color: color("Crate") } },
+      { text: "'s page", ref: "https://crate.example/a" },
+      { text: " and acme.example. " },
+      { text: "Bold", strong: true },
+      { text: " & <b>x</b>" },
+    ]);
+    // The page draws the same runs: escaped, the marks its own.
+    assert.equal(
+      answerHtml(text, markers),
+      `<strong class="answer-heading">Picks for <strong><mark class="you-mark">Acme</mark></strong> fans</strong>\n<mark class="you-mark">Acme</mark> first. ` +
+        `<span class="rival" style="text-decoration-color:${color("Bolt")}">Bolt</span>, then <span class="ref" title="https://crate.example/a"><span class="rival" style="text-decoration-color:${color("Crate")}">Crate</span>&#39;s page</span>` +
+        ` and acme.example. <strong>Bold</strong> &amp; &lt;b&gt;x&lt;/b&gt;`,
+    );
+    // A name before a semicolon is a name too.
+    assert.deepEqual(answerParts("Try Bolt; or Acme.", markers).filter((part) => part.brand).map((part) => part.text), ["Bolt", "Acme"]);
+    assert.deepEqual(answerParts("", markers), []);
   });
 
   test("a content policy that allows nothing from outside, and only our script", () => {

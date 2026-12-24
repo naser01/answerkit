@@ -1,11 +1,11 @@
-import fs from "node:fs";
 import path from "node:path";
-import { isMap, isSeq, parseDocument } from "yaml";
 import {
+  addAlias,
+  addCompetitor,
   allowance,
   appendLog,
   brandsFromWorkspace,
-  CHECK_FILES,
+  confirmStatement,
   extractionUsd,
   extractRoute,
   FileCheckStore,
@@ -15,8 +15,7 @@ import {
   monthStart,
   nameKey,
   PAGE_KIND_LABELS,
-  parseCompetitors,
-  parseProfile,
+  ProposalError,
   quoteReparse,
   readCheckPages,
   rejectAlias,
@@ -27,8 +26,6 @@ import {
   setKind,
   SITE_KIND_LABELS,
   kindReader,
-  STATEMENTS_TEMPLATE,
-  parseStatements,
   type CheckRecords,
   type ProposedStatement,
   type ReparseJob,
@@ -110,41 +107,14 @@ export async function kind(address: string | undefined, value: string | undefine
   return 0;
 }
 
-/** Adds an item to a workspace list file's list, keeping the owner's comments; checked with the file's parser first. */
-export function addToYamlList(file: string, key: string, item: Record<string, unknown>, check: (text: string) => { issues: { level: string; message: string }[] }) {
-  const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : `${key}: []\n`;
-  const doc = parseDocument(text);
-  if (doc.errors.length) throw new CliError(`${path.basename(file)} isn't valid YAML; fix it first.`);
-  const list = doc.get(key);
-  if (isSeq(list)) {
-    if (list.flow) list.flow = false;
-    list.add(doc.createNode(item));
-  } else doc.set(key, doc.createNode([item]));
-  const out = doc.toString({ lineWidth: 0 });
-  const problem = check(out).issues.find((issue) => issue.level === "problem");
-  if (problem) throw new CliError(`${path.basename(file)} would have a problem: ${problem.message}`);
-  fs.writeFileSync(file, out);
-}
-
-/** Adds an alias to a brand: yours in profile.yaml, a competitor's in competitors.yaml. */
-function addAlias(workspace: string, brand: string, alias: string, self: boolean) {
-  const file = path.join(workspace, self ? FILES.profile : FILES.competitors);
-  const doc = parseDocument(fs.readFileSync(file, "utf8"));
-  if (doc.errors.length) throw new CliError(`${path.basename(file)} isn't valid YAML; fix it first.`);
-  let target: unknown = doc.contents;
-  if (!self) {
-    const list = doc.get("competitors");
-    target = isSeq(list) ? list.items.find((item) => isMap(item) && nameKey(String(item.get("name") ?? "")) === nameKey(brand)) : undefined;
-    if (!target) throw new CliError(`${brand} isn't written as "- name: ${brand}" in competitors.yaml; add the alias there by hand.`);
+/** Runs one of core's writers, saying a refusal as the command's own. */
+export async function taking<T>(work: () => T | Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof ProposalError) throw new CliError(error.message, 2);
+    throw error;
   }
-  if (!isMap(target)) throw new CliError(`${path.basename(file)} isn't laid out as expected; add the alias there by hand.`);
-  const aliases = target.get("aliases");
-  if (isSeq(aliases)) aliases.add(alias);
-  else target.set("aliases", doc.createNode([alias]));
-  const out = doc.toString({ lineWidth: 0 });
-  const problem = (self ? parseProfile(out) : parseCompetitors(out)).issues.find((issue) => issue.level === "problem");
-  if (problem) throw new CliError(`${path.basename(file)} would have a problem: ${problem.message}`);
-  fs.writeFileSync(file, out);
 }
 
 export type CompetitorsOptions = { dir?: string; add?: string; reject?: string; alias?: string; json?: boolean };
@@ -165,10 +135,7 @@ export async function competitors(options: CompetitorsOptions, style: Style) {
   }
   if (options.add) {
     const proposal = d.untracked.find((item) => nameKey(item.name) === nameKey(options.add!));
-    const loaded = loadWorkspace(workspace);
-    if (loaded.competitors.some((brand) => [brand.name, ...brand.aliases].some((name) => nameKey(name) === nameKey(options.add!)))) throw new CliError(`${options.add} is already in competitors.yaml.`);
-    const item = { name: proposal?.name ?? options.add.trim(), ...(proposal?.aliases?.length ? { aliases: proposal.aliases } : {}), source: "proposed by tracking" };
-    addToYamlList(path.join(workspace, FILES.competitors), "competitors", item, parseCompetitors);
+    const item = await taking(() => addCompetitor(workspace, proposal?.name ?? options.add!, { aliases: proposal?.aliases }));
     appendLog(workspace, { command: "competitors", add: item.name });
     console.log(`Added ${item.name} to competitors.yaml. Add its domains there, so its site is told apart. The next check tracks it; the next report counts it in past answers too.`);
     return 0;
@@ -176,10 +143,9 @@ export async function competitors(options: CompetitorsOptions, style: Style) {
   if (options.alias) {
     const proposal = d.aliases.find((item) => nameKey(item.alias) === nameKey(options.alias!));
     if (!proposal) throw new CliError(`"${options.alias}" isn't among the spellings proposed. See them: npx answerkit competitors`, 2);
-    const self = nameKey(proposal.brand) === nameKey(d.brand.name);
-    addAlias(workspace, proposal.brand, proposal.alias, self);
+    const done = await taking(() => addAlias(workspace, proposal.brand, proposal.alias));
     appendLog(workspace, { command: "competitors", alias: proposal.alias, brand: proposal.brand });
-    console.log(`Added "${proposal.alias}" to ${proposal.brand}'s aliases in ${self ? FILES.profile : FILES.competitors}.`);
+    console.log(done.added ? `Added "${proposal.alias}" to ${proposal.brand}'s aliases in ${done.file}.` : `${proposal.brand} has "${proposal.alias}" among its aliases already.`);
     return 0;
   }
 
@@ -229,10 +195,11 @@ export async function statements(id: string | undefined, options: StatementsOpti
   }
   if (options.add) {
     const item = pick(options.add);
-    const file = store.file(item.check, CHECK_FILES.statements);
-    if (!fs.existsSync(file)) fs.writeFileSync(file, STATEMENTS_TEMPLATE);
-    const records = await store.records(item.check);
-    addToYamlList(file, "statements", { answer: item.answer, says: item.says, fact: item.fact ?? item.why, kind: item.kind }, (text) => parseStatements(text, records as CheckRecords, (questionId) => questionId));
+    const added = await taking(() => confirmStatement(workspace, item));
+    if (!added) {
+      console.log(`checks/${item.check}/statements.yaml has it already.`);
+      return 0;
+    }
     appendLog(workspace, { command: "statements", add: item.says, check: item.check });
     console.log(`Confirmed in checks/${item.check}/statements.yaml. ${item.fact ? "" : "Write the right fact on its `fact:` line. "}The report shows it under "Wrong statements".`);
     return 0;

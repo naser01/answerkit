@@ -46,7 +46,7 @@ export type Tally = { n: number; of: number };
 export type Moved = { change: number; margin: number; clear: boolean };
 
 export type Figure = {
-  key: "visibility" | "share" | "position" | "cited" | "recommended" | "sentiment";
+  key: "visibility" | "share" | "position" | "first" | "cited" | "recommended" | "sentiment";
   label: string;
   /** As shown: 34%, 2.1. */
   value: string;
@@ -65,6 +65,22 @@ export type Figure = {
   trend: (number | null)[];
 };
 
+/**
+ * What a thing to do is about, so a screen can take the owner to it: a fix,
+ * the audit, a piece of the plan, a question no piece aims at, a cited page,
+ * a site, a search the assistants ran, or a wrong statement (confirmed, or
+ * proposed by rules).
+ */
+export type TodoTarget =
+  | { kind: "fix"; id: string }
+  | { kind: "audit" }
+  | { kind: "piece"; id: string }
+  | { kind: "question"; text: string }
+  | { kind: "page"; url: string; piece: string | null }
+  | { kind: "site"; domain: string }
+  | { kind: "search"; query: string; page: string | null }
+  | { kind: "statement"; says: string; confirmed: boolean };
+
 export type TodoItem = {
   group: "readable" | "own-pages" | "elsewhere" | "wrong";
   title: string;
@@ -74,6 +90,7 @@ export type TodoItem = {
   command: string | null;
   /** Answers at stake. */
   stake: number;
+  target: TodoTarget;
 };
 
 export type BrandRow = {
@@ -287,6 +304,8 @@ export type Dashboard = {
   };
   /** HTML: the facts in one or two sentences, your rate marked. */
   headline: string;
+  /** The same as text, in runs: the one marked is your rate. */
+  headlineParts: { text: string; mark?: true }[];
   figures: Figure[];
   todo: TodoItem[];
   series: {
@@ -783,7 +802,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   });
   const youTrend = perCheck.map(({ facts: own }) => (self && own.length ? measure(own, self, tracked) : null));
 
-  const rateFigure = (key: "visibility" | "share" | "cited" | "recommended", label: string, pick: (m: Measures) => Tally, detail: (t: Tally) => string): Figure => {
+  const rateFigure = (key: "visibility" | "share" | "first" | "cited" | "recommended", label: string, pick: (m: Measures) => Tally, detail: (t: Tally) => string): Figure => {
     const tally = youNow ? pick(youNow) : { n: 0, of: 0 };
     const likeTally = youLikeNow ? pick(youLikeNow) : null;
     const beforeTally = youLikeBefore ? pick(youLikeBefore) : null;
@@ -820,6 +839,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       lowerIsBetter: true,
       trend: youTrend.map((m) => (m ? mean(m.ranks) : null)),
     },
+    rateFigure("first", "First place", (m) => m.first, (t) => `named first in ${t.n} of ${plural(t.of, "answer")}`),
     rateFigure("cited", "Your site cited", (m) => m.cited, (t) => `in ${t.n} of ${plural(t.of, "answer")}`),
     rateFigure("recommended", "Recommended", (m) => m.recommended, (t) => `in ${t.n} of ${plural(t.of, "answer")}`),
   ];
@@ -1651,24 +1671,29 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   const brandedSet = period.filter((fact) => fact.branded);
   const brandedQuestions = new Set(brandedSet.map((fact) => fact.qkey)).size;
   const esc = chartEscape;
-  let headline: string;
+  const headlineParts: Dashboard["headlineParts"] = [];
+  const say = (text: string, mark = false) => headlineParts.push(mark ? { text, mark: true } : { text });
   if (!now.length) {
-    headline = esc(`No answers were counted in the ${days} days to ${longDay(lastDay)}${filter.assistant || filter.intent || filter.topic || filter.tag ? " for this filter" : ""}.`);
+    say(`No answers were counted in the ${days} days to ${longDay(lastDay)}${filter.assistant || filter.intent || filter.topic || filter.tag ? " for this filter" : ""}.`);
   } else {
-    headline =
-      `${esc(brandName)} was named in <span class="hl">${esc(you.value)}</span> of the ${esc(plural(now.length, "answer"))} ${esc(list(assistantNames))} gave to ${esc(plural(unbrandedQuestions, "buyer question"))} in the ${days} days to ${esc(longDay(lastDay))}.`;
+    say(`${brandName} was named in `);
+    say(you.value, true);
+    say(` of the ${plural(now.length, "answer")} ${list(assistantNames)} gave to ${plural(unbrandedQuestions, "buyer question")} in the ${days} days to ${longDay(lastDay)}.`);
     const moved = you.moved;
     if (moved && you.before !== null) {
       const amount = Math.abs(Math.round(moved.change));
-      headline += moved.clear
-        ? esc(` ${moved.change > 0 ? "Up" : "Down"} ${amount} ${amount === 1 ? "point" : "points"} on the ${days} days before (${you.before}${you.nowLike ? `, against ${you.nowLike} now on the same questions and assistants` : ""}), more than the usual variation.`)
-        : esc(` The ${days} days before: ${you.before}${you.nowLike ? ` (${you.nowLike} now on the same questions and assistants)` : ""}, a change within the usual variation.`);
+      say(
+        moved.clear
+          ? ` ${moved.change > 0 ? "Up" : "Down"} ${amount} ${amount === 1 ? "point" : "points"} on the ${days} days before (${you.before}${you.nowLike ? `, against ${you.nowLike} now on the same questions and assistants` : ""}), more than the usual variation.`
+          : ` The ${days} days before: ${you.before}${you.nowLike ? ` (${you.nowLike} now on the same questions and assistants)` : ""}, a change within the usual variation.`,
+      );
     }
     const ahead = brands.filter((brand) => !brand.you && brand.visibility.n > 0).slice(0, 3);
-    if (ahead.length) headline += esc(` Named most instead: ${list(ahead.map((brand) => `${brand.name} (${tallyText(brand.visibility)})`))}.`);
-    else if (untracked.length) headline += esc(` Recommended most instead: ${list(untracked.slice(0, 3).map((item) => `${item.name} (${item.recommended})`))}.`);
-    if (brandedQuestions && !everyBranded) headline += esc(` ${plural(brandedQuestions, "question")} naming you ${brandedQuestions === 1 ? "is" : "are"} counted apart.`);
+    if (ahead.length) say(` Named most instead: ${list(ahead.map((brand) => `${brand.name} (${tallyText(brand.visibility)})`))}.`);
+    else if (untracked.length) say(` Recommended most instead: ${list(untracked.slice(0, 3).map((item) => `${item.name} (${item.recommended})`))}.`);
+    if (brandedQuestions && !everyBranded) say(` ${plural(brandedQuestions, "question")} naming you ${brandedQuestions === 1 ? "is" : "are"} counted apart.`);
   }
+  const headline = headlineParts.map((part) => (part.mark ? `<span class="hl">${esc(part.text)}</span>` : esc(part.text))).join("");
 
   /* What to do next */
   const todo = todoList({ now, period, self, ownDomains, rivals, pieces: input.plan?.pieces ?? [], fixes: input.fixes ?? [], fixesMade: Boolean(input.fixesMade), audited: Boolean(input.audited), statements, untracked, gaps, searches: searchRows, proposed, siteKind: (url) => kinds.site(url), pageKind: (url, title) => kinds.page(url, title), read: Boolean(cited?.size) });
@@ -1735,6 +1760,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       branded: { questions: brandedQuestions, answers: brandedSet.length, named: brandedSet.filter((fact) => fact.named).length, counted: everyBranded },
     },
     headline,
+    headlineParts,
     figures,
     todo,
     series: { days: perCheck.map(({ check }) => dayOf(check.run.createdAt)), lines, events },
@@ -1828,6 +1854,7 @@ function todoList(params: {
       how: fix.how,
       command: "npx answerkit fixes",
       stake: unnamed.length,
+      target: { kind: "fix", id: fix.id },
     });
   } else if (audited && !fixesMade) {
     items.push({
@@ -1837,6 +1864,7 @@ function todoList(params: {
       how: "The fix list takes the audit's findings in order of what is at stake, one a day.",
       command: "npx answerkit fixes",
       stake: unnamed.length,
+      target: { kind: "audit" },
     });
   } else if (!audited) {
     items.push({
@@ -1846,6 +1874,7 @@ function todoList(params: {
       how: "The audit crawls the site and lists what to fix, most urgent first.",
       command: "npx answerkit audit",
       stake: unnamed.length,
+      target: { kind: "audit" },
     });
   }
 
@@ -1874,6 +1903,7 @@ function todoList(params: {
       how: step.how,
       command: step.command(piece.id),
       stake: missed,
+      target: { kind: "piece", id: piece.id },
     });
   }
   if (active.length < 3) {
@@ -1896,6 +1926,7 @@ function todoList(params: {
         how: "The plan turns questions like this into pieces, each with the reason and the evidence.",
         command: "npx answerkit plan",
         stake: gap.missed,
+        target: { kind: "question", text: gap.text },
       });
     }
   }
@@ -1958,6 +1989,7 @@ function todoList(params: {
       how: `${gap.move.charAt(0).toUpperCase()}${gap.move.slice(1)}.${elsewhere ? "" : " Their page won't name you; yours can answer the same question better."}`,
       command: step ? step.command(piece!.id) : "npx answerkit plan",
       stake: gap.missed,
+      target: { kind: "page", url: gap.url, piece: step ? piece!.id : null },
     });
   }
 
@@ -1983,6 +2015,7 @@ function todoList(params: {
       how: "Find the pages there that assistants cite for your questions, and ask to be listed, reviewed or quoted.",
       command: null,
       stake: entry.answers,
+      target: { kind: "site", domain },
     });
   }
 
@@ -2000,6 +2033,7 @@ function todoList(params: {
       how: search.state === "page" ? "Say it in the page's title and opening, and answer it plainly." : "A page that answers it plainly gives assistants something of yours to find.",
       command: "npx answerkit plan",
       stake: search.times,
+      target: { kind: "search", query: search.query, page: search.state === "page" ? (search.page ?? null) : null },
     });
   }
 
@@ -2012,6 +2046,7 @@ function todoList(params: {
       how: "Say the right fact plainly on your own pages, and fix the page it probably came from if it's yours.",
       command: null,
       stake: 1,
+      target: { kind: "statement", says: statement.says, confirmed: true },
     });
   }
 
@@ -2024,6 +2059,7 @@ function todoList(params: {
       how: item.kind === "wrong" ? "If it's wrong, confirm it, then say the right fact plainly on your own pages." : "If it's wrong, confirm it; if it's right, add it to facts.md or turn it down.",
       command: "npx answerkit statements",
       stake: 1,
+      target: { kind: "statement", says: item.says, confirmed: false },
     });
   }
 
