@@ -179,6 +179,13 @@ describe("a draft changed by hand", () => {
     assert.equal(log(dir).at(-1)!.answered, 1);
     await assert.rejects(saveEdit(dir, piece, {}, { answers: [1], offline: true }), /already answered/);
     await assert.rejects(saveEdit(dir, piece, {}, { answers: [7], offline: true }), /has no comment 7 \(it has 2\)/);
+
+    // A change that names a comment it can't answer is refused before anything is written.
+    const kept = { draft: fs.readFileSync(draftOf(dir, piece), "utf8"), versions: listVersions(dir, piece).length, log: log(dir).length };
+    await assert.rejects(saveEdit(dir, piece, { body: "A different body, written by hand.\n" }, { answers: [1], offline: true, now: at(11, 10) }), /already answered/);
+    assert.equal(fs.readFileSync(draftOf(dir, piece), "utf8"), kept.draft);
+    assert.equal(listVersions(dir, piece).length, kept.versions);
+    assert.equal(log(dir).length, kept.log);
   });
 
   test("a change that doesn't pass is kept, and the piece stays being written", async () => {

@@ -68,8 +68,8 @@ function draftPiece(workspace: string, id: string, doing: string) {
   return { piece, file };
 }
 
-/** Ticks open comments (numbered from 1, as they're listed) with the version that answers them. */
-function tick(workspace: string, id: string, numbers: number[], version: number, note: string) {
+/** The open comments these numbers name (from 1, as they're listed); refused, before anything changes, if one isn't. */
+function openComments(workspace: string, id: string, numbers: number[]) {
   const comments = readComments(workspace, id);
   const wanted = [...new Set(numbers)];
   for (const n of wanted) {
@@ -77,6 +77,12 @@ function tick(workspace: string, id: string, numbers: number[], version: number,
     if (!Number.isInteger(n) || !comment) throw new PieceError(`${id} has no comment ${n} (it has ${comments.length}).`);
     if (!comment.open) throw new PieceError(`Comment ${n} on ${id} is already answered.`);
   }
+  return { comments, wanted };
+}
+
+/** Ticks open comments (numbered from 1, as they're listed) with the version that answers them. */
+function tick(workspace: string, id: string, numbers: number[], version: number, note: string) {
+  const { comments, wanted } = openComments(workspace, id, numbers);
   if (!wanted.length) return 0;
   const file = path.join(pieceDir(workspace, id), COMMENTS_FILE);
   const eol = fs.readFileSync(file, "utf8").includes("\r\n") ? "\r\n" : "\n";
@@ -119,6 +125,8 @@ export async function saveEdit(
   const current = fs.readFileSync(file, "utf8");
   const next = editedDraft(current, change);
   if (!plain(parseDraft(next).body)) throw new PieceError("The draft would have nothing in it.");
+  // The comments it answers are checked first: a refusal leaves the draft as it was.
+  openComments(workspace, id, options.answers ?? []);
   const changed = next !== current;
   if (changed) fs.writeFileSync(file, next);
   let edited = await editPiece(workspace, id, { offline: options.offline, checkLink: options.checkLink, now, by: changed ? "person" : undefined });
