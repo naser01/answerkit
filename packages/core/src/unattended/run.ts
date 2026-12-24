@@ -273,8 +273,9 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
   const waiting = (loadPlan(workspace)?.pieces ?? []).filter((piece) => piece.kind === "new_page" && (piece.status === "planned" || piece.status === "researched" || piece.status === "writing") && Boolean(piece.date) && piece.date! <= today && !fs.existsSync(draftOf(piece.id)) && waitsForFacts(piece));
   const perDay = Math.max(1, Math.ceil(loaded.settings.content.perWeek / Math.max(1, loaded.settings.content.days.length)));
   const hadPlan = loadPlan(workspace) !== null;
+  // The oldest date first; on one day, a piece the owner pinned there (`plan <piece> --next`) before the rest.
   const dueIds = rank((loadPlan(workspace)?.pieces ?? []).filter(isDue))
-    .sort((a, b) => a.date!.localeCompare(b.date!))
+    .sort((a, b) => a.date!.localeCompare(b.date!) || Number(b.pinned) - Number(a.pinned))
     .slice(0, perDay)
     .map((piece) => piece.id);
   for (const id of dueIds) setPieceStatus(workspace, id, "writing", now, brand);

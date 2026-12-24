@@ -56,7 +56,11 @@ export async function checkLinkOnline(url: string): Promise<LinkStatus> {
   }
 }
 
-export async function editPiece(workspace: string, id: string, options: { offline?: boolean; checkLink?: (url: string) => Promise<LinkStatus>; now?: Date } = {}) {
+export async function editPiece(
+  workspace: string,
+  id: string,
+  options: { offline?: boolean; checkLink?: (url: string) => Promise<LinkStatus>; now?: Date; /** A new version is marked as a person's change. */ by?: "person" } = {},
+) {
   const now = options.now ?? new Date();
   const plan = loadPlan(workspace);
   const piece: Piece | null = plan?.pieces.find((item) => item.id === id) ?? null;
@@ -93,7 +97,7 @@ export async function editPiece(workspace: string, id: string, options: { offlin
     now,
   });
 
-  const saved = saveVersion(workspace, id, text, { words: scorecard.words, passes: scorecard.passes, extension: refresh?.extension }, now);
+  const saved = saveVersion(workspace, id, text, { words: scorecard.words, passes: scorecard.passes, extension: refresh?.extension, by: options.by }, now);
   fs.writeFileSync(path.join(dir, SCORECARD_FILE), `${JSON.stringify({ piece: id, version: saved.version.n, file: path.relative(dir, file).split(path.sep).join("/"), ...scorecard }, null, 2)}\n`);
 
   // A piece being written is "writing" in the plan.

@@ -138,7 +138,7 @@ export function planMarkdown(plan: Plan, brand: string, now = new Date()): strin
       week = label;
       out.push(`### Week of ${label}`, "");
     }
-    out.push(`- **${dayName(piece.date!)}** · ${KIND[piece.kind]} · ${piece.format} · \`${piece.id}\`${piece.pinned ? " · fixed date" : ""}${piece.status !== "planned" ? ` · ${piece.status}` : ""}`);
+    out.push(`- **${dayName(piece.date!)}** · ${KIND[piece.kind]} · ${piece.format} · \`${piece.id}\`${piece.source === "owner" ? " · added by you" : ""}${piece.pinned ? " · fixed date" : ""}${piece.status !== "planned" ? ` · ${piece.status}` : ""}`);
     out.push(`  ${piece.kind === "new_page" && piece.targetQuestions[0] ? `Answers: "${piece.targetQuestions[0].text}"` : piece.title}`);
     out.push(`  Why: ${piece.reason}`);
     out.push("");
@@ -160,7 +160,9 @@ export function planMarkdown(plan: Plan, brand: string, now = new Date()): strin
   }
   out.push("", "## Changing the plan", "");
   out.push("- `npx answerkit plan <piece> --status dismissed` takes a piece off the plan; `--status writing` and so on record progress.");
-  out.push("- `npx answerkit plan <piece> --date 2026-12-14` fixes its date; `--date none` lets the calendar place it again.");
+  out.push("- `npx answerkit plan <piece> --date 2026-12-14` fixes its date; `--date none` lets the calendar place it again; `--next` writes it on the next writing day.");
+  out.push('- `npx answerkit plan --add "a topic"` adds a topic of your own: it goes first, and stays until you dismiss it.');
+  out.push("- `npx answerkit plan --pace 3 --days monday,thursday` changes how many pieces a week, and on which days.");
   out.push("- `npx answerkit plan` refreshes everything from the latest evidence; your decisions are kept.");
   out.push("", `${BRAND.credit} · ${now.toISOString().slice(0, 10)}`, "");
   return out.join("\n");

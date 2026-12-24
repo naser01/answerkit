@@ -20,6 +20,8 @@ import {
   onNpm,
   runCommand,
   runScheduled,
+  setSettingText,
+  SettingsTextError,
   waitingForOwner,
   WEEKDAYS,
   type CheckRecords,
@@ -116,52 +118,15 @@ function trackValue(value: string): string | string[] {
  * spacing included, stays as it is.
  */
 export function setTrackText(text: string, value: string | string[]) {
-  const eol = text.includes("\r\n") ? "\r\n" : "\n";
-  const lines = text.split(/\r?\n/);
   const written = typeof value === "string" ? value : `[${value.join(", ")}]`;
-  const start = lines.findIndex((line) => /^schedule:\s*(#.*)?$/.test(line));
-  let out: string[];
-  if (start < 0) {
-    if (/^schedule:/m.test(text)) throw new CliError("schedule: in answerkit.yaml isn't written as a block; set track: there by hand.");
-    out = [...lines];
-    while (out.length && out[out.length - 1] === "") out.pop();
-    out.push("", "schedule:", `  track: ${written}`, "");
-  } else {
-    let end = start + 1;
-    while (end < lines.length && (lines[end].trim() === "" || /^\s/.test(lines[end]))) end++;
-    const at = lines.slice(start + 1, end).findIndex((line) => /^\s+track:/.test(line));
-    if (at < 0) {
-      const indent = lines.slice(start + 1, end).find((line) => /^\s+[^\s#]/.test(line))?.match(/^\s+/)?.[0] ?? "  ";
-      out = [...lines.slice(0, start + 1), `${indent}track: ${written}`, ...lines.slice(start + 1)];
-    } else {
-      const i = start + 1 + at;
-      const [, indent, rest] = lines[i].match(/^(\s+)track:\s*(.*)$/)!;
-      const hash = rest.search(/(^|\s)#/);
-      const old = (hash < 0 ? rest : rest.slice(0, hash)).trim();
-      const comment = hash < 0 ? "" : rest.slice(hash).trim();
-      let line = `${indent}track: ${written}`;
-      if (comment) {
-        const column = lines[i].length - comment.length;
-        line = line.length < column ? line.padEnd(column) + comment : `${line} ${comment}`;
-      }
-      // A list written under an empty value goes with it.
-      let drop = 0;
-      if (!old) {
-        while (i + 1 + drop < end) {
-          const next = lines[i + 1 + drop].match(/^(\s*)-(\s|$)/);
-          if (!next || next[1].length < indent.length) break;
-          drop++;
-        }
-      }
-      out = [...lines.slice(0, i), line, ...lines.slice(i + 1 + drop)];
-    }
+  let result: string;
+  try {
+    result = setSettingText(text, "schedule", "track", value);
+  } catch (error) {
+    if (error instanceof SettingsTextError) throw new CliError(error.message);
+    throw error;
   }
-  const result = out.join(eol);
   const parsed = parseSettings(result);
-  // Only a problem the edit itself brings: one already in the file is the owner's to fix.
-  const already = new Set(parseSettings(text).issues.filter((issue) => issue.level === "problem").map((issue) => issue.message));
-  const problem = parsed.issues.find((issue) => issue.level === "problem" && !already.has(issue.message));
-  if (problem) throw new CliError(`answerkit.yaml would have a problem: ${problem.message}`);
   const wanted = typeof value === "string" ? [...WEEKDAYS] : value;
   if ([...parsed.value.schedule.track].sort().join() !== [...wanted].sort().join()) {
     throw new CliError(`Couldn't set track: in answerkit.yaml on its own; set it by hand to ${written}.`);

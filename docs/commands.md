@@ -44,6 +44,11 @@ Commands:
                   evidence, and a calendar. Writes plan.json and plan.md.
       --status <s>    With a piece: set its status (planned, researched, writing, review, approved, published, dismissed)
       --date <day>    With a piece: fix its date (YYYY-MM-DD), or none
+      --next          With a piece: write it on the next writing day
+      --add <topic>   Add a topic of your own; it's written first and kept
+                      when the plan is refreshed
+      --pace <n>      Articles a week, 0 to 21 (sets content: per_week:)
+      --days <list>   Writing days, such as monday,thursday (content: days:)
       --json          Print the plan as JSON
   research [piece...]
                   Gather research packs into content/<piece>/research.md.
@@ -55,6 +60,10 @@ Commands:
                   fact base, the format's parts, opening, links, overlap,
                   structured data, clichés, length, voice. Keeps the
                   version and writes scorecard.json. Exit code 1 until it passes.
+      --by-hand       The draft was changed by a person: keep the version as
+                      theirs, then wait for review if it passes
+      --from <file>   With --by-hand: take the whole draft from this file
+      --answers <n,n> With --by-hand: the comments the change answers
       --offline       Don't check links online
       --json          Print the scorecard as JSON
   diff <piece>    Show what changed between versions of a piece.
@@ -62,6 +71,8 @@ Commands:
       --to <n>        The later version (default: the latest)
   comment <piece> <text>
                   Add an owner's comment for the next revision.
+      --done <n>      Tick comment n as answered instead (the text, if any,
+                      says how)
   revise <piece>  Revise a draft through the API to answer the owner's open
                   comments (and what the editor still finds), within the
                   caps; ticks each comment with what changed. Uses

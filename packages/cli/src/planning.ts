@@ -1,5 +1,6 @@
 import path from "node:path";
 import {
+  addTopic,
   appendLog,
   buildReport,
   buildResearch,
@@ -12,10 +13,13 @@ import {
   paceText,
   PIECE_STATUSES,
   PLAN_MARKDOWN,
+  PlanChangeError,
   PlanFileError,
   planMarkdown,
   rank,
   savePlan,
+  setPace,
+  writeNext,
   type PieceStatus,
   type Report,
 } from "@answerkit/core";
@@ -34,12 +38,62 @@ function planOrError(workspace: string) {
   }
 }
 
-export async function plan(id: string | undefined, options: { dir?: string; status?: string; date?: string; json?: boolean }, style: Style) {
+export type PlanOptions = { dir?: string; status?: string; date?: string; json?: boolean; add?: string; pace?: string; days?: string; next?: boolean };
+
+/** The owner's own changes: a topic, the pace, or a piece written next. */
+function steer(workspace: string, change: () => void) {
+  planOrError(workspace);
+  try {
+    change();
+  } catch (error) {
+    if (error instanceof PlanChangeError) throw new CliError(error.message, 2);
+    throw error;
+  }
+  return 0;
+}
+
+export async function plan(id: string | undefined, options: PlanOptions, style: Style) {
   const workspace = workspaceFrom(options.dir);
+  const pieceChange = options.status !== undefined || options.date !== undefined || options.next;
+
+  // A topic of the owner's own.
+  if (options.add !== undefined) {
+    if (id || pieceChange || options.pace !== undefined || options.days !== undefined) throw new CliError('--add takes a topic on its own: npx answerkit plan --add "how to choose a bookkeeper"', 2);
+    return steer(workspace, () => {
+      const { piece, added } = addTopic(workspace, options.add!);
+      if (!added) console.log(`Already in the plan: ${style.highlight(piece.id)} ("${piece.title}", ${piece.status}${piece.date ? `, ${piece.date}` : ""}).`);
+      else console.log(`${style.highlight("Added")} ${piece.id}: "${piece.title}" (${piece.format}), ${piece.date ? `to be written ${piece.date}` : "not scheduled: the pace writes on no day"}. Plan refreshes keep it until you dismiss it.`);
+    });
+  }
+
+  // How many pieces a week, and on which days.
+  if (options.pace !== undefined || options.days !== undefined) {
+    if (id || pieceChange) throw new CliError("--pace and --days change the whole plan: npx answerkit plan --pace 3 --days monday,thursday", 2);
+    const perWeek = options.pace === undefined ? undefined : Number(options.pace);
+    if (perWeek !== undefined && (!Number.isInteger(perWeek) || perWeek < 0)) throw new CliError("--pace should be a whole number of pieces a week, such as 3.", 2);
+    return steer(workspace, () => {
+      const { pace } = setPace(workspace, { perWeek, days: options.days?.split(/[\s,]+/) });
+      console.log(`${style.highlight("Pace")}: ${paceText(pace)}. Written in answerkit.yaml, and the plan is re-dated.`);
+      // The runs write on schedule: write: days; a piece dated another day waits for the next of those.
+      const runs = loadWorkspace(workspace).settings.schedule.write;
+      const missed = pace.perWeek > 0 ? pace.days.filter((day) => !runs.includes(day)) : [];
+      if (missed.length) console.log(style.dim(`  The daily run writes on ${runs.join(", ") || "no day"} (schedule: write:), so a piece dated ${missed.join(" or ")} is written at the next of those. Change write: too to match.`));
+    });
+  }
+
+  // A piece written on the next writing day.
+  if (id && options.next) {
+    if (options.status !== undefined || options.date !== undefined) throw new CliError("--next fixes the date itself: leave out --status and --date.", 2);
+    return steer(workspace, () => {
+      const piece = writeNext(workspace, id);
+      console.log(`${style.highlight(piece.id)}: written ${piece.date} (fixed), the next writing day.`);
+    });
+  }
+  if (options.next) throw new CliError("--next takes a piece: npx answerkit plan <piece> --next", 2);
 
   // Changing one piece.
   if (id) {
-    if (!options.status && options.date === undefined) throw new CliError("Say what to change: --status <status> or --date <YYYY-MM-DD|none>.", 2);
+    if (!options.status && options.date === undefined) throw new CliError("Say what to change: --status <status>, --date <YYYY-MM-DD|none> or --next.", 2);
     if (options.status && !(PIECE_STATUSES as readonly string[]).includes(options.status)) {
       throw new CliError(`--status should be one of: ${PIECE_STATUSES.join(", ")}.`, 2);
     }

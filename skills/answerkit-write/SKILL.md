@@ -60,6 +60,13 @@ at hand, or a scheduled workspace), `npx answerkit revise <piece>` does it
 through the API with `schedule: writer_model`, within the caps, and ticks
 each comment with what changed.
 
+When the owner changed the draft themselves, keep it as theirs:
+`npx answerkit edit <piece> --by-hand` (with `--answers 1,3` for the
+comments their change answers). Don't rewrite what they wrote; if the
+editor still finds something, tell them and ask before changing their
+words. A comment settled without a change is ticked with
+`npx answerkit comment <piece> --done <n> "why"`.
+
 ## Change an existing page
 
 For a refresh piece (or any update to a live page), follow

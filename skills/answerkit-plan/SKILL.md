@@ -63,6 +63,17 @@ explain the plan to the owner.
    progress with `npx answerkit plan <piece> --status writing` (then
    `review`, `approved`, `published`); fix a date with `--date`.
 
+## When the owner steers
+
+- **A topic of their own:** `npx answerkit plan --add "how to price a
+  repair"`. It's written first and kept when the plan is refreshed. The
+  evidence rule above is yours, not theirs: add it as they said it, then
+  say what it could win and what facts it needs.
+- **Write this one next:** `npx answerkit plan <piece> --next`.
+- **The pace:** `npx answerkit plan --pace 3 --days tuesday,friday`
+  changes only those lines in answerkit.yaml. If the daily run doesn't
+  run on those days, say so and offer to change `schedule: write` too.
+
 ## Topics that don't run out
 
 The plan's own sources (the questions AI doesn't answer with the

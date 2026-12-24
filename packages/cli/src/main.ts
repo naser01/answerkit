@@ -7,8 +7,8 @@ import { answers, check, report, type CheckOptions, type ReportCommandOptions } 
 import { competitors, gaps, kind, reparseCommand, statements, type CompetitorsOptions, type GapsOptions, type ReparseOptions, type StatementsOptions } from "./sources.ts";
 import { questions, type QuestionsOptions } from "./questions.ts";
 import { audit } from "./audit.ts";
-import { plan, research } from "./planning.ts";
-import { comment, diff, draft, edit, refresh, revise } from "./writing.ts";
+import { plan, research, type PlanOptions } from "./planning.ts";
+import { comment, diff, draft, edit, refresh, revise, type EditOptions } from "./writing.ts";
 import { publish, published, rechecks, type PublishCliOptions } from "./publishing.ts";
 import { run, schedule, status, type ScheduleOptions } from "./unattended.ts";
 import { crawlers, fixes, images, keywords, proof, topics } from "./addons.ts";
@@ -64,6 +64,11 @@ Commands:
                   evidence, and a calendar. Writes plan.json and plan.md.
       --status <s>    With a piece: set its status (${PIECE_STATUSES_TEXT})
       --date <day>    With a piece: fix its date (YYYY-MM-DD), or none
+      --next          With a piece: write it on the next writing day
+      --add <topic>   Add a topic of your own; it's written first and kept
+                      when the plan is refreshed
+      --pace <n>      Articles a week, 0 to 21 (sets content: per_week:)
+      --days <list>   Writing days, such as monday,thursday (content: days:)
       --json          Print the plan as JSON
   research [piece...]
                   Gather research packs into content/<piece>/research.md.
@@ -75,6 +80,10 @@ Commands:
                   fact base, the format's parts, opening, links, overlap,
                   structured data, clichés, length, voice. Keeps the
                   version and writes scorecard.json. Exit code 1 until it passes.
+      --by-hand       The draft was changed by a person: keep the version as
+                      theirs, then wait for review if it passes
+      --from <file>   With --by-hand: take the whole draft from this file
+      --answers <n,n> With --by-hand: the comments the change answers
       --offline       Don't check links online
       --json          Print the scorecard as JSON
   diff <piece>    Show what changed between versions of a piece.
@@ -82,6 +91,8 @@ Commands:
       --to <n>        The later version (default: the latest)
   comment <piece> <text>
                   Add an owner's comment for the next revision.
+      --done <n>      Tick comment n as answered instead (the text, if any,
+                      says how)
   revise <piece>  Revise a draft through the API to answer the owner's open
                   comments (and what the editor still finds), within the
                   caps; ticks each comment with what changed. Uses
@@ -438,9 +449,13 @@ export async function main(argv: string[]): Promise<number> {
           status: { type: "string" },
           date: { type: "string" },
           json: { type: "boolean" },
+          next: { type: "boolean" },
+          add: { type: "string" },
+          pace: { type: "string" },
+          days: { type: "string" },
         });
-        if (positionals.length > 1) throw new UsageError("plan takes one piece at a time.");
-        return await plan(positionals[0], values as { dir?: string; status?: string; date?: string; json?: boolean }, style);
+        if (positionals.length > 1) throw new UsageError(values.add !== undefined ? 'Put the topic in quotes: plan --add "how to price a used bike"' : "plan takes one piece at a time.");
+        return await plan(positionals[0], values as PlanOptions, style);
       }
       case "research": {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, next: { type: "string" }, all: { type: "boolean" } });
@@ -452,9 +467,17 @@ export async function main(argv: string[]): Promise<number> {
         return draft(positionals[0], values as { dir?: string }, style);
       }
       case "edit": {
-        const { values, positionals } = parse(rest, { dir: { type: "string" }, offline: { type: "boolean" }, json: { type: "boolean" } });
+        const { values, positionals } = parse(rest, {
+          dir: { type: "string" },
+          offline: { type: "boolean" },
+          json: { type: "boolean" },
+          "by-hand": { type: "boolean" },
+          from: { type: "string" },
+          answers: { type: "string" },
+        });
         if (positionals.length > 1) throw new UsageError("edit takes one piece.");
-        return await edit(positionals[0], values as { dir?: string; offline?: boolean; json?: boolean }, style);
+        const { "by-hand": byHand, ...others } = values as EditOptions & { "by-hand"?: boolean };
+        return await edit(positionals[0], { ...others, byHand }, style);
       }
       case "diff": {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, from: { type: "string" }, to: { type: "string" } });
@@ -462,8 +485,8 @@ export async function main(argv: string[]): Promise<number> {
         return diff(positionals[0], values as { dir?: string; from?: string; to?: string });
       }
       case "comment": {
-        const { values, positionals } = parse(rest, { dir: { type: "string" } });
-        return comment(positionals[0], positionals.slice(1), values as { dir?: string }, style);
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, done: { type: "string" } });
+        return comment(positionals[0], positionals.slice(1), values as { dir?: string; done?: string }, style);
       }
       case "revise": {
         const { values, positionals } = parse(rest, { dir: { type: "string" } });

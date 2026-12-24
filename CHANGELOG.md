@@ -565,6 +565,29 @@ and why, raises alerts and proposes the questions worth asking.
   commands (`npx answerkit ...`), for readers who never type them; and
   `runScheduled`'s `citedPages` sets how many cited pages are read after
   a check (50 by default, 0 for none).
+- The owner's own hand on the plan. `answerkit plan --add "a topic"`
+  adds a topic of theirs as a new page: it ranks above what the evidence
+  finds, so it's written on the next writing day with room, plan refreshes
+  keep it until it's dismissed, and plan.md marks it "added by you". The
+  same topic twice isn't added twice. `answerkit plan <piece> --next`
+  fixes a planned piece to the next writing day; on a day with more due
+  than the pace allows, a fixed piece is written first. `answerkit plan
+  --pace 3 --days tuesday,friday` sets `content: per_week` and `days` in
+  answerkit.yaml, changing only those lines (comments and the rest of the
+  file stay as they were), and re-dates the plan; it says when the daily
+  run doesn't run on those days (`schedule: write`).
+- The owner's own hand on a draft. `answerkit edit <piece> --by-hand`
+  (or `--from <file>` for the whole draft) checks a draft a person
+  changed and keeps the version marked as theirs (`"by": "person"` in
+  versions.json, and in the log). It waits for review if it passes the
+  editor, and stays being written if not; the daily run doesn't write
+  over it. `--answers 1,3` ticks the comments the change answers.
+  `answerkit comment <piece> --done 2 "kept as it is"` ticks one by hand.
+- For a service changing a workspace for its owner: `saveEdit`,
+  `answerComment`, `addTopic`, `writeNext`, `setPace` and
+  `setSettingText` (one setting in answerkit.yaml, the rest of the file
+  kept) do what the commands do, so the workspace ends up the same
+  whichever was used.
 - Fixed: a report drawn for one topic or tag (`--topic`, `--tag`) says
   so, in the line under its title and in how it was measured, as one
   drawn for an assistant or an intent already did.

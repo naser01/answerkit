@@ -25,7 +25,8 @@ export const PLAN_FORMAT = 1;
 export type PieceKind = "new_page" | "refresh" | "placement";
 export const PIECE_STATUSES = ["planned", "researched", "writing", "review", "approved", "published", "dismissed"] as const;
 export type PieceStatus = (typeof PIECE_STATUSES)[number];
-export type PieceSource = "ai-gap" | "ai-source" | "ai-search" | "search" | "fact" | "keyword" | "audit";
+/** Where a piece came from; "owner": a topic the owner added (`answerkit plan --add`), kept until they drop it. */
+export type PieceSource = "ai-gap" | "ai-source" | "ai-search" | "search" | "fact" | "keyword" | "audit" | "owner";
 
 export type Piece = {
   /** A short name, also the folder under content/. */
@@ -283,7 +284,8 @@ export function candidates(inputs: PlanInputs): Candidate[] {
   return out;
 }
 
-function uniqueId(title: string, taken: Set<string>) {
+/** A piece's id from its title: a short name not yet taken (added to `taken`). */
+export function uniqueId(title: string, taken: Set<string>) {
   const base = slugify(title, "piece").slice(0, 60).replace(/-+$/, "");
   let id = base;
   for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
@@ -292,6 +294,8 @@ function uniqueId(title: string, taken: Set<string>) {
 }
 
 const STARTED: PieceStatus[] = ["researched", "writing", "review", "approved", "published", "dismissed"];
+/** A piece the evidence doesn't decide: started, pinned to a date, or one the owner added. */
+const keeps = (piece: Piece) => STARTED.includes(piece.status) || piece.pinned || piece.source === "owner";
 
 export type Refresh = { plan: Plan; added: Piece[]; updated: Piece[]; withdrawn: Piece[]; kept: Piece[] };
 
@@ -318,7 +322,7 @@ export function refreshPlan(
   const pieces: Piece[] = [];
   for (const piece of old) {
     const fresh = found.find((item) => item.fingerprint === piece.fingerprint);
-    if (STARTED.includes(piece.status) || piece.pinned) {
+    if (keeps(piece)) {
       kept.push(piece);
       pieces.push(piece);
     } else if (fresh) {
@@ -327,7 +331,7 @@ export function refreshPlan(
       pieces.push(next);
     }
   }
-  const withdrawn = old.filter((piece) => !STARTED.includes(piece.status) && !piece.pinned && !fingerprints.has(piece.fingerprint));
+  const withdrawn = old.filter((piece) => !keeps(piece) && !fingerprints.has(piece.fingerprint));
   for (const item of found) {
     if (old.some((piece) => piece.fingerprint === item.fingerprint)) continue;
     // Never two pages on one topic: a keyword topic that repeats a piece already in the plan is left out.

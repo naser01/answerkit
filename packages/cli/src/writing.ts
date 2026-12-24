@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  answerComment,
   apiWriter,
   appendLog,
   commentPiece,
@@ -18,6 +19,7 @@ import {
   refreshDiff,
   refreshInfo,
   revisePiece,
+  saveEdit,
   startDraft,
   useEnvFile,
   versionDiff,
@@ -74,17 +76,43 @@ export function printScorecard(scorecard: Scorecard, style: Style) {
   }
 }
 
-export async function edit(id: string | undefined, options: { dir?: string; offline?: boolean; json?: boolean }, style: Style) {
+export type EditOptions = { dir?: string; offline?: boolean; json?: boolean; byHand?: boolean; from?: string; answers?: string };
+
+/** Comment numbers, as `--answers 1,3` gives them. */
+function commentNumbers(value: string | undefined) {
+  if (value === undefined) return [];
+  const numbers = value.split(/[\s,]+/).filter(Boolean).map(Number);
+  if (!numbers.length || numbers.some((n) => !Number.isInteger(n) || n < 1)) throw new CliError("--answers takes comment numbers, as listed in comments.md from 1, such as 1,3.", 2);
+  return numbers;
+}
+
+export async function edit(id: string | undefined, options: EditOptions, style: Style) {
   const workspace = workspaceFrom(options.dir);
   findPiece(workspace, id, "edit");
+  const byHand = Boolean(options.byHand || options.from !== undefined);
+  if (options.answers !== undefined && !byHand) throw new CliError("--answers goes with --by-hand: the comments your change answers.", 2);
   let result;
   try {
-    result = await editPiece(workspace, id!, { offline: options.offline });
+    if (byHand) {
+      let text: string | undefined;
+      if (options.from !== undefined) {
+        try {
+          text = fs.readFileSync(options.from, "utf8");
+        } catch {
+          throw new CliError(`Couldn't read ${options.from}.`, 2);
+        }
+      }
+      const saved = await saveEdit(workspace, id!, text === undefined ? {} : { text }, { answers: commentNumbers(options.answers), offline: options.offline });
+      result = { ...saved, newVersion: saved.changed, diff: saved.changed ? versionDiff(workspace, id!) : null };
+    } else {
+      result = await editPiece(workspace, id!, { offline: options.offline });
+    }
   } catch (error) {
     if (error instanceof PieceError) throw new CliError(error.message, 2);
     throw error;
   }
-  appendLog(workspace, { command: "edit", piece: id, version: result.version.n, passes: result.scorecard.passes, fail: result.scorecard.counts.fail, warn: result.scorecard.counts.warn });
+  // saveEdit logs its own line, with who changed it.
+  if (!byHand) appendLog(workspace, { command: "edit", piece: id, version: result.version.n, passes: result.scorecard.passes, fail: result.scorecard.counts.fail, warn: result.scorecard.counts.warn });
   if (options.json) {
     console.log(JSON.stringify({ piece: id, version: result.version.n, ...result.scorecard }, null, 2));
     return result.scorecard.passes ? 0 : 1;
@@ -96,6 +124,9 @@ export async function edit(id: string | undefined, options: { dir?: string; offl
   );
   if (result.diff) console.log(style.dim(`  Since v${result.version.n - 1}: ${result.diff.stats.added} line(s) added, ${result.diff.stats.removed} removed (npx answerkit diff ${id})`));
   else if (!result.newVersion) console.log(style.dim(`  Unchanged since v${result.version.n}.`));
+  if ("status" in result) {
+    console.log(`  Kept as your change. ${result.status === "review" ? "It waits for review." : "It stays being written until it passes."}${result.answered ? ` ${result.answered} comment(s) ticked as answered.` : ""}`);
+  }
   console.log("");
   printScorecard(scorecard, style);
   if (scorecard.toConfirm) console.log(`\n${scorecard.toConfirm} sentence(s) marked [to confirm]: the owner must settle them before it's published.`);
@@ -119,9 +150,22 @@ export function diff(id: string | undefined, options: { dir?: string; from?: str
   return 0;
 }
 
-export function comment(id: string | undefined, words: string[], options: { dir?: string }, style: Style) {
+export function comment(id: string | undefined, words: string[], options: { dir?: string; done?: string }, style: Style) {
   const workspace = workspaceFrom(options.dir);
   findPiece(workspace, id, "comment");
+  // Ticking one by hand.
+  if (options.done !== undefined) {
+    const n = Number(options.done);
+    if (!Number.isInteger(n) || n < 1) throw new CliError("--done takes a comment's number, as listed in comments.md from 1.", 2);
+    try {
+      const answered = answerComment(workspace, id!, n, words.join(" ").trim() || undefined);
+      console.log(`${style.highlight("Ticked")} comment ${n}, answered in v${answered.version}.`);
+    } catch (error) {
+      if (error instanceof PieceError) throw new CliError(error.message, 2);
+      throw error;
+    }
+    return 0;
+  }
   const text = words.join(" ").trim();
   if (!text) throw new CliError(`Write the comment after the piece: npx answerkit comment ${id} "Shorten the opening"`, 2);
   const added = commentPiece(workspace, id!, text);

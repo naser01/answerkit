@@ -68,7 +68,16 @@ export function startDraft(workspace: string, piece: Piece, format: Format | nul
 
 /* ---------- Versions ---------- */
 
-export type Version = { n: number; at: string; hash: string; words: number; passes: boolean; file: string };
+export type Version = {
+  n: number;
+  at: string;
+  hash: string;
+  words: number;
+  passes: boolean;
+  file: string;
+  /** "person": someone changed the draft by hand (`answerkit edit --by-hand`); left out when the writer or the agent did. */
+  by?: "person";
+};
 
 export function listVersions(workspace: string, id: string): Version[] {
   try {
@@ -82,7 +91,7 @@ export function listVersions(workspace: string, id: string): Version[] {
  * Keeps a copy of the draft if it changed since the last version, and
  * returns what changed. Versions are never overwritten.
  */
-export function saveVersion(workspace: string, id: string, text: string, info: { words: number; passes: boolean; extension?: string }, now = new Date()) {
+export function saveVersion(workspace: string, id: string, text: string, info: { words: number; passes: boolean; extension?: string; by?: "person" }, now = new Date()) {
   const dir = pieceDir(workspace, id);
   const versions = listVersions(workspace, id);
   const last = versions.at(-1);
@@ -91,7 +100,7 @@ export function saveVersion(workspace: string, id: string, text: string, info: {
   const file = `versions/v${n}.${info.extension ?? "md"}`;
   fs.mkdirSync(path.join(dir, "versions"), { recursive: true });
   fs.writeFileSync(path.join(dir, file), text, { flag: "wx" });
-  const version: Version = { n, at: now.toISOString(), hash: hash(text), words: info.words, passes: info.passes, file };
+  const version: Version = { n, at: now.toISOString(), hash: hash(text), words: info.words, passes: info.passes, file, ...(info.by ? { by: info.by } : {}) };
   fs.writeFileSync(path.join(dir, "versions.json"), `${JSON.stringify([...versions, version], null, 2)}\n`);
   const diff = last ? unifiedDiff(fs.readFileSync(path.join(dir, last.file), "utf8"), text, { from: `v${last.n}`, to: `v${n}` }) : null;
   return { version, created: true, diff };

@@ -292,6 +292,46 @@ describe("run, schedule, status", () => {
   });
 });
 
+describe("the owner's own changes", () => {
+  test("plan --add, --next and --pace steer the plan; edit --by-hand and comment --done check what they're given", () => {
+    const project = fresh("steer");
+    run(project, "init", "--site", "https://acme.io");
+    const settings = path.join(project, "answerkit", "answerkit.yaml");
+
+    const added = run(project, "plan", "--add", "how to choose a bookkeeper");
+    assert.equal(added.code, 0, added.out + added.err);
+    assert.match(added.out, /Added how-to-choose-a-bookkeeper: "How to choose a bookkeeper"/);
+    assert.match(added.out, /Plan refreshes keep it until you dismiss it/);
+    assert.match(run(project, "plan", "--add", "How to choose a bookkeeper?").out, /Already in the plan: how-to-choose-a-bookkeeper/);
+    assert.match(run(project, "plan", "--add", "how", "to", "choose").err, /Put the topic in quotes/);
+    assert.equal(run(project, "plan", "--add", "?!").code, 2);
+
+    run(project, "plan", "--add", "year-end tasks for a shop");
+    const next = run(project, "plan", "year-end-tasks-for-a-shop", "--next");
+    assert.equal(next.code, 0, next.err);
+    assert.match(next.out, /year-end-tasks-for-a-shop: written \d{4}-\d\d-\d\d \(fixed\), the next writing day/);
+    assert.equal(run(project, "plan", "--next").code, 2);
+
+    const paced = run(project, "plan", "--pace", "3", "--days", "tuesday,friday");
+    assert.equal(paced.code, 0, paced.err);
+    assert.match(paced.out, /Pace: 3 pieces of writing a week, on Tuesday and Friday/);
+    assert.match(paced.out, /The daily run writes on monday, thursday \(schedule: write:\)/);
+    const text = fs.readFileSync(settings, "utf8");
+    assert.match(text, /^  per_week: 3$/m);
+    assert.match(text, /^  days: \[tuesday, friday\]$/m);
+    assert.match(text, /# The content plan's pace/);
+    const refused = run(project, "plan", "--pace", "30");
+    assert.equal(refused.code, 2);
+    assert.match(refused.err, /0 to 21/);
+    assert.equal(fs.readFileSync(settings, "utf8"), text);
+
+    assert.match(run(project, "edit", "how-to-choose-a-bookkeeper", "--answers", "1").err, /--answers goes with --by-hand/);
+    assert.match(run(project, "edit", "how-to-choose-a-bookkeeper", "--by-hand").err, /is planned; only a draft being written or waiting for review/);
+    assert.match(run(project, "comment", "how-to-choose-a-bookkeeper", "--done", "x").err, /--done takes a comment's number/);
+    assert.match(run(project, "comment", "how-to-choose-a-bookkeeper", "--done", "1").err, /is planned; only a draft/);
+  });
+});
+
 describe("add-ons", () => {
   test("keywords: a quote, and what's needed, before anything is spent", () => {
     const project = fresh("keywords");

@@ -1,0 +1,145 @@
+import fs from "node:fs";
+import path from "node:path";
+import { localDay } from "../tracking/run.ts";
+import { appendLog, FILES } from "../workspace/files.ts";
+import { loadWorkspace } from "../workspace/load.ts";
+import { setSettingText, SettingsTextError } from "../workspace/settings-text.ts";
+import { changePiece } from "../writing/revise.ts";
+import { planMarkdown } from "./make.ts";
+import { brandSpelling, formatFor, loadPlan, PLAN_FORMAT, savePlan, schedule, uniqueId, WEEKDAYS, type Pace, type Piece, type Plan } from "./plan.ts";
+import { sameTopicAs } from "./topics.ts";
+
+/* ---------------------------------------------------------------
+   The owner steering the plan: a topic of their own, a piece written
+   next, and the pace. The commands (`plan --add`, `plan <piece> --next`,
+   `plan --pace`) and anything else that works on a workspace for its
+   owner, such as a hosted service's screens, call these, so the
+   workspace ends up the same whichever was used.
+   --------------------------------------------------------------- */
+
+/** A change to the plan that can't be made, said as it is. */
+export class PlanChangeError extends Error {}
+
+/** The score of a topic the owner added: above anything the evidence ranks, so it's written first. */
+export const OWNER_SCORE = 100;
+
+const brandOf = (workspace: string) => loadWorkspace(workspace).profile.name || "your business";
+
+/** The first writing day after today, as YYYY-MM-DD; null when the pace writes on no day. */
+export function nextWritingDay(pace: Pace, now = new Date()) {
+  const days = pace.days.filter((day) => WEEKDAYS.includes(day));
+  if (!days.length || pace.perWeek <= 0) return null;
+  const cursor = new Date(now);
+  cursor.setHours(12, 0, 0, 0);
+  for (let step = 0; step < 7; step++) {
+    cursor.setDate(cursor.getDate() + 1);
+    if (days.includes(WEEKDAYS[cursor.getDay()])) return localDay(cursor);
+  }
+  return null;
+}
+
+/**
+ * `answerkit plan --add "<topic>"`: a topic of the owner's own, as a new
+ * page. It ranks above the evidence's, so it's placed on the next writing
+ * day with room, and plan refreshes keep it until the owner dismisses it.
+ * One that repeats a piece already in the plan isn't added twice: that
+ * piece is returned instead.
+ */
+export function addTopic(workspace: string, topic: string, now = new Date()): { piece: Piece; added: boolean } {
+  const words = topic.replace(/\s+/g, " ").trim();
+  if (words.length < 3 || !/\p{L}/u.test(words)) throw new PlanChangeError("Say what the piece should be about, in a few words.");
+  if (words.length > 200) throw new PlanChangeError("Keep a topic under 200 characters: it becomes the piece's title.");
+  const loaded = loadWorkspace(workspace);
+  const stamp = now.toISOString();
+  const plan: Plan = loadPlan(workspace) ?? { format: PLAN_FORMAT, updatedAt: stamp, basedOn: { check: null }, pace: loaded.settings.content, facts: [], pieces: [] };
+  const open = plan.pieces.filter((piece) => piece.status !== "dismissed" && piece.status !== "published");
+  const same = open.find((piece) => sameTopicAs(words, [piece.title, ...piece.targetQuestions.map((question) => question.text)]));
+  if (same) return { piece: same, added: false };
+
+  const names = [loaded.profile.name, ...loaded.profile.aliases, ...loaded.competitors.flatMap((competitor) => [competitor.name, ...competitor.aliases])];
+  const title = brandSpelling(words.charAt(0).toUpperCase() + words.slice(1), names);
+  const piece: Piece = {
+    id: uniqueId(title, new Set(plan.pieces.map((item) => item.id))),
+    fingerprint: `owner:${words.toLowerCase()}`,
+    kind: "new_page",
+    source: "owner",
+    title,
+    targetQuestions: [{ id: null, text: title }],
+    format: formatFor(null, words),
+    reason: `Added by the owner on ${localDay(now)}: a topic the business wants written.`,
+    score: OWNER_SCORE,
+    intent: null,
+    page: null,
+    evidence: { addedAt: stamp },
+    status: "planned",
+    date: null,
+    pinned: false,
+    addedAt: stamp,
+    updatedAt: stamp,
+    research: null,
+  };
+  const updated: Plan = { ...plan, updatedAt: stamp, pieces: schedule([...plan.pieces, piece], plan.pace, now) };
+  savePlan(workspace, updated, planMarkdown(updated, brandOf(workspace), now));
+  appendLog(workspace, { command: "plan", added: piece.id, by: "owner" }, now);
+  return { piece: updated.pieces.find((item) => item.id === piece.id)!, added: true };
+}
+
+/**
+ * `answerkit plan <piece> --next`: a planned page pinned to the next
+ * writing day, so the next run writes it (ahead of other pieces due that
+ * day). Logged as `plan <piece> --date` is.
+ */
+export function writeNext(workspace: string, id: string, now = new Date()) {
+  const plan = loadPlan(workspace);
+  const piece = plan?.pieces.find((item) => item.id === id);
+  if (!plan || !piece) throw new PlanChangeError(`There's no piece called ${id} in the plan.`);
+  if (piece.kind !== "new_page") throw new PlanChangeError(piece.kind === "refresh" ? `${id} changes an existing page: the runs don't write it, so it has no writing day.` : `${id} is a placement brief: it isn't written.`);
+  if (piece.status !== "planned" && piece.status !== "researched") throw new PlanChangeError(`${id} is ${piece.status}: only a piece not started yet can be written next.`);
+  const day = nextWritingDay(plan.pace, now);
+  if (!day) throw new PlanChangeError("The pace writes on no day (content: per_week is 0, or no days): set one first.");
+  return changePiece(workspace, id, { date: day }, now);
+}
+
+/**
+ * `answerkit plan --pace <n> --days <days>`: how many pieces of writing a
+ * week, and on which days. Written into answerkit.yaml (content: per_week,
+ * days) with the rest of the file as it was, and the plan re-dated at the
+ * new pace.
+ */
+export function setPace(workspace: string, change: { perWeek?: number; days?: string[] }, now = new Date()) {
+  if (change.perWeek === undefined && change.days === undefined) throw new PlanChangeError("Say what to change: how many a week, or which days.");
+  if (change.perWeek !== undefined && (!Number.isInteger(change.perWeek) || change.perWeek < 0 || change.perWeek > 21)) throw new PlanChangeError("Pieces a week should be a whole number from 0 to 21.");
+  let days: string[] | undefined;
+  if (change.days !== undefined) {
+    const given = change.days.map((day) => day.trim().toLowerCase()).filter(Boolean);
+    const wrong = given.find((day) => !WEEKDAYS.includes(day));
+    if (wrong) throw new PlanChangeError(`"${wrong}" isn't a day of the week: write days in full, such as monday.`);
+    if (!given.length) throw new PlanChangeError("Choose at least one writing day.");
+    // Monday first, as a week is read.
+    const order = [...WEEKDAYS.slice(1), WEEKDAYS[0]];
+    days = order.filter((day) => given.includes(day));
+  }
+  const file = path.join(workspace, FILES.settings);
+  const before = fs.readFileSync(file, "utf8");
+  let text = before;
+  try {
+    if (change.perWeek !== undefined) text = setSettingText(text, "content", "per_week", change.perWeek);
+    if (days) text = setSettingText(text, "content", "days", days);
+  } catch (error) {
+    if (error instanceof SettingsTextError) throw new PlanChangeError(error.message);
+    throw error;
+  }
+  fs.writeFileSync(file, text);
+  const pace = loadWorkspace(workspace).settings.content;
+  if ((change.perWeek !== undefined && pace.perWeek !== change.perWeek) || (days && pace.days.join() !== days.join())) {
+    fs.writeFileSync(file, before);
+    throw new PlanChangeError("Couldn't change the pace in answerkit.yaml on its own: set content: per_week and days there by hand.");
+  }
+  const plan = loadPlan(workspace);
+  if (plan) {
+    const updated: Plan = { ...plan, updatedAt: now.toISOString(), pace, pieces: schedule(plan.pieces, pace, now) };
+    savePlan(workspace, updated, planMarkdown(updated, brandOf(workspace), now));
+  }
+  appendLog(workspace, { command: "plan", pace: { perWeek: pace.perWeek, days: pace.days } }, now);
+  return { pace, plan: loadPlan(workspace) };
+}
