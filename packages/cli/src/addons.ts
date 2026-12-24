@@ -10,6 +10,7 @@ import {
   fixWatches,
   makeFix,
   pageSuggester,
+  fixesMatching,
   setFixStatus,
   syncFixes,
   findTopics,
@@ -261,28 +262,40 @@ export async function images(id: string | undefined, options: { dir?: string }, 
   return 0;
 }
 
+/** The one fix an id (or its first letters) names, or why there isn't one: from the list brought up to date with the latest audit. */
+function namedFix(workspace: string, typed: string) {
+  if (latestAudit(workspace)) syncFixes(workspace);
+  const matches = fixesMatching(workspace, typed);
+  if (!matches.length) throw new CliError(`There's no fix called ${typed}. See them with: npx answerkit fixes --json`, 2);
+  if (matches.length > 1) throw new CliError(`${matches.length} fixes start with ${typed}: ${matches.slice(0, 5).map((item) => item.id).join(", ")}${matches.length > 5 ? ", …" : ""}. Give more of the id.`, 2);
+  return matches[0];
+}
+
 /** `answerkit fixes`: the fix-a-day queue from the latest audit. */
-export async function fixes(options: { dir?: string; next?: boolean; push?: boolean; done?: string; dismiss?: string; json?: boolean }, style: Style) {
+export async function fixes(options: { dir?: string; next?: boolean; make?: string; push?: boolean; done?: string; dismiss?: string; open?: string; json?: boolean }, style: Style) {
   const workspace = workspaceFrom(options.dir);
   useEnvFile(path.join(workspace, FILES.env));
   const loaded = loadWorkspace(workspace);
-  if (options.done || options.dismiss) {
-    const record = setFixStatus(workspace, (options.done ?? options.dismiss)!, options.done ? "done" : "dismissed");
-    if (!record) throw new CliError(`There's no fix called ${options.done ?? options.dismiss}. See them with: npx answerkit fixes`, 2);
-    console.log(`${record.title}${record.url ? ` (${record.url})` : ""}: ${record.status}.`);
+  const typed = options.done ?? options.dismiss ?? options.open;
+  if (typed !== undefined) {
+    const status = options.done !== undefined ? "done" : options.dismiss !== undefined ? "dismissed" : "open";
+    const record = setFixStatus(workspace, namedFix(workspace, typed).id, status)!;
+    const words = status === "done" ? "done (the next audit confirms it, or opens it again)" : status === "dismissed" ? "dismissed" : "open again";
+    console.log(`${record.title}${record.url ? ` (${record.url})` : ""}: ${words}.`);
     return 0;
   }
   if (!latestAudit(workspace)) throw new CliError("There's no audit yet. Start with: npx answerkit audit", 1);
-  if (options.next) {
+  if (options.next || options.make !== undefined) {
     const model = loaded.settings.schedule.writerModel;
-    const made = await makeFix(workspace, { fetcher: fetchPage, suggest: model === "none" ? null : pageSuggester(model), push: options.push });
+    const id = options.make !== undefined ? namedFix(workspace, options.make).id : undefined;
+    const made = await makeFix(workspace, { id, fetcher: fetchPage, suggest: model === "none" ? null : pageSuggester(model), push: options.push });
     if (!made) {
-      console.log("Nothing left to fix from the latest audit.");
+      console.log(id ? `${id} isn't on the fix list from the latest audit any more.` : "Nothing left to fix from the latest audit.");
       return 0;
     }
     if (options.json) console.log(JSON.stringify(made.record, null, 2));
     else {
-      console.log(`${style.highlight("Today's fix")}: ${made.record.title}${made.record.url ? ` (${made.record.url})` : ""}`);
+      console.log(`${style.highlight(id ? "Made" : "Today's fix")}: ${made.record.title}${made.record.url ? ` (${made.record.url})` : ""}`);
       console.log(`  ${made.record.delivery?.kind === "pull request" ? `Draft pull request: ${made.record.delivery.pullRequest ?? made.record.delivery.branch}` : "Plain steps"}; written to ${shown(made.file)}${made.costUsd ? ` ($${made.costUsd.toFixed(4)})` : ""}`);
     }
     return 0;

@@ -139,7 +139,18 @@ export type RunOptions = {
    * the next run.
    */
   deadline?: Date;
+  /**
+   * Only these parts of the day's run (a service's "check again" runs the
+   * audit alone, with the llms.txt it makes due). The day's schedule still
+   * decides whether each is due. Left out, every part.
+   */
+  only?: RunPart[];
+  /** Told how many pages the audit's crawl has read so far, after each one. */
+  onAuditPage?: (pages: number) => void;
 };
+
+/** The parts of a run, as its log names them: a check, the writing (planning, drafts, revisions, sending), pages found live, the audit, a fix and llms.txt. */
+export type RunPart = "track" | "write" | "live" | "audit" | "fix" | "llms";
 
 /** With a deadline, the crawl stops this long before it: time for the rest of the audit and the run. */
 const AUDIT_MARGIN_MS = 45_000;
@@ -473,17 +484,20 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
   // A job that fails isn't marked done, so a second run the same day tries it again.
   const failed = (job: RunStep["job"], error: unknown): RunStep => ({ job, outcome: "failed", detail: error instanceof Error ? error.message : String(error), spentUsd: 0 });
   // With `rechecks` in `track`, a check also runs on days a published piece's re-check is due.
-  const recheckDue = schedule.track.includes("rechecks") && !done.has("track") && (await recheckStatus(workspace, now)).some((item) => item.state === "due");
-  const trackDay = (schedule.track.includes(weekday) || recheckDue) && !done.has("track");
-  try {
-    const check = await runCheck(workspace, loaded, trackDay, options, now, recheckDue && !schedule.track.includes(weekday));
-    if (check) steps.push(check);
-    if (trackDay && check?.outcome !== "failed") jobs.push("track");
-  } catch (error) {
-    steps.push(failed("check", error));
+  const wants = (part: RunPart) => !options.only || options.only.includes(part);
+  if (wants("track")) {
+    const recheckDue = schedule.track.includes("rechecks") && !done.has("track") && (await recheckStatus(workspace, now)).some((item) => item.state === "due");
+    const trackDay = (schedule.track.includes(weekday) || recheckDue) && !done.has("track");
+    try {
+      const check = await runCheck(workspace, loaded, trackDay, options, now, recheckDue && !schedule.track.includes(weekday));
+      if (check) steps.push(check);
+      if (trackDay && check?.outcome !== "failed") jobs.push("track");
+    } catch (error) {
+      steps.push(failed("check", error));
+    }
   }
 
-  if (schedule.write.includes(weekday) && !done.has("write")) {
+  if (wants("write") && schedule.write.includes(weekday) && !done.has("write")) {
     try {
       const written = await runWriting(workspace, loadWorkspace(workspace), options, now);
       steps.push(...written);
@@ -495,7 +509,7 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
 
   // Pages found live (free), every day: a piece sent as a draft is recorded published once its page shows it, as `answerkit published` records it.
   // With too little time left it waits for the next run, without a word (nothing is lost by a day).
-  if (msLeft(options.deadline) - AUDIT_MARGIN_MS - MIN_CRAWL_MS >= MIN_LIVE_MS) {
+  if (wants("live") && msLeft(options.deadline) - AUDIT_MARGIN_MS - MIN_CRAWL_MS >= MIN_LIVE_MS) {
     try {
       const until = new Date(Math.min(Date.now() + LIVE_MS, options.deadline ? options.deadline.getTime() - AUDIT_MARGIN_MS - MIN_CRAWL_MS : Infinity));
       const found = await findLive(workspace, { credentials: options.publish?.credentials, fetcher: options.pageFetcher ?? options.fetcher ?? fetchPage, apiFetcher: options.publishFetcher, now, until, articleAddress: options.articleAddress });
@@ -510,7 +524,7 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
 
   // Re-audits (free): the fixes that have landed are marked done. A crawl a run stopped at its deadline is carried on, whatever the day.
   const unfinished = unfinishedCrawl(workspace, now);
-  if ((schedule.audit.includes(weekday) || unfinished) && !done.has("audit")) {
+  if (wants("audit") && (schedule.audit.includes(weekday) || unfinished) && !done.has("audit")) {
     try {
       const site = loaded.profile.site;
       const crawlMs = msLeft(options.deadline) - AUDIT_MARGIN_MS;
@@ -519,7 +533,7 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
       else {
         const cited = await aiCitations(workspace, site).catch(() => null);
         const importance = importanceFrom(latestAudit(workspace)?.result.search);
-        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, maxPages: loaded.settings.audit?.pages, publicOnly: options.publicOnly, carryOn: unfinished, ...(Number.isFinite(crawlMs) ? { timeLimitMs: crawlMs } : {}), clock: options.crawlClock, now, previous: latestCrawl(workspace)?.crawl ?? null, cited, importance, factPrices: factPrices(loaded.facts), cruxKey: process.env.CRUX_API_KEY || null, published: allPublished(workspace).flatMap((record) => (record.live?.url ? [record.live.url] : [])), useBrowser: !options.auditFetch && !options.publicOnly, declaredDoors: loaded.profile.forAgents, repo: siteRepository(workspace, loaded.settings) });
+        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, maxPages: loaded.settings.audit?.pages, publicOnly: options.publicOnly, carryOn: unfinished, ...(Number.isFinite(crawlMs) ? { timeLimitMs: crawlMs } : {}), clock: options.crawlClock, now, previous: latestCrawl(workspace)?.crawl ?? null, cited, importance, factPrices: factPrices(loaded.facts), cruxKey: process.env.CRUX_API_KEY || null, published: allPublished(workspace).flatMap((record) => (record.live?.url ? [record.live.url] : [])), useBrowser: !options.auditFetch && !options.publicOnly, declaredDoors: loaded.profile.forAgents, repo: siteRepository(workspace, loaded.settings), onPage: options.onAuditPage });
         if (options.deadline && crawl.requests?.stopped === "time") {
           saveUnfinishedCrawl(workspace, crawl);
           steps.push({ job: "audit", outcome: "stopped", detail: `the crawl reached this run's time limit after ${crawl.pages.length} page(s); the next run carries on`, spentUsd: 0 });
@@ -539,7 +553,7 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
   }
 
   // A fix a day (on the `fix` days): the next item from the audit, as plain steps or a draft pull request.
-  if (schedule.fix.includes(weekday) && !done.has("fix")) {
+  if (wants("fix") && schedule.fix.includes(weekday) && !done.has("fix")) {
     try {
       if (!latestAudit(workspace)) steps.push({ job: "fix", outcome: "skipped", detail: "no audit yet: run npx answerkit audit (or add audit days to the schedule)", spentUsd: 0 });
       else {
@@ -563,7 +577,7 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
   }
 
   // llms.txt, kept current (free): rebuilt after a crawl or once a published piece is live, and sent to the site's repository.
-  const due = loaded.profile.site ? llmsDue(workspace) : null;
+  const due = wants("llms") && loaded.profile.site ? llmsDue(workspace) : null;
   if (due && msLeft(options.deadline) < MIN_LLMS_MS) steps.push({ job: "llms", outcome: "skipped", detail: `${due}: no time left in this run; the next run writes it`, spentUsd: 0 });
   else if (due) {
     try {

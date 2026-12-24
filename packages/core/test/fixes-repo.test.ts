@@ -152,6 +152,26 @@ describe("fixes sent as draft pull requests", { skip: !hasGit && "git isn't inst
     assert.equal(described!.record.delivery?.kind, "pull request");
   });
 
+  test("a service's own checkout, given to makeFix, is the one changed, for the fix named", async () => {
+    const files = { "src/content/blog/pricing.md": "---\ntitle: Pricing\n---\n\nPlans for every shop.\n", "README.md": "# Site\n" };
+    const configured = gitRepo(files);
+    const checkout = gitRepo(files);
+    const dir = workspace(configured.repo, "markdown", [
+      { id: "title-long", severity: "low", scope: "pages", title: "Some titles are long.", pages: [{ url: `${S}/blog/pricing`, detail: "70 characters" }] },
+      { id: "description-missing", severity: "medium", scope: "pages", title: "No description.", pages: [{ url: `${S}/blog/pricing` }] },
+    ], {
+      "/blog/pricing": htmlPage("Pricing", "<h1>Pricing for online shops</h1><p>Plans start at $49 a month for online shops of every size, with VAT records kept for you.</p>"),
+    });
+    const named = `description-missing:${S}/blog/pricing`;
+    const made = await makeFix(dir, { id: named, suggest: null, now: NOW(2), repo: { path: checkout.repo, format: "markdown", base: "main" } });
+    assert.equal(made!.record.id, named, "the fix named, not the next in the queue");
+    assert.equal(made!.record.delivery?.kind, "pull request");
+    assert.deepEqual(checkout.branches(), ["answerkit/fix-description-missing-blog-pricing"]);
+    assert.deepEqual(configured.branches(), [], "answerkit.yaml's repository is left alone");
+    assert.match(checkout.show("answerkit/fix-description-missing-blog-pricing", "src/content/blog/pricing.md"), /^description: "Plans start at \$49 a month/m);
+    assert.equal(loadFixes(dir).fixes.find((item) => item.id === `title-long:${S}/blog/pricing`)!.status, "open");
+  });
+
   test("a page whose file can't be told apart goes as steps, saying why", async () => {
     const site = gitRepo({ "content/en/pricing.md": "---\ntitle: Pricing\n---\n", "content/fr/pricing.md": "---\ntitle: Pricing\n---\n" });
     const dir = workspace(site.repo, "markdown", [{ id: "description-missing", severity: "medium", scope: "pages", title: "No description.", pages: [{ url: `${S}/pricing` }] }], {

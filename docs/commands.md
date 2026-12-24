@@ -238,8 +238,13 @@ Commands:
                       a draft pull request when the site's repository is set
                       up (titles, descriptions, structured data, redirects,
                       robots.txt, sitemap.xml)
-      --push          With --next: push its branch and open the pull request
-      --done <id>     Mark one done by hand; --dismiss <id> to drop it
+      --make <id>     Make this fix now, as --next makes the next one
+      --push          With --next or --make: push its branch and open the
+                      pull request
+      --done <id>     Mark one done by hand (the next audit confirms it, or
+                      opens it again); --dismiss <id> to drop it; --open <id>
+                      to bring one back. An id's first letters will do when
+                      only one fix starts with them
       --json          Print the queue as JSON
   llms            The site's llms.txt, written from what the kit knows: the
                   profile, facts.md (what AI got wrong first) and every page

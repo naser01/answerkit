@@ -169,6 +169,20 @@ export async function publishToWordPress(params: {
   };
 }
 
+/**
+ * Removes a post from WordPress for good (past the bin): a test draft, once
+ * it has shown the connection works. One already gone is no error.
+ */
+export async function removeFromWordPress(params: { siteUrl: string; user: string; password: string; id: number; fetcher?: typeof fetch }): Promise<{ removed: boolean }> {
+  const call = wordPressCaller(params.siteUrl, params.user, params.password, params.fetcher ?? fetch);
+  const response = await call(`/wp/v2/posts/${params.id}`, { method: "DELETE" }, "force=true");
+  const data = await json(response);
+  if (response.status === 404 || response.status === 410) return { removed: false };
+  if (response.status === 401 || response.status === 403) throw new CmsError(`WordPress didn't let ${params.user} delete the post (${response.status}: ${String(data.message ?? "")}). Delete it by hand: it's a draft, so nobody saw it.`);
+  if (!response.ok) throw new CmsError(`WordPress answered ${response.status} when the post was deleted: ${String(data.message ?? "")}`);
+  return { removed: true };
+}
+
 /* ---------- Webflow ---------- */
 
 export type WebflowPublish = {
@@ -185,6 +199,19 @@ export type WebflowPublish = {
 };
 
 type Field = { id?: string; slug: string; displayName?: string; type: string; isRequired?: boolean };
+
+/** Removes an item from a Webflow collection (a test draft, once it has shown the connection works). One already gone is no error. */
+export async function removeFromWebflow(params: { token: string; collectionId: string; itemId: string; fetcher?: typeof fetch }): Promise<{ removed: boolean }> {
+  const response = await (params.fetcher ?? fetch)(`https://api.webflow.com/v2/collections/${encodeURIComponent(params.collectionId)}/items/${encodeURIComponent(params.itemId)}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${params.token}`, Accept: "application/json" },
+  });
+  if (response.status === 404) return { removed: false };
+  const data = await json(response);
+  if (response.status === 401 || response.status === 403) throw new CmsError(`Webflow didn't let the token delete the item (${response.status}: ${String(data.message ?? "")}). Delete it in the CMS by hand: it's a draft, so nobody saw it.`);
+  if (!response.ok) throw new CmsError(`Webflow answered ${response.status} when the item was deleted: ${String(data.message ?? "")}`);
+  return { removed: true };
+}
 
 /** A chart in a Webflow rich text field: the markup Webflow's own editor uses for an image. */
 export const webflowFigure = (image: PlacedImage) => figureHtml(image, image.url, { figureClass: "w-richtext-figure-type-image w-richtext-align-fullwidth", wrap: true });

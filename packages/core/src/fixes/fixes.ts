@@ -37,6 +37,10 @@ export type FixRecord = FixItem & {
   sentAt?: string;
   delivery?: { kind: "steps" | "pull request"; file: string; pullRequest?: string | null; branch?: string };
   doneAt?: string;
+  /** The day of the audit that no longer found it, once it was marked done or sent: the fix worked. */
+  confirmedAt?: string;
+  /** The day of an audit that still found it after it was marked done: it's open again. */
+  reopenedAt?: string;
 };
 type FixesFile = { format: 1; audit: string | null; fixes: FixRecord[] };
 
@@ -113,13 +117,19 @@ export function syncFixes(workspace: string, now = new Date()) {
   };
   const auditDay = audit.name.slice(0, 10);
   let done = 0;
-  // Only an audit newer than the one the queue came from can say a fix landed.
-  if (data.audit && data.audit < audit.name) {
+  // Only an audit newer than the one the queue came from can say a fix landed, or that one marked done didn't.
+  const newer = Boolean(data.audit && data.audit < audit.name);
+  if (newer) {
     for (const record of data.fixes) {
-      if ((record.status === "sent" || record.status === "open") && !ids.has(record.id) && !stillThere(record)) {
+      if (ids.has(record.id) || stillThere(record)) continue;
+      if (record.status === "sent" || record.status === "open") {
         record.status = "done";
         record.doneAt = auditDay;
+        record.confirmedAt = auditDay;
         done++;
+      } else if (record.status === "done" && !record.confirmedAt) {
+        // Marked done by hand, and this audit agrees.
+        record.confirmedAt = auditDay;
       }
     }
   }
@@ -132,10 +142,11 @@ export function syncFixes(workspace: string, now = new Date()) {
     if (!record) {
       data.fixes.push({ ...item, status: "open", foundAt: auditDay });
       added++;
-    } else if (record.status === "done") {
-      // Back again: it needs fixing again.
-      Object.assign(record, item, { status: "open", foundAt: auditDay });
+    } else if (record.status === "done" && newer) {
+      // Back again (or marked done, and a later audit still finds it): it needs fixing again.
+      Object.assign(record, item, { status: "open", foundAt: auditDay, reopenedAt: auditDay });
       delete record.doneAt;
+      delete record.confirmedAt;
       added++;
     }
   }
@@ -208,7 +219,36 @@ export type MakeFixOptions = {
   /** The repository host's token for the pull request (a service's own); left out, the environment's. */
   token?: RepoTokens;
   repoFetcher?: typeof fetch;
+  /** The site's repository, checked out (a service clones it for the fix); left out, answerkit.yaml's publish: repo. */
+  repo?: { path: string; contentDir?: string | null; base?: string | null; format?: "markdown" | "html" } | null;
 };
+
+/**
+ * The findings makeFix can change in the site's repository as a draft
+ * pull request, when the repository has what it changes: robots.txt and
+ * sitemap.xml in a static site's folder, a page's title or description
+ * in its own file, structured data in a static page's head, and
+ * redirects for addresses that no longer work. Anything else goes as
+ * steps.
+ */
+export const REPOSITORY_FIXES: ReadonlySet<string> = new Set([
+  "robots-missing",
+  "robots-html",
+  "robots-error",
+  "sitemap-missing",
+  "sitemap-broken",
+  "not-in-sitemap",
+  "structured-data-none",
+  "breadcrumbs-missing",
+  "faq-markup-missing",
+  "broken-pages",
+  "title-long",
+  "title-missing",
+  "title-duplicate",
+  "description-missing",
+  "description-long",
+  "description-duplicate",
+]);
 
 /**
  * Makes the next open fix (or the one named): writes fixes/<date>-<name>.md
@@ -239,7 +279,8 @@ export async function makeFix(workspace: string, options: MakeFixOptions & { id?
   /** Other open fixes this one settles (one redirects file covers every broken address). */
   const covers: string[] = [];
 
-  const repo = loaded.settings.publish.repo;
+  const given = options.repo ? { path: options.repo.path, contentDir: options.repo.contentDir ?? null, base: options.repo.base ?? null, format: options.repo.format ?? ("markdown" as const) } : null;
+  const repo = given ?? loaded.settings.publish.repo;
   let snapshot: RepoSnapshot | null = null;
   let repoNote: string | null = null;
   const openRepo = () => {
@@ -567,13 +608,29 @@ export async function makeFix(workspace: string, options: MakeFixOptions & { id?
   return { record, file: path.join(workspace, FIXES_DIR, name), costUsd };
 }
 
-/** Marks a fix done or dismissed by hand. */
+/**
+ * Marks a fix done, dismissed or open again (brought back) by hand, by
+ * its exact id (fixes.json's, as `fixes --json` shows them). One marked
+ * done stays done until an audit newer than the queue says otherwise:
+ * one that no longer finds it confirms it (confirmedAt), one that still
+ * does opens it again (reopenedAt).
+ */
 export function setFixStatus(workspace: string, id: string, status: "done" | "dismissed" | "open", now = new Date()) {
   const data = loadFixes(workspace);
-  const record = data.fixes.find((item) => item.id === id || item.id.startsWith(id));
+  const record = data.fixes.find((item) => item.id === id);
   if (!record) return null;
   record.status = status;
+  delete record.confirmedAt;
+  delete record.reopenedAt;
   if (status === "done") record.doneAt = localDay(now);
+  else delete record.doneAt;
   saveFixes(workspace, data);
   return record;
+}
+
+/** The fixes whose id starts with what was typed (for a command line, where the ids are long): the exact one alone when there is one. */
+export function fixesMatching(workspace: string, typed: string): FixRecord[] {
+  const fixes = loadFixes(workspace).fixes;
+  const exact = fixes.filter((item) => item.id === typed);
+  return exact.length ? exact : typed ? fixes.filter((item) => item.id.startsWith(typed)) : [];
 }

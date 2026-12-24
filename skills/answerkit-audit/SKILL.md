@@ -87,8 +87,12 @@ work in the redirects file the site has, robots.txt and sitemap.xml in a
 static site. Where it can't tell which file makes a page, it sends steps
 and says why. On a
 schedule (`fix: daily`) it happens by itself, and re-audits (`audit:` days)
-mark fixes done once the audit no longer finds them. Explain each fix to
-the owner in one sentence; never merge or publish one yourself.
+mark fixes done once the audit no longer finds them. When the owner says
+one is fixed, `fixes --done <id>` marks it done and the next audit
+confirms it or opens it again; `--dismiss <id>` drops one they won't do
+(`--open <id>` brings it back), and `--make <id>` makes a particular one
+now (ids from `fixes --json`). Explain each fix to the owner in one
+sentence; never merge or publish one yourself.
 
 ## Reference
 

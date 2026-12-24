@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { auditTarget } from "../audit/audit.ts";
+import { auditTarget, latestAudit } from "../audit/audit.ts";
 import { loadEnv } from "../env.ts";
 import type { AuditFetcher } from "../audit/http.ts";
 import { httpFetcher } from "../audit/http.ts";
@@ -239,6 +239,44 @@ export function llmsDue(workspace: string): string | null {
   const listed = new Set(llmsLinks(parseLlms(text)).map((link) => matchKey(link.absolute ?? link.url)));
   const live = allPublished(workspace).find((record) => record.live?.url && !listed.has(matchKey(record.live.url)));
   return live ? `${live.live!.url} went live` : null;
+}
+
+/** Where the workspace's llms.txt stands, read from the files on hand: nothing is rebuilt or fetched. */
+export type LlmsStatus = {
+  /** When the kit last wrote it (llms/sources.json), or null. */
+  writtenAt: string | null;
+  /** Why it's due to be written again (llmsDue), or null when it's current, or when there's no crawl to write it from. */
+  due: string | null;
+  /** The links it lists. */
+  links: number;
+  /** The site's own /llms.txt as the latest audit found it: whether it answered, and whether it's the file written here. Null before an audit that looked. */
+  onSite: { url: string; day: string; found: boolean; same: boolean } | null;
+};
+
+export function llmsStatus(workspace: string): LlmsStatus {
+  const dir = path.join(workspace, LLMS_DIR);
+  let text: string | null = null;
+  let writtenAt: string | null = null;
+  try {
+    text = fs.readFileSync(path.join(dir, LLMS_FILES.text), "utf8");
+  } catch {
+    text = null;
+  }
+  try {
+    const written = (JSON.parse(fs.readFileSync(path.join(dir, LLMS_FILES.sources), "utf8")) as { writtenAt?: unknown }).writtenAt;
+    writtenAt = typeof written === "string" ? written : null;
+  } catch {
+    writtenAt = null;
+  }
+  const audit = latestAudit(workspace);
+  const live = audit?.result.agents?.llms ?? null;
+  const found = Boolean(live && live.status === 200 && live.text);
+  return {
+    writtenAt,
+    due: llmsDue(workspace),
+    links: text ? llmsLinks(parseLlms(text)).length : 0,
+    onSite: audit && live ? { url: live.url, day: audit.name.slice(0, 10), found, same: found && text !== null && live.text!.trim() === text.trim() } : null,
+  };
 }
 
 /** Rebuilds the llms.txt (and its companions) in the workspace and, when asked and allowed, sends it to the site's repository. */

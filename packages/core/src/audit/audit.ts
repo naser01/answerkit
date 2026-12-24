@@ -35,6 +35,29 @@ export function latestAudit(workspace: string): { name: string; result: AuditRes
     return null;
   }
 }
+
+/** One past audit, as its score over time is drawn: the day, the readiness score and how many findings of each severity. */
+export type AuditDay = { day: string; site: string; score: number; counts: Record<Severity, number>; pagesAudited: number; findings: number };
+
+/**
+ * Every audit on file (audit/<date>.json), oldest first: what a line of
+ * the readiness score over time needs. The files are kept as they are; a
+ * file that can't be read is left out.
+ */
+export function auditHistory(workspace: string): AuditDay[] {
+  const dir = path.join(workspace, AUDIT_DIR);
+  const names = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((file) => /^\d{4}-\d{2}-\d{2}\.json$/.test(file)).sort();
+  return names.flatMap((name) => {
+    try {
+      const result = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")) as AuditResult;
+      if (typeof result.score !== "number") return [];
+      return [{ day: name.slice(0, 10), site: result.site, score: result.score, counts: result.counts, pagesAudited: result.pagesAudited, findings: (result.findings ?? []).length }];
+    } catch {
+      return [];
+    }
+  });
+}
+
 export const AUDIT_FORMAT = 1;
 
 export type AuditResult = AuditChecks & {
@@ -107,6 +130,8 @@ export type AuditOptions = {
   declaredDoors?: DeclaredDoor[];
   /** The site's repository, read at its base branch, for signs of an MCP server, an OpenAPI file or skills. */
   repo?: { files: string[]; read(file: string): string | null } | null;
+  /** Told how many pages the crawl has read so far, after each one (crawlSite's onPage). */
+  onPage?: (pages: number) => void;
   /**
    * For a service auditing other people's sites: only a site on the public
    * internet, on its usual port. A site on this computer or on another port
@@ -157,6 +182,7 @@ export async function auditSite(site: string, options: AuditOptions = {}): Promi
     outgoing: options.outgoing ?? (options.fetch ? 0 : OUTGOING_SAMPLE),
     clock: options.clock,
     extra: options.published,
+    onPage: options.onPage,
   });
   const checks = runChecks(crawl, { factPrices: options.factPrices, published: options.published });
   const previous = options.previous && new URL(options.previous.site).host.replace(/^www\./, "") === new URL(crawl.site).host.replace(/^www\./, "") ? options.previous : null;

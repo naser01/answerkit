@@ -604,6 +604,30 @@ and why, raises alerts and proposes the questions worth asking.
   `statements --undo "<what was said>"`, and `kind <address> --clear`,
   which gives the site or page back to the kit's own reading. Each says
   when there was nothing to take back.
+- The fix list by hand: `answerkit fixes --done <id>` marks one done
+  until an audit newer than the list says otherwise. One that no longer
+  finds it confirms it (`confirmedAt` in fixes.json); one that still
+  does opens it again and says when (`reopenedAt`). `--open <id>`
+  brings back one dismissed, `--make <id>` makes the fix named as
+  `--next` makes the next, and an id's first letters will do when only
+  one fix starts with them (`fixesMatching`). `setFixStatus` takes the
+  exact id.
+- For a screen of the site's health: `auditHistory` (every audit on
+  file, oldest first, with its score and counts), `llmsStatus` (when
+  llms.txt was written, why it's due, its links, and whether the site
+  serves that very file, without rebuilding anything), the crawl's
+  progress (`onPage` in `auditSite`, `onAuditPage` in the run),
+  `REPOSITORY_FIXES` (the findings a fix can change in the site's
+  repository), and `makeFix`'s `repo` for a checkout of its own.
+- `runScheduled`'s `only` runs some parts of the day's run alone (the
+  audit, say, for a "check again"); the schedule still decides what's
+  due, and the day's run doesn't do a part again.
+- `removeFromWordPress` and `removeFromWebflow` take a draft back out (a
+  test draft, once it has shown the connection works); one already gone
+  is no error.
+- Fixed: a fix marked done by hand (`fixes --done`) was open again the
+  next time the list was read (`answerkit fixes`, a fix made, the daily
+  run), while the audit was still the same one.
 - The report's figures add First place: the share of answers that name
   you first, beside Position, with its change and its line over the
   checks (the brands table had it already).

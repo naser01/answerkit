@@ -330,6 +330,24 @@ describe("the crawl's size and reach, as answerkit.yaml and the run give them", 
     }
   });
 
+  test("only: the audit alone (a service's \"check again\"), its crawl saying how far it has got; the rest of the day's run waits", async () => {
+    const site = await testSite(manyPages(12));
+    try {
+      const dir = auditedWorkspace("only", site.address, "audit:\n  pages: 6\n");
+      const counts: number[] = [];
+      const run = await runScheduled(dir, { now: sunday, envFile: null, auditFetch: real, only: ["audit"], onAuditPage: (pages) => counts.push(pages) });
+      assert.deepEqual(run.steps.map((step) => `${step.job} ${step.outcome}`), ["audit done"], "no pages looked for live, no llms.txt");
+      assert.equal(counts.at(-1), latestCrawl(dir)!.crawl.pages.length);
+      assert.ok(counts.length >= 6);
+      // The audit is done for the day; what it made due (llms.txt) comes with the rest.
+      assert.deepEqual((await runScheduled(dir, { now: sunday, envFile: null, auditFetch: real, only: ["audit"] })).steps, [], "audited today already");
+      const rest = await runScheduled(dir, { now: sunday, envFile: null, auditFetch: real, only: ["llms"] });
+      assert.deepEqual(rest.steps.map((step) => step.job), ["llms"]);
+    } finally {
+      await site.close();
+    }
+  });
+
   test("a crawl stopped at its time limit is carried on: what it read isn't asked for again", async () => {
     const site = await testSite(manyPages(120));
     try {

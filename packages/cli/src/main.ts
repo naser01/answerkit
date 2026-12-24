@@ -258,8 +258,13 @@ Commands:
                       a draft pull request when the site's repository is set
                       up (titles, descriptions, structured data, redirects,
                       robots.txt, sitemap.xml)
-      --push          With --next: push its branch and open the pull request
-      --done <id>     Mark one done by hand; --dismiss <id> to drop it
+      --make <id>     Make this fix now, as --next makes the next one
+      --push          With --next or --make: push its branch and open the
+                      pull request
+      --done <id>     Mark one done by hand (the next audit confirms it, or
+                      opens it again); --dismiss <id> to drop it; --open <id>
+                      to bring one back. An id's first letters will do when
+                      only one fix starts with them
       --json          Print the queue as JSON
   llms            The site's llms.txt, written from what the kit knows: the
                   profile, facts.md (what AI got wrong first) and every page
@@ -659,9 +664,10 @@ export async function main(argv: string[]): Promise<number> {
         return await images(positionals[0], values as { dir?: string }, style);
       }
       case "fixes": {
-        const { values, positionals } = parse(rest, { dir: { type: "string" }, next: { type: "boolean" }, push: { type: "boolean" }, done: { type: "string" }, dismiss: { type: "string" }, json: { type: "boolean" } });
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, next: { type: "boolean" }, make: { type: "string" }, push: { type: "boolean" }, done: { type: "string" }, dismiss: { type: "string" }, open: { type: "string" }, json: { type: "boolean" } });
         if (positionals.length) throw new UsageError("fixes takes no other arguments.");
-        return await fixes(values as { dir?: string; next?: boolean; push?: boolean; done?: string; dismiss?: string; json?: boolean }, style);
+        if ([values.next, values.make, values.done, values.dismiss, values.open].filter((value) => value !== undefined && value !== false).length > 1) throw new UsageError("fixes takes one of --next, --make, --done, --dismiss or --open at a time.");
+        return await fixes(values as { dir?: string; next?: boolean; make?: string; push?: boolean; done?: string; dismiss?: string; open?: string; json?: boolean }, style);
       }
       case "llms": {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, offline: { type: "boolean" }, send: { type: "boolean" }, push: { type: "boolean" }, "answer-test": { type: "boolean" }, model: { type: "string" }, yes: { type: "boolean" }, json: { type: "boolean" } });

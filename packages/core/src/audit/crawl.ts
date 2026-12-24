@@ -137,6 +137,8 @@ export type CrawlOptions = {
   outgoing?: number;
   /** Pages the kit published: always fetched, even past the page limit, so each is checked. */
   extra?: string[];
+  /** Told how many pages have been read so far, after each one (a service shows it while the crawl runs). A callback that throws is ignored. */
+  onPage?: (pages: number) => void;
 };
 
 export const DEFAULT_AUDIT_PAGES = 500;
@@ -425,6 +427,13 @@ export async function crawlSite(start: string, options: CrawlOptions): Promise<C
   const importance = (url: string) =>
     (options.importance?.(url) ?? 0) + (KIND_WEIGHT[classify(url)] ?? 10) + Math.min(inbound.get(url) ?? 0, 50) + (sitemapPages.has(url) ? 5 : 0);
 
+  const told = () => {
+    try {
+      options.onPage?.(pages.size);
+    } catch {
+      // Only a report of progress: the crawl goes on.
+    }
+  };
   const record = (url: string, result: HttpResult & { ms: number }, level: number, source: PageSource) => {
     const earlier = before.get(url);
     const common = { depth: level, inSitemap: sitemapPages.has(url), source, fetchedAt: new Date(clock.now()).toISOString(), ms: result.ms };
@@ -432,6 +441,7 @@ export async function crawlSite(start: string, options: CrawlOptions): Promise<C
       const page: CrawledPage = { ...earlier, ...common, unchanged: true };
       requests.notModified += 1;
       pages.set(url, page);
+      told();
       return page;
     }
     const contentType = result.headers["content-type"] ?? "";
@@ -450,6 +460,7 @@ export async function crawlSite(start: string, options: CrawlOptions): Promise<C
     };
     if (result.status === 200 && isHtml(result) && onSite(result.finalUrl)) page.facts = readPage(result.body, result.finalUrl);
     pages.set(url, page);
+    told();
     return page;
   };
   const fetchPage = async (url: string, level: number, source: PageSource) => {
@@ -458,6 +469,7 @@ export async function crawlSite(start: string, options: CrawlOptions): Promise<C
       requests.carried = (requests.carried ?? 0) + 1;
       const page: CrawledPage = { ...kept, depth: level, source };
       pages.set(url, page);
+      told();
       return page;
     }
     const headers = conditional(before.get(url));
