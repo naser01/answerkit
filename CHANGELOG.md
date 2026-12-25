@@ -622,6 +622,12 @@ and why, raises alerts and proposes the questions worth asking.
 - `runScheduled`'s `only` runs some parts of the day's run alone (the
   audit, say, for a "check again"); the schedule still decides what's
   due, and the day's run doesn't do a part again.
+- The scheduled run's audit reads Search Console as `answerkit audit`
+  does: the property `search_console` names, when there's a Google
+  service account to read it with. Until now only the command's audit
+  had each page's clicks and Google's index check, so a fix done through
+  the daily run never got its 28 days before and after. Without a
+  service account the run's step says Search Console was left out.
 - `removeFromWordPress` and `removeFromWebflow` take a draft back out (a
   test draft, once it has shown the connection works); one already gone
   is no error.

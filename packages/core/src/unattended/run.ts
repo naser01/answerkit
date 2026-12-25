@@ -33,6 +33,8 @@ import { clearUnfinishedCrawl, latestCrawl, saveCrawl, saveUnfinishedCrawl, unfi
 import { aiCitations, importanceFrom } from "../audit/order.ts";
 import type { CrawlClock } from "../audit/crawl.ts";
 import type { AuditFetcher } from "../audit/http.ts";
+import type { SearchAuditPost } from "../audit/search.ts";
+import { loadServiceAccount } from "../google/auth.ts";
 import { latestAudit } from "../audit/audit.ts";
 import { siteRepository } from "../llms/build.ts";
 import { llmsDue, refreshLlms } from "../llms/send.ts";
@@ -87,6 +89,8 @@ export type RunOptions = {
   keywordFetcher?: typeof fetch;
   /** For tests: the audit's requests, pages read for a fix, and the fix's title suggestions. */
   auditFetch?: AuditFetcher;
+  /** For tests: the audit's Search Console requests (a stand-in for Google, which also counts as a service account). */
+  searchPost?: SearchAuditPost;
   /** For tests: the audit crawl's clock, which its time limit counts on. */
   crawlClock?: CrawlClock;
   pageFetcher?: Fetcher;
@@ -162,6 +166,14 @@ const MIN_LLMS_MS = 20_000;
 const LIVE_MS = 90_000;
 const MIN_LIVE_MS = 15_000;
 const msLeft = (deadline: Date | undefined) => (deadline ? deadline.getTime() - Date.now() : Infinity);
+/** A Google service account to read Search Console with (GOOGLE_SERVICE_ACCOUNT_FILE or _JSON). */
+function googleReady() {
+  try {
+    return Boolean(loadServiceAccount());
+  } catch {
+    return false;
+  }
+}
 
 export { LOGGED_SPEND, loggedSpend, monthSpending, writingSpend } from "./spending.ts";
 
@@ -533,7 +545,9 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
       else {
         const cited = await aiCitations(workspace, site).catch(() => null);
         const importance = importanceFrom(latestAudit(workspace)?.result.search);
-        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, maxPages: loaded.settings.audit?.pages, publicOnly: options.publicOnly, carryOn: unfinished, ...(Number.isFinite(crawlMs) ? { timeLimitMs: crawlMs } : {}), clock: options.crawlClock, now, previous: latestCrawl(workspace)?.crawl ?? null, cited, importance, factPrices: factPrices(loaded.facts), cruxKey: process.env.CRUX_API_KEY || null, published: allPublished(workspace).flatMap((record) => (record.live?.url ? [record.live.url] : [])), useBrowser: !options.auditFetch && !options.publicOnly, declaredDoors: loaded.profile.forAgents, repo: siteRepository(workspace, loaded.settings), onPage: options.onAuditPage });
+        // Search Console, as `answerkit audit` reads it: the property answerkit.yaml names, when there is a service account to read it with.
+        const searchConsole = loaded.settings.searchConsole && (options.searchPost || googleReady()) ? loaded.settings.searchConsole : null;
+        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, maxPages: loaded.settings.audit?.pages, publicOnly: options.publicOnly, carryOn: unfinished, ...(Number.isFinite(crawlMs) ? { timeLimitMs: crawlMs } : {}), clock: options.crawlClock, now, previous: latestCrawl(workspace)?.crawl ?? null, cited, importance, factPrices: factPrices(loaded.facts), searchConsole, searchPost: options.searchPost, cruxKey: process.env.CRUX_API_KEY || null, published: allPublished(workspace).flatMap((record) => (record.live?.url ? [record.live.url] : [])), useBrowser: !options.auditFetch && !options.publicOnly, declaredDoors: loaded.profile.forAgents, repo: siteRepository(workspace, loaded.settings), onPage: options.onAuditPage });
         if (options.deadline && crawl.requests?.stopped === "time") {
           saveUnfinishedCrawl(workspace, crawl);
           steps.push({ job: "audit", outcome: "stopped", detail: `the crawl reached this run's time limit after ${crawl.pages.length} page(s); the next run carries on`, spentUsd: 0 });
@@ -543,7 +557,8 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
           clearUnfinishedCrawl(workspace);
           const synced = syncFixes(workspace, now);
           const carried = crawl.requests?.carried ? `; ${crawl.requests.carried} page(s) carried on from an earlier run` : "";
-          steps.push({ job: "audit", outcome: "done", detail: `readiness ${result.score}/100; ${synced.done} fix(es) now done, ${synced.added} new${carried}`, spentUsd: 0 });
+          const search = loaded.settings.searchConsole && !searchConsole ? "; Search Console left out: no Google service account" : result.searchError ? "; Search Console left out (see the audit's notes)" : "";
+          steps.push({ job: "audit", outcome: "done", detail: `readiness ${result.score}/100; ${synced.done} fix(es) now done, ${synced.added} new${carried}${search}`, spentUsd: 0 });
           jobs.push("audit");
         }
       }

@@ -3,19 +3,23 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
-import { auditHistory, auditSite, saveAudit } from "../src/audit/audit.ts";
+import { auditHistory, auditSite, latestAudit, saveAudit } from "../src/audit/audit.ts";
 import type { AuditFetcher, HttpResult } from "../src/audit/http.ts";
+import type { SearchAuditPost } from "../src/audit/search.ts";
 import { fixesMatching, loadFixes, REPOSITORY_FIXES, setFixStatus, syncFixes } from "../src/fixes/fixes.ts";
 import { LLMS_DIR, LLMS_FILES } from "../src/llms/build.ts";
 import { llmsStatus } from "../src/llms/send.ts";
 import { CmsError, removeFromWebflow, removeFromWordPress } from "../src/publishing/cms.ts";
+import { runScheduled } from "../src/unattended/run.ts";
+import { initWorkspace } from "../src/workspace/init.ts";
 
 /*
  * What a site-health screen needs from the kit (hosted's C5): a fix
  * marked done by hand that only a newer audit confirms or opens again,
  * fixes named by their exact id, the score over past audits, the crawl's
- * progress, where llms.txt stands without rebuilding it, and taking a
- * test draft back out of WordPress or Webflow.
+ * progress, where llms.txt stands without rebuilding it, taking a test
+ * draft back out of WordPress or Webflow, and Search Console read by the
+ * run's audit as `answerkit audit` reads it.
  *
  *   /services   no main heading, until the second site gets one
  *   /blog/1..3  no main heading
@@ -234,5 +238,47 @@ describe("a test draft taken back out", () => {
     assert.deepEqual(await removeFromWebflow({ token: "t", collectionId: "col1", itemId: "item9", fetcher: gone.fetcher }), { removed: false });
     const refused = recorder([json(403, { message: "missing scope" })]);
     await assert.rejects(removeFromWebflow({ token: "t", collectionId: "col1", itemId: "item9", fetcher: refused.fetcher }), CmsError);
+  });
+});
+
+describe("the run's audit reads Search Console, as `answerkit audit` does", () => {
+  // Google, for the last 28 days: /services had 120 clicks.
+  const searchPost: SearchAuditPost = async (url, body) => {
+    if (url.includes("urlInspection")) return { inspectionResult: { indexStatusResult: { verdict: "PASS", coverageState: "Submitted and indexed" } } };
+    if ((body as { dimensions?: string[] }).dimensions?.join(",") === "page") return { rows: [{ keys: [`${S}/services`], clicks: 120, impressions: 3000, position: 5 }] };
+    return { rows: [] };
+  };
+  const sunday = new Date(2026, 11, 13, 9);
+  /** A workspace for the test site that audits on Sundays and names its Search Console property. */
+  const named = () => {
+    const dir = path.join(temp, `run${++counter}`);
+    initWorkspace(dir, { site: S });
+    const settings = path.join(dir, "answerkit.yaml");
+    fs.writeFileSync(settings, fs.readFileSync(settings, "utf8").replace("  # audit: [sunday]", "  audit: [sunday]") + 'search_console: "sc-domain:health.test"\n');
+    return dir;
+  };
+
+  test("with a way to read it, the audit has each page's clicks (what a fix's before and after are drawn from)", async () => {
+    const dir = named();
+    const run = await runScheduled(dir, { now: sunday, envFile: null, auditFetch: fetcher(site()), only: ["audit"], searchPost });
+    assert.equal(run.steps.map((step) => `${step.job} ${step.outcome}`).join(), "audit done");
+    const search = latestAudit(dir)!.result.search;
+    assert.ok(search, "the audit read Search Console");
+    assert.equal(search.pages.find((item) => item.url === `${S}/services`)?.clicks, 120);
+  });
+
+  test("with no service account, it's left out and the run says so", async () => {
+    const saved = { file: process.env.GOOGLE_SERVICE_ACCOUNT_FILE, json: process.env.GOOGLE_SERVICE_ACCOUNT_JSON };
+    delete process.env.GOOGLE_SERVICE_ACCOUNT_FILE;
+    delete process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+    try {
+      const dir = named();
+      const run = await runScheduled(dir, { now: sunday, envFile: null, auditFetch: fetcher(site()), only: ["audit"] });
+      assert.match(run.steps[0]?.detail ?? "", /Search Console left out: no Google service account/);
+      assert.equal(latestAudit(dir)!.result.search, null);
+    } finally {
+      if (saved.file !== undefined) process.env.GOOGLE_SERVICE_ACCOUNT_FILE = saved.file;
+      if (saved.json !== undefined) process.env.GOOGLE_SERVICE_ACCOUNT_JSON = saved.json;
+    }
   });
 });
