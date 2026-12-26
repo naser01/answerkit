@@ -19,6 +19,10 @@ import { proposalKey, type QuestionCandidate } from "./suggest.ts";
    `questions`, `statements`) and anything else that works on a
    workspace for its owner, such as a hosted service's screens, call
    these, so the workspace ends up the same whichever was used.
+
+   The owner's own changes to the same lists sit beside them: a paused
+   question asked again, a question worded differently, a competitor
+   no longer tracked.
    --------------------------------------------------------------- */
 
 /** A proposal that can't be taken up, said as it is. */
@@ -54,15 +58,18 @@ const clean = (text: string) => text.trim().replace(/\s+/g, " ");
 /**
  * Tracks a brand the answers recommend: adds it to competitors.yaml with
  * the spellings that looked like it. Its domains are the owner's to add.
+ * `source` says why it's on the list when it wasn't proposed by tracking
+ * (the owner added it, say).
  */
-export function addCompetitor(workspace: string, name: string, options: { aliases?: string[] } = {}) {
+export function addCompetitor(workspace: string, name: string, options: { aliases?: string[]; source?: string | null } = {}) {
   const brand = clean(name);
   if (brand.length < 2) throw new ProposalError("Give the brand's name.");
   const loaded = loadWorkspace(workspace);
   if ([loaded.profile.name, ...loaded.profile.aliases].some((own) => own && nameKey(own) === nameKey(brand))) throw new ProposalError(`${brand} is your own brand, in profile.yaml.`);
   if (loaded.competitors.some((item) => [item.name, ...item.aliases].some((known) => nameKey(known) === nameKey(brand)))) throw new ProposalError(`${brand} is already in competitors.yaml.`);
   const aliases = [...new Set((options.aliases ?? []).map(clean).filter((alias) => alias && nameKey(alias) !== nameKey(brand)))];
-  const item = { name: brand, ...(aliases.length ? { aliases } : {}), source: "proposed by tracking" };
+  const source = options.source === undefined ? "proposed by tracking" : options.source ? clean(options.source) : null;
+  const item = { name: brand, ...(aliases.length ? { aliases } : {}), ...(source ? { source } : {}) };
   addToYamlList(path.join(workspace, FILES.competitors), "competitors", item, parseCompetitors);
   return { name: brand, aliases };
 }
@@ -143,6 +150,78 @@ export function pauseQuestion(workspace: string, text: string) {
   if (item.get("paused") === true) return false;
   item.set("paused", true);
   write(file, doc.toString({ lineWidth: 0 }), parseQuestions);
+  return true;
+}
+
+/** A question in questions.yaml found by its words (case, spacing and end punctuation aside), with the document to change it in. */
+function questionEntry(workspace: string, text: string, doing: string) {
+  const file = path.join(workspace, FILES.questions);
+  let raw: string;
+  try {
+    raw = fs.readFileSync(file, "utf8");
+  } catch {
+    throw new ProposalError("There's no questions.yaml.");
+  }
+  const doc = parseDocument(raw);
+  if (doc.errors.length) throw new ProposalError("questions.yaml isn't valid YAML; fix it first.");
+  const list = doc.get("questions");
+  const item = isSeq(list) ? list.items.find((entry) => isMap(entry) && proposalKey(String(entry.get("text") ?? "")) === proposalKey(text)) : undefined;
+  if (!item || !isMap(item)) throw new ProposalError(`"${clean(text)}" isn't written as "- text: ..." in questions.yaml; ${doing} it there by hand.`);
+  return { file, doc, item };
+}
+
+/**
+ * Asks a paused question again: new checks include it (each asks the
+ * first questions not paused, as many as answerkit.yaml allows). False
+ * when it wasn't paused.
+ */
+export function resumeQuestion(workspace: string, text: string) {
+  const { file, doc, item } = questionEntry(workspace, text, "resume");
+  if (item.get("paused") !== true) return false;
+  item.delete("paused");
+  write(file, doc.toString({ lineWidth: 0 }), parseQuestions);
+  return true;
+}
+
+/**
+ * Words a question differently, keeping its intent, topic, tags and
+ * source. A question's answers are kept by its words, so the new wording
+ * starts a history of its own; the old wording's answers stay in the
+ * checks that asked it. False when the wording is the same.
+ */
+export function rewordQuestion(workspace: string, text: string, wording: string) {
+  const next = clean(wording);
+  if (next.length < 8) throw new ProposalError("Word the question as a buyer would ask it.");
+  if (next.length > 300) throw new ProposalError("Keep the question under 300 characters.");
+  const { file, doc, item } = questionEntry(workspace, text, "reword");
+  if (String(item.get("text") ?? "") === next) return false;
+  if (proposalKey(next) !== proposalKey(text) && loadWorkspace(workspace).questions.some((question) => proposalKey(question.text) === proposalKey(next))) {
+    throw new ProposalError(`"${next}" is already in questions.yaml.`);
+  }
+  item.set("text", next);
+  write(file, doc.toString({ lineWidth: 0 }), parseQuestions);
+  return true;
+}
+
+/**
+ * Stops tracking a competitor: takes it out of competitors.yaml, with
+ * its spellings and domains. Past checks keep their answers as stored.
+ */
+export function removeCompetitor(workspace: string, name: string) {
+  const file = path.join(workspace, FILES.competitors);
+  let raw: string;
+  try {
+    raw = fs.readFileSync(file, "utf8");
+  } catch {
+    throw new ProposalError("There's no competitors.yaml.");
+  }
+  const doc = parseDocument(raw);
+  if (doc.errors.length) throw new ProposalError("competitors.yaml isn't valid YAML; fix it first.");
+  const list = doc.get("competitors");
+  const index = isSeq(list) ? list.items.findIndex((item) => nameKey(String(isMap(item) ? (item.get("name") ?? "") : isScalar(item) ? item.value : "")) === nameKey(name)) : -1;
+  if (!isSeq(list) || index < 0) throw new ProposalError(`${clean(name)} isn't written as "- name: ${clean(name)}" in competitors.yaml; remove it there by hand.`);
+  list.items.splice(index, 1);
+  write(file, doc.toString({ lineWidth: 0 }), parseCompetitors);
   return true;
 }
 

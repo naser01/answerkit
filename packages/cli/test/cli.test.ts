@@ -293,6 +293,34 @@ describe("run, schedule, status", () => {
 });
 
 describe("the owner's own changes", () => {
+  test("facts lists the fact base numbered, and adds, corrects and takes out a fact with its source", () => {
+    const project = fresh("facts");
+    run(project, "init", "--site", "https://acme.io");
+    const file = path.join(project, "answerkit", "facts.md");
+    assert.match(run(project, "facts").out, /facts\.md has no facts yet/);
+    const added = run(project, "facts", "--add", "Plans start at $49 a month.", "--section", "prices", "--source", "https://acme.io/pricing");
+    assert.equal(added.code, 0, added.out + added.err);
+    assert.match(added.out, /Added to Prices in facts\.md \(line \d+\): Plans start at \$49 a month\./);
+    run(project, "facts", "--add", "the cheapest", "--section", "Never claim");
+    assert.equal(run(project, "facts", "--add", "No source.", "--section", "Proof").code, 2, "a fact needs a source");
+    assert.match(run(project, "facts", "--add", "A fact.").err, /Say which section/);
+    assert.match(run(project, "facts", "--add", "Two", "words").err, /put a fact in quotes/);
+    const listed = run(project, "facts");
+    assert.match(listed.out, /Prices\n {3}1\. Plans start at \$49 a month\. {2}\[source: https:\/\/acme\.io\/pricing\]\nNever claim\n {3}2\. the cheapest\n/);
+    const changed = run(project, "facts", "--change", "1", "--text", "Plans start at $59 a month.");
+    assert.equal(changed.code, 0, changed.err);
+    assert.match(fs.readFileSync(file, "utf8"), /^- Plans start at \$59 a month\. \[source: https:\/\/acme\.io\/pricing\]$/m);
+    assert.equal(run(project, "facts", "--change", "1", "--to-confirm").code, 0);
+    assert.match(fs.readFileSync(file, "utf8"), /^- Plans start at \$59 a month\. \[to confirm\]$/m);
+    assert.equal(run(project, "facts", "--change", "1").code, 2, "a change says what changes");
+    assert.equal(run(project, "facts", "--change", "1", "--unknown", "--source", "x").code, 2);
+    assert.equal(run(project, "facts", "--change", "9", "--text", "x").code, 2);
+    const json = JSON.parse(run(project, "facts", "--json").out);
+    assert.deepEqual(json.facts.map((fact: { n: number; status: string }) => [fact.n, fact.status]), [[1, "to-confirm"], [2, "never-claim"]]);
+    assert.match(run(project, "facts", "--remove", "2").out, /Taken out of Never claim in facts\.md: the cheapest/);
+    assert.doesNotMatch(fs.readFileSync(file, "utf8"), /^- the cheapest$/m);
+  });
+
   test("plan --add, --next and --pace steer the plan; edit --by-hand and comment --done check what they're given", () => {
     const project = fresh("steer");
     run(project, "init", "--site", "https://acme.io");

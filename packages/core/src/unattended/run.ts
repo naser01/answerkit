@@ -149,9 +149,18 @@ export type RunOptions = {
    * decides whether each is due. Left out, every part.
    */
   only?: RunPart[];
+  /**
+   * Told what the run is doing as it goes: each part as it starts (with
+   * its piece, for the writing), a check's answers as they come in (done
+   * of total) and the audit's pages as they're read.
+   */
+  onProgress?: (progress: RunProgress) => void;
   /** Told how many pages the audit's crawl has read so far, after each one. */
   onAuditPage?: (pages: number) => void;
 };
+
+/** What a run is doing now, for `onProgress`: its job, the piece it's on, and how far it has got where that's counted. */
+export type RunProgress = { job: RunStep["job"]; piece?: string; done?: number; total?: number };
 
 /** The parts of a run, as its log names them: a check, the writing (planning, drafts, revisions, sending), pages found live, the audit, a fix and llms.txt. */
 export type RunPart = "track" | "write" | "live" | "audit" | "fix" | "llms";
@@ -236,7 +245,15 @@ async function runCheck(workspace: string, loaded: Workspace, startNew: boolean,
   }
   let result;
   try {
-    result = await processCheck(store, run.id, { budgetUsd: budget.usd, only: surfaces.map((surface) => surface.key), ask: options.ask, extract: options.extract, log: options.log, now: () => options.now ?? new Date() });
+    result = await processCheck(store, run.id, {
+      budgetUsd: budget.usd,
+      only: surfaces.map((surface) => surface.key),
+      ask: options.ask,
+      extract: options.extract,
+      log: options.log,
+      now: () => options.now ?? new Date(),
+      onProgress: (done, total) => options.onProgress?.({ job: "check", done, total }),
+    });
   } finally {
     await release();
   }
@@ -303,6 +320,7 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
     .map((piece) => piece.id);
   for (const id of dueIds) setPieceStatus(workspace, id, "writing", now, brand);
 
+  options.onProgress?.({ job: "plan" });
   const made = await makePlan(workspace, { now });
   steps.push({ job: "plan", outcome: "done", detail: `${made.plan.pieces.length} pieces; ${made.added.length} new, ${made.withdrawn.length} withdrawn`, spentUsd: 0 });
   if (waiting.length) {
@@ -399,6 +417,7 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
   for (const piece of due) {
     const research = path.join(pieceDir(workspace, piece.id), "research.md");
     if (!fs.existsSync(research)) {
+      options.onProgress?.({ job: "research", piece: piece.id });
       const researched = await buildResearch({ workspace, piece, brand: { name: loaded.profile.name, aliases: loaded.profile.aliases }, report, facts: loaded.facts, pages, fetcher: options.fetcher, now });
       steps.push({ job: "research", piece: piece.id, outcome: "done", detail: `${researched.cited} cited page(s) read`, spentUsd: 0 });
     }
@@ -411,6 +430,7 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
       break;
     }
     const current = loadPlan(workspace)!.pieces.find((item) => item.id === piece.id)!;
+    options.onProgress?.({ job: "draft", piece: piece.id });
     let written;
     try {
       written = await draftWithApi(writer, materialFor(current));
@@ -446,6 +466,7 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
   for (const piece of loadPlan(workspace)!.pieces.filter((item) => (item.status === "review" || item.status === "writing") && fs.existsSync(path.join(pieceDir(workspace, item.id), DRAFT_FILE)))) {
     const comments = openComments(workspace, piece.id);
     if (!comments.length || !writer) continue;
+    options.onProgress?.({ job: "revise", piece: piece.id });
     if (worst > cap()) {
       steps.push({ job: "revise", piece: piece.id, outcome: "stopped", detail: "revising it could go over the spending cap", spentUsd: 0 });
       break;
@@ -460,6 +481,7 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
     const sent = loadPublish(workspace, piece.id)?.targets ?? {};
     for (const target of loaded.settings.schedule.publish as Target[]) {
       if (sent[target]) continue;
+      options.onProgress?.({ job: "publish", piece: piece.id });
       try {
         await publishPiece(workspace, piece.id, target, { ...options.publish, push: true, fetcher: options.publishFetcher, now });
         steps.push({ job: "publish", piece: piece.id, outcome: "done", detail: `sent to ${target} as a draft`, spentUsd: 0 });
@@ -522,6 +544,7 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
   // Pages found live (free), every day: a piece sent as a draft is recorded published once its page shows it, as `answerkit published` records it.
   // With too little time left it waits for the next run, without a word (nothing is lost by a day).
   if (wants("live") && msLeft(options.deadline) - AUDIT_MARGIN_MS - MIN_CRAWL_MS >= MIN_LIVE_MS) {
+    options.onProgress?.({ job: "live" });
     try {
       const until = new Date(Math.min(Date.now() + LIVE_MS, options.deadline ? options.deadline.getTime() - AUDIT_MARGIN_MS - MIN_CRAWL_MS : Infinity));
       const found = await findLive(workspace, { credentials: options.publish?.credentials, fetcher: options.pageFetcher ?? options.fetcher ?? fetchPage, apiFetcher: options.publishFetcher, now, until, articleAddress: options.articleAddress });
@@ -543,11 +566,15 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
       if (!site) steps.push({ job: "audit", outcome: "skipped", detail: "no site in profile.yaml", spentUsd: 0 });
       else if (crawlMs < MIN_CRAWL_MS) steps.push({ job: "audit", outcome: "skipped", detail: "no time left in this run; the next run audits", spentUsd: 0 });
       else {
+        options.onProgress?.({ job: "audit", done: 0 });
         const cited = await aiCitations(workspace, site).catch(() => null);
         const importance = importanceFrom(latestAudit(workspace)?.result.search);
         // Search Console, as `answerkit audit` reads it: the property answerkit.yaml names, when there is a service account to read it with.
         const searchConsole = loaded.settings.searchConsole && (options.searchPost || googleReady()) ? loaded.settings.searchConsole : null;
-        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, maxPages: loaded.settings.audit?.pages, publicOnly: options.publicOnly, carryOn: unfinished, ...(Number.isFinite(crawlMs) ? { timeLimitMs: crawlMs } : {}), clock: options.crawlClock, now, previous: latestCrawl(workspace)?.crawl ?? null, cited, importance, factPrices: factPrices(loaded.facts), searchConsole, searchPost: options.searchPost, cruxKey: process.env.CRUX_API_KEY || null, published: allPublished(workspace).flatMap((record) => (record.live?.url ? [record.live.url] : [])), useBrowser: !options.auditFetch && !options.publicOnly, declaredDoors: loaded.profile.forAgents, repo: siteRepository(workspace, loaded.settings), onPage: options.onAuditPage });
+        const { result, crawl } = await auditSite(site, { fetch: options.auditFetch, maxPages: loaded.settings.audit?.pages, publicOnly: options.publicOnly, carryOn: unfinished, ...(Number.isFinite(crawlMs) ? { timeLimitMs: crawlMs } : {}), clock: options.crawlClock, now, previous: latestCrawl(workspace)?.crawl ?? null, cited, importance, factPrices: factPrices(loaded.facts), searchConsole, searchPost: options.searchPost, cruxKey: process.env.CRUX_API_KEY || null, published: allPublished(workspace).flatMap((record) => (record.live?.url ? [record.live.url] : [])), useBrowser: !options.auditFetch && !options.publicOnly, declaredDoors: loaded.profile.forAgents, repo: siteRepository(workspace, loaded.settings), onPage: (pages) => {
+          options.onAuditPage?.(pages);
+          options.onProgress?.({ job: "audit", done: pages });
+        } });
         if (options.deadline && crawl.requests?.stopped === "time") {
           saveUnfinishedCrawl(workspace, crawl);
           steps.push({ job: "audit", outcome: "stopped", detail: `the crawl reached this run's time limit after ${crawl.pages.length} page(s); the next run carries on`, spentUsd: 0 });
@@ -569,6 +596,7 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
 
   // A fix a day (on the `fix` days): the next item from the audit, as plain steps or a draft pull request.
   if (wants("fix") && schedule.fix.includes(weekday) && !done.has("fix")) {
+    options.onProgress?.({ job: "fix" });
     try {
       if (!latestAudit(workspace)) steps.push({ job: "fix", outcome: "skipped", detail: "no audit yet: run npx answerkit audit (or add audit days to the schedule)", spentUsd: 0 });
       else {
@@ -595,6 +623,7 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
   const due = wants("llms") && loaded.profile.site ? llmsDue(workspace) : null;
   if (due && msLeft(options.deadline) < MIN_LLMS_MS) steps.push({ job: "llms", outcome: "skipped", detail: `${due}: no time left in this run; the next run writes it`, spentUsd: 0 });
   else if (due) {
+    options.onProgress?.({ job: "llms" });
     try {
       // Given sign-ins are the only ones used (a service running many sites), as when publishing.
       const given = options.publish?.credentials;

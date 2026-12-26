@@ -363,6 +363,8 @@ export type ProcessOptions = {
   /** Stop starting new jobs after this many milliseconds. */
   deadlineMs?: number;
   log?: (line: string) => void;
+  /** Told how many of the check's answers are in (asked and read), of all it plans, at the start and after each one. */
+  onProgress?: (done: number, total: number) => void;
   /** For tests: how to ask and how to find brands (default: the real providers). */
   ask?: Asker;
   extract?: Extractor;
@@ -419,6 +421,8 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
     ...states.filter((job) => job.state === "todo" && allowed(job)),
   ].map((job) => ({ ...job, tries: 0 }));
   const waiting = new Set(states.filter((job) => !allowed(job)).map((job) => job.surface));
+  let finished = states.filter((job) => job.state === "done").length;
+  options.onProgress?.(finished, states.length);
 
   let spent = 0;
   let reserved = 0;
@@ -543,6 +547,8 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
         }
         const extraction = await parse(job, text ?? "");
         job.state = "done";
+        finished += 1;
+        options.onProgress?.(finished, states.length);
         log(`parsed  ${tag} ${extraction.mentions.length} brand(s), ${extraction.named ? `you're named${extraction.position ? ` (#${extraction.position})` : ""}` : "you're not named"}`);
       } catch (error) {
         const message = errorText(error);

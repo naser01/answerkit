@@ -24,6 +24,19 @@ Commands:
                   Each page is a web address or a file.
       --lang <code>   The pages' language (default: as the pages declare)
       --json          Print the measurements as JSON
+  facts           The fact base (facts.md), numbered, with each fact's
+                  source. Pages and drafts state only these.
+      --add <text>    Add a fact; with --section and where it came from
+      --section <name>  With --add: What we sell, Prices, Proof, From the
+                      owner, Never claim, or another section of facts.md
+      --change <n>    Correct fact n: --text, where it came from, or both
+      --text <text>   With --change: the fact's new words
+      --source <where>  Where it came from: a page's address, or who said
+                      it and when (not needed under Never claim)
+      --unknown       Instead of --source: not known yet
+      --to-confirm    Instead of --source: still to confirm
+      --remove <n>    Take fact n out
+      --json          Print the facts as JSON
   evidence <file|url|->
                   Keep call notes, a sales email or a thread as evidence.
                   Use - to read pasted text from standard input.

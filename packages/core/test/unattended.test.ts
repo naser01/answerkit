@@ -10,7 +10,7 @@ import { buildProof, proofMarkdown } from "../src/proof/proof.ts";
 import { FileCheckStore } from "../src/tracking/file-store.ts";
 import type { Asker, Extractor } from "../src/tracking/run.ts";
 import { githubWorkflow, localSchedule, runCommand, scheduleName } from "../src/unattended/scheduler.ts";
-import { runScheduled, waitingForOwner, writingSpend } from "../src/unattended/run.ts";
+import { runScheduled, waitingForOwner, writingSpend, type RunProgress } from "../src/unattended/run.ts";
 import { FILES } from "../src/workspace/files.ts";
 import { parseLog, parseSettings } from "../src/workspace/formats.ts";
 import { initWorkspace } from "../src/workspace/init.ts";
@@ -477,5 +477,21 @@ describe("running the kit for someone else", () => {
     assert.deepEqual(drafted(await runScheduled(dir, { ask, extract, writer: write, fetcher, now: at(10), firstPieceToday: true })), []);
     const next = await runScheduled(dir, { ask, extract, writer: write, fetcher, now: at(14), firstPieceToday: true });
     assert.deepEqual(drafted(next), [later.sort((a, b) => a.date!.localeCompare(b.date!))[0].id]);
+  });
+
+  test("onProgress: each part as it starts, and the check's answers as they come in", async () => {
+    const dir = workspace("progress", "");
+    const { ask, extract } = assistants();
+    const seen: RunProgress[] = [];
+    const report = await runScheduled(dir, { ask, extract, writer: writer([]), fetcher, now: at(7), firstPieceToday: true, onProgress: (progress) => seen.push(progress) });
+    const piece = report.steps.find((step) => step.job === "draft" && step.outcome === "done")?.piece;
+    assert.ok(piece, JSON.stringify(report.steps));
+    const check = seen.filter((item) => item.job === "check");
+    assert.deepEqual(check.map((item) => [item.done, item.total]), [[0, 2], [1, 2], [2, 2]], "from none of the two answers to both");
+    assert.deepEqual(
+      seen.filter((item) => item.job !== "check").map((item) => (item.piece ? `${item.job} ${item.piece}` : item.job)),
+      ["plan", `research ${piece}`, `draft ${piece}`, "live"],
+      "then the writing, in order, with its piece, and the day's look for pages gone live",
+    );
   });
 });

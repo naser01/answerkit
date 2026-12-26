@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 import { clearKind, keepAsking, loadTracking, rejectAlias, rejectCompetitor, rejectQuestion, rejectStatement, setKind, takeBack, TRACKING_FILE } from "../src/tracking/decisions.ts";
-import { addAlias, addCompetitor, addQuestion, confirmStatement, pauseQuestion, ProposalError } from "../src/tracking/proposals.ts";
+import { addAlias, addCompetitor, addQuestion, confirmStatement, pauseQuestion, ProposalError, removeCompetitor, resumeQuestion, rewordQuestion } from "../src/tracking/proposals.ts";
 import { initWorkspace } from "../src/workspace/init.ts";
 import { loadWorkspace } from "../src/workspace/load.ts";
 
@@ -49,6 +49,10 @@ describe("taking up a proposal", () => {
     unchanged(dir, "competitors.yaml", () => addCompetitor(dir, "crate hq"));
     unchanged(dir, "competitors.yaml", () => addCompetitor(dir, "Acme Analytics"));
     unchanged(dir, "competitors.yaml", () => addCompetitor(dir, "x"));
+    addCompetitor(dir, "Echo Charts", { source: "added by the owner" });
+    assert.match(read(dir, "competitors.yaml"), /- name: Echo Charts\n {4}source: added by the owner\n/);
+    addCompetitor(dir, "Fox Data", { source: null });
+    assert.match(read(dir, "competitors.yaml"), /- name: Fox Data\n$/);
   });
 
   test("a spelling: yours in profile.yaml, a competitor's in competitors.yaml, once", () => {
@@ -84,6 +88,36 @@ describe("taking up a proposal", () => {
     assert.equal(pauseQuestion(dir, "Which analytics tool is cheapest?"), false);
     assert.deepEqual(loadWorkspace(dir).questions.map((question) => question.paused), [false, true]);
     unchanged(dir, "questions.yaml", () => pauseQuestion(dir, "A question nobody asked?"));
+  });
+
+  test("a paused question asked again; one worded differently, keeping its intent; refusals write nothing", () => {
+    const dir = workspace();
+    assert.equal(resumeQuestion(dir, "Which analytics tool is cheapest?"), false, "it wasn't paused");
+    pauseQuestion(dir, "Which analytics tool is cheapest?");
+    assert.equal(resumeQuestion(dir, "which analytics tool is cheapest"), true);
+    assert.doesNotMatch(read(dir, "questions.yaml"), /paused/);
+    assert.deepEqual(loadWorkspace(dir).questions.map((question) => question.paused), [false, false]);
+    assert.equal(rewordQuestion(dir, "Which analytics tool is cheapest?", "  Which analytics tool costs the least   for a shop? "), true);
+    const text = read(dir, "questions.yaml");
+    assert.match(text, /^# The owner's note\.\n/);
+    assert.match(text, /- text: "Which analytics tool costs the least for a shop\?"\n {4}intent: pricing\n/, "its quotes, as the owner wrote them, and its intent");
+    assert.equal(rewordQuestion(dir, "Which analytics tool costs the least for a shop?", "Which analytics tool costs the least for a shop?"), false);
+    unchanged(dir, "questions.yaml", () => rewordQuestion(dir, "Which analytics tool costs the least for a shop?", "Which analytics tools suit a small online shop?"));
+    unchanged(dir, "questions.yaml", () => rewordQuestion(dir, "A question nobody asked?", "Which tool is best for a bakery?"));
+    unchanged(dir, "questions.yaml", () => rewordQuestion(dir, "Which analytics tool costs the least for a shop?", "Cheap?"));
+    unchanged(dir, "questions.yaml", () => resumeQuestion(dir, "A question nobody asked?"));
+  });
+
+  test("a competitor no longer tracked: out of competitors.yaml with its spellings, the comments kept", () => {
+    const dir = workspace();
+    assert.equal(removeCompetitor(dir, "crate"), true);
+    const text = read(dir, "competitors.yaml");
+    assert.match(text, /^# Who we watch\.\n/);
+    assert.doesNotMatch(text, /Crate/);
+    assert.deepEqual(loadWorkspace(dir).competitors.map((brand) => brand.name), ["Bolt Metrics"]);
+    unchanged(dir, "competitors.yaml", () => removeCompetitor(dir, "Crate"));
+    removeCompetitor(dir, "Bolt Metrics");
+    assert.deepEqual(loadWorkspace(dir).competitors, []);
   });
 
   test("a wrong statement: confirmed in its check's statements.yaml, once; a refusal leaves no file", async () => {

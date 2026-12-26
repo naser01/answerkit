@@ -11,6 +11,7 @@ export { cleanUrl, dedupeCitations, domainOf, type AskParams, type AskResult, ty
 export * from "./workspace/files.ts";
 export * from "./workspace/formats.ts";
 export * from "./workspace/settings-text.ts";
+export * from "./workspace/facts.ts";
 export * from "./workspace/init.ts";
 export * from "./workspace/load.ts";
 export * from "./workspace/write.ts";

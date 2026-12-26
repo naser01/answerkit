@@ -628,6 +628,27 @@ and why, raises alerts and proposes the questions worth asking.
   had each page's clicks and Google's index check, so a fix done through
   the daily run never got its 28 days before and after. Without a
   service account the run's step says Search Console was left out.
+- `runScheduled`'s `onProgress` says what the run is doing as it goes:
+  each part as it starts (with its piece, for the writing), a check's
+  answers as they come in (done of total, from `processCheck`'s own
+  `onProgress`) and the audit's pages as they're read. For a screen
+  that shows a first run working, or a scheduler's log.
+- `answerkit facts` lists the fact base numbered, with each fact's
+  source, and adds (`--add "..." --section <name> --source "..."`),
+  corrects (`--change <n>`, its words or where it came from) or takes out
+  (`--remove <n>`) a fact without opening facts.md. A fact goes at the end
+  of its section's list, a section that isn't there is made at the end of
+  the file, and nothing else in the file moves (explanations, examples,
+  code blocks, line endings). Every fact keeps a source, or is marked
+  `--unknown` or `--to-confirm`; "Never claim" items need none. The same
+  writers are exported (`addFact`, `changeFact`, `removeFact`); a fact is
+  changed only while it is still on the line it was read from.
+- `resumeQuestion` asks a paused question again, `rewordQuestion` words
+  one differently (its intent, topic and tags kept; the new wording starts
+  a history of its own) and `removeCompetitor` stops tracking a brand,
+  each keeping the file's comments, beside `pauseQuestion` and
+  `addCompetitor`, whose new `source` says why a brand someone added
+  by hand is on the list (`proposed by tracking` otherwise, as before).
 - `removeFromWordPress` and `removeFromWebflow` take a draft back out (a
   test draft, once it has shown the connection works); one already gone
   is no error.

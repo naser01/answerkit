@@ -144,6 +144,9 @@ says about itself, and need no source. Items starting with
 `Example:` and anything inside code blocks are ignored. A fact without a
 marker is a warning: drafts only state facts with a source.
 
+`npx answerkit facts` lists them numbered; `--add`, `--change <n>` and
+`--remove <n>` change one without opening the file (see `answerkit help`).
+
 ## voice.md
 
 Markdown, free form: tone, reading level, words used and avoided, and links
