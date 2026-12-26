@@ -32,9 +32,9 @@ npx answerkit connect                          # shows what would be sent; sends
 npx answerkit connect --code <code> --yes      # sends it to your hosted account
 ```
 
-The connect code comes from your Growth Avenue account's Setup page ("Bring
-your Answerkit workspace"), before the account's first run; it works once,
-within an hour. `connect` sends
+The connect code comes from your Growth Avenue account, before the
+account's first run: the first step of getting started, or Settings →
+Workspace ("Bring my Answerkit workspace"). It works once, within an hour. `connect` sends
 the workspace as it is: settings, profile, facts, questions, every check
 and report, the plan, drafts and their versions. It never sends `.env`,
 key files (`*.key.json`) or the cache, and it refuses to send anything if

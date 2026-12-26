@@ -649,6 +649,9 @@ and why, raises alerts and proposes the questions worth asking.
   each keeping the file's comments, beside `pauseQuestion` and
   `addCompetitor`, whose new `source` says why a brand someone added
   by hand is on the list (`proposed by tracking` otherwise, as before).
+- `answerkit connect`'s message for a code that doesn't look right, and
+  docs/hosted.md, say where a Growth Avenue account now gives the code:
+  the first step of getting started, or Settings → Workspace.
 - `removeFromWordPress` and `removeFromWebflow` take a draft back out (a
   test draft, once it has shown the connection works); one already gone
   is no error.
