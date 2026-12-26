@@ -284,3 +284,25 @@ export function saveProof(workspace: string, proof: Proof) {
   fs.writeFileSync(`${base}.md`, proofMarkdown(proof));
   return { json: `${base}.json`, markdown: `${base}.md` };
 }
+
+/**
+ * The newest proof saved in the workspace (`proof/<date>.json`), as
+ * `saveProof` wrote it, or null when there's none that reads. Nothing is
+ * worked out again: for a screen that shows the latest without writing
+ * the re-checks' results itself.
+ */
+export function latestProof(workspace: string): Proof | null {
+  let names: string[];
+  try {
+    names = fs.readdirSync(path.join(workspace, PROOF_DIR)).filter((name) => /^\d{4}-\d{2}-\d{2}\.json$/.test(name));
+  } catch {
+    return null;
+  }
+  for (const name of names.sort().reverse()) {
+    try {
+      const proof = JSON.parse(fs.readFileSync(path.join(workspace, PROOF_DIR, name), "utf8")) as Proof;
+      if (proof && typeof proof.createdAt === "string" && Array.isArray(proof.checks) && Array.isArray(proof.didntWork)) return proof;
+    } catch {}
+  }
+  return null;
+}
