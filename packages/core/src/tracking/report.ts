@@ -50,14 +50,16 @@ export const isOwnDomain = (domain: string, own: string[]) => own.some((site) =>
  * Who a mention counts for. A mention that matched a tracked brand (yours
  * or a competitor's, by its name or any alias) counts for that brand,
  * under the brand's own name, so "Acme" and "Acme Analytics" are one line.
- * Other names are grouped by their spelling key.
+ * Other names are grouped by their spelling key; a company that only shares
+ * a tracked brand's name has a line of its own that says so.
  */
-export function mentionIdentity(mention: Pick<MentionRecord, "name" | "key" | "brand">) {
+export function mentionIdentity(mention: Pick<MentionRecord, "name" | "key" | "brand" | "not">) {
+  if (mention.not) return { key: `other:${mention.key}`, name: `${mention.name} (another of that name)` };
   return mention.brand ? { key: `brand:${nameKey(mention.brand)}`, name: mention.brand } : { key: mention.key, name: mention.name };
 }
 
 /** The brands an answer recommends, in order, each once, by the name they count under. */
-export function recommendedNames(mentions: Pick<MentionRecord, "name" | "key" | "brand" | "recommended">[]) {
+export function recommendedNames(mentions: Pick<MentionRecord, "name" | "key" | "brand" | "not" | "recommended">[]) {
   const names: string[] = [];
   const seen = new Set<string>();
   for (const mention of mentions) {

@@ -1,10 +1,25 @@
 import { createHash, randomBytes } from "node:crypto";
-import { extractionUsd } from "../pricing.ts";
+import { checkingUsd, extractionUsd } from "../pricing.ts";
 import type { AskResult, Market } from "../providers/types.ts";
 import { NO_AI_OVERVIEW } from "../providers/dataforseo.ts";
 import { askOn, getSurface, marketTaken, SURFACES, typicalFor, worstCaseFor, type Surface } from "../surfaces.ts";
 import type { Workspace } from "../workspace/load.ts";
-import { DEFAULT_EXTRACT_MODEL, extractMentions, matchBrand, nameKey, READING, textNames, TONES, type Mention, type TrackedBrand } from "./mentions.ts";
+import {
+  checkMentions,
+  DEFAULT_EXTRACT_MODEL,
+  extractMentions,
+  findCandidates,
+  matchBrand,
+  nameKey,
+  READING,
+  TONES,
+  type BrandToFind,
+  type Checker,
+  type Found,
+  type Mention,
+  type TrackedBrand,
+} from "./mentions.ts";
+import { nameMatches } from "./names.ts";
 import {
   CHECK_FORMAT,
   jobKey,
@@ -14,6 +29,7 @@ import {
   type CheckRecords,
   type CheckRun,
   type CheckStore,
+  type ExtractionRecord,
   type MentionRecord,
   type PlanItem,
   type Stage,
@@ -55,7 +71,7 @@ export function brandsFromWorkspace(workspace: Pick<Workspace, "profile" | "comp
     }
   }
   return [
-    { name: profile.name, aliases: profile.aliases, domains, role: "self" },
+    { name: profile.name, aliases: profile.aliases, domains, role: "self", ...(profile.summary ? { about: profile.summary } : {}) },
     ...workspace.competitors.map((competitor) => ({
       name: competitor.name,
       aliases: competitor.aliases,
@@ -316,22 +332,58 @@ export function allowance(params: {
   };
 }
 
-/** The mentions an extraction found, matched to the tracked brands. */
-export function matchMentions(mentions: Mention[], brands: TrackedBrand[], answerText: string) {
+/** The tracked brand a mention names: by one of its names, or by its own web address. */
+function brandOf(mention: Pick<Mention, "name">, brands: TrackedBrand[]) {
+  const address = mention.name.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/$/, "");
+  return matchBrand(nameKey(mention.name), brands) ?? brands.find((brand) => brand.domains.some((domain) => domain.toLowerCase() === address));
+}
+
+/**
+ * Whether the answer's text bears a listed tracked brand out: "no" when
+ * the text doesn't have its name at all (the reading took it from the
+ * question), "inside" when it's only there within a longer name the
+ * reading also lists ("Mercury" in "Mercury Insurance").
+ */
+function inText(mention: Mention, brand: TrackedBrand, mentions: Mention[], text: string): "yes" | "inside" | "no" {
+  const names = [mention.name, brand.name, ...brand.aliases, ...brand.domains];
+  if (!nameMatches(text, names).length) return "no";
+  const longer = mentions.filter((other) => other !== mention && other.name.length > mention.name.length && !brandOf(other, [brand]) && nameMatches(other.name, [mention.name]).length);
+  if (!longer.length) return "yes";
+  const rest = longer.reduce((left, other) => left.replaceAll(other.name, " "), text);
+  return nameMatches(rest, names).length ? "yes" : "inside";
+}
+
+/** The mentions a reading found, matched to the tracked brands, and how each tracked brand was found. */
+export function matchMentions(listed: Mention[], brands: TrackedBrand[], text: string) {
+  const mentions = listed.filter((mention) => {
+    const brand = brandOf(mention, brands);
+    return !brand || inText(mention, brand, listed, text) === "yes";
+  });
   let position: number | null = null;
-  const records: MentionRecord[] = mentions.map((mention, index) => {
-    const key = nameKey(mention.name);
-    const brand = matchBrand(key, brands);
-    if (brand?.role === "self" && position === null) position = index + 1;
+  let place = 0;
+  const found = new Map<string, Found["how"]>();
+  const records: MentionRecord[] = mentions.map((mention) => {
+    const match = brandOf(mention, brands);
+    // The name is a tracked brand's, but the answer means another of that name, or knows nothing about it.
+    const why = !match ? null : mention.no_information ? ("no information" as const) : mention.tracked?.trim().toLowerCase() === "none" ? ("same name" as const) : null;
+    const brand = why ? undefined : match;
+    if (!mention.no_information) place += 1;
+    if (brand?.role === "self" && position === null) position = place;
+    if (brand) found.set(brand.name, "listed");
+    else if (match && !found.has(match.name)) found.set(match.name, "rejected");
     const record: MentionRecord = {
       name: mention.name,
-      key,
+      key: nameKey(mention.name),
       kind: mention.kind ?? null,
-      recommended: Boolean(mention.recommended),
+      recommended: Boolean(mention.recommended) && !mention.no_information,
       brand: brand?.name ?? null,
       role: brand?.role ?? null,
       snippet: String(mention.snippet ?? "").slice(0, 280),
     };
+    if (match && why) record.not = { brand: match.name, why };
+    // Not counted for the brand: a spelling is added to it only when the owner says so.
+    const takenFor = !match && mention.tracked ? brands.find((item) => item.name && item.name === mention.tracked) : undefined;
+    if (takenFor && !mention.no_information) record.takenFor = takenFor.name;
     // Tone and points are kept for tracked brands only, as the reading was asked.
     if (brand && mention.tone !== undefined) {
       record.tone = (TONES as readonly string[]).includes(mention.tone) ? (mention.tone as MentionRecord["tone"]) : null;
@@ -344,13 +396,56 @@ export function matchMentions(mentions: Mention[], brands: TrackedBrand[], answe
     }
     return record;
   });
+  return { mentions: records, position, found: [...found].map(([brand, how]): Found => ({ brand, how })) };
+}
+
+/**
+ * What an answer's extraction record says, from its reading: the mentions
+ * matched, and each name found only in the text checked in one more call.
+ * That call is written down before it's paid for, like every other. If it
+ * fails, or there's no checker, those names stay unsure: not counted, and
+ * the reading that was paid for is kept.
+ */
+export async function countMentions(
+  store: Pick<CheckStore, "addCall" | "addFailure">,
+  params: { id: string; job: string; question: string; text: string; model: string; brands: TrackedBrand[]; reading: { mentions: Mention[]; costUsd: number }; check: Checker | null; now: () => Date },
+): Promise<Pick<ExtractionRecord, "reading" | "costUsd" | "named" | "position" | "mentions" | "found" | "checkCall" | "unchecked">> {
+  const { id, job, brands, check, now } = params;
+  const { mentions, position, found } = matchMentions(params.reading.mentions, brands, params.text);
+  const candidates = findCandidates(params.text, brands.filter((brand) => !found.some((item) => item.brand === brand.name)));
+  let costUsd = params.reading.costUsd;
+  let checkCall: string | undefined;
+  let verdicts: Awaited<ReturnType<Checker>>["verdicts"] | null = null;
+  if (candidates.length && check) {
+    checkCall = callId();
+    await store.addCall(id, { call: checkCall, job, stage: "extract", at: now().toISOString(), maxUsd: checkingUsd(params.model) });
+    try {
+      const result = await check({ model: params.model, question: params.question, candidates });
+      verdicts = result.verdicts;
+      costUsd += result.costUsd;
+    } catch (error) {
+      await store.addFailure(id, { call: checkCall, job, stage: "extract", at: now().toISOString(), error: errorText(error).slice(0, 1000) });
+    }
+  }
+  for (const { brand } of candidates) {
+    const verdict = verdicts?.find((item) => item.brand === brand.name)?.verdict;
+    found.push({ brand: brand.name, how: verdict === "named" ? "checked" : verdict === "not" ? "rejected" : "unsure" });
+  }
   const self = brands.filter((brand) => brand.role === "self" && brand.name);
-  const named = position !== null || self.some((brand) => textNames(answerText, brand));
-  return { mentions: records, named, position };
+  return {
+    costUsd,
+    reading: READING,
+    named: self.some((brand) => found.some((item) => item.brand === brand.name && (item.how === "listed" || item.how === "checked"))),
+    position,
+    mentions,
+    found,
+    ...(checkCall ? { checkCall } : {}),
+    ...(candidates.length && !verdicts ? { unchecked: true as const } : {}),
+  };
 }
 
 export type Asker = (surface: Surface, question: string) => Promise<AskResult>;
-export type Extractor = (params: { model: string; question: string; answer: string; brands: Pick<TrackedBrand, "name" | "aliases">[] }) => Promise<{ mentions: Mention[]; costUsd: number; model?: string }>;
+export type Extractor = (params: { model: string; question: string; answer: string; brands: BrandToFind[] }) => Promise<{ mentions: Mention[]; costUsd: number; model?: string }>;
 
 export type ProcessOptions = {
   /** USD this run may spend (see allowance()). Jobs that could cross it are not started. */
@@ -368,6 +463,8 @@ export type ProcessOptions = {
   /** For tests: how to ask and how to find brands (default: the real providers). */
   ask?: Asker;
   extract?: Extractor;
+  /** How names found only in the text are checked (default: the real provider; with an `extract` of your own and no `check`, they stay unsure). */
+  check?: Checker;
   now?: () => Date;
 };
 
@@ -398,6 +495,7 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
   const ask: Asker = options.ask ?? ((surface, question) => askOn(surface, question, run.locale, run.market));
   // An AI Overview Google didn't show names nobody: no need to pay to read it.
   const extract = options.extract ?? ((params) => (params.answer === NO_AI_OVERVIEW ? Promise.resolve({ mentions: [], costUsd: 0, model: "none" }) : extractMentions(params)));
+  const check = options.check ?? (options.extract ? null : checkMentions);
   const deadline = options.deadlineMs ? Date.now() + options.deadlineMs : Infinity;
 
   const loaded = await store.loadCheck(id);
@@ -461,19 +559,17 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
   }
 
   async function parse(job: JobState, text: string) {
-    const extraction = await call(job, "extract", extractMax, async (callRef) => {
+    const extraction = await call(job, "extract", extractMax - checkingUsd(extractModel), async (callRef) => {
       const result = await extract({ model: extractModel, question: job.question.text, answer: text, brands: run.brands });
-      const matched = matchMentions(result.mentions, run.brands, text);
+      const counted = await countMentions(store, { id, job: job.job, question: job.question.text, text, model: extractModel, brands: run.brands, reading: result, check, now });
       await store.addExtraction(id, {
         call: callRef,
         job: job.job,
         at: now().toISOString(),
         model: result.model ?? extractModel,
-        costUsd: result.costUsd,
-        reading: READING,
-        ...matched,
+        ...counted,
       });
-      return { costUsd: result.costUsd, ...matched };
+      return counted;
     });
     spent += extraction.costUsd;
     parsed += 1;

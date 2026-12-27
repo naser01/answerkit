@@ -698,6 +698,46 @@ and why, raises alerts and proposes the questions worth asking.
   links to the home page as redirecting. Finding details name the host
   when an address is on another one.
 
+- Brands are found in any script. A name's key keeps the letters of every
+  script, so an Arabic, Chinese, Japanese or Cyrillic brand has a key of
+  its own (they all shared an empty one: dropped from the reading's list,
+  and in reports each tracked one was credited with the others' mentions). Arabic vowel marks, the stretching mark and the usual
+  ways of typing one letter count as one spelling. The keys of names in
+  Latin letters are unchanged. The text search matches whole words in
+  scripts that have them, with what Arabic writes onto the front of a
+  word: "سلة" is found in "وسلة" and not in "سلسلة".
+- Reading 3: each answer's reading is told what your brand is
+  (profile.yaml's summary) and each brand's site, and says which tracked
+  brand a name means. Another company of the same name isn't counted, nor
+  a brand the answer only says it knows nothing about. A brand named by
+  its own web address alone is.
+- A name found in the text that the reading didn't list is checked before
+  it counts: one small call an answer that has any, yours and your
+  competitors' together, written down first like every paid call. "The
+  notion that tools matter" no longer names Notion. Grammatical forms
+  ("Тильду", "الجرير") and a name found only inside a longer one
+  ("Mercury Insurance") are checked the same way, and a brand the reading
+  took from the question, not from the answer, doesn't count. Each answer in
+  `mentions.jsonl` says how each brand was `found`: `listed`, `checked`,
+  `unsure` or `rejected`; the last two don't count, and the report says
+  how many possible mentions it left out. If the check can't be made the
+  names stay unsure, and `reparse` offers the answer again.
+- What this changes in a report: nothing for answers already read, except
+  for brands whose name is in a script other than Latin: each now has its
+  own mentions, and isn't counted inside a longer word. For new answers, and old ones after
+  `answerkit reparse` (quoted first), rates can fall where a common word
+  or another company was counted.
+- A spelling the reading takes for a tracked brand that isn't on file
+  ("نوشن" for Notion) is proposed as an alias, not counted until you agree.
+- `processCheck` and `reparse` take `check`, beside `extract`, for a
+  caller with its own reading; without it, names found only in the text
+  stay unsure. `extractionUsd(model, "worst")` covers both calls.
+- `test/fixtures/labelled/` has answers on public brands in English,
+  Arabic, Russian and Japanese with who each one really names, and
+  `scripts/labelled.mjs` scores a reading against them: 97.9% precise with
+  100% recall, against 50.4% and 99.6% for the reading before (its README
+  says how it was made and what it doesn't show).
+
 ## 0.11.0
 
 A page and a fix a day, Google's AI answers, the proof of what changed,

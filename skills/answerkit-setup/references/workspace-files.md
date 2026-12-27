@@ -204,7 +204,7 @@ latest check instead of starting a new one.
 |---|---|
 | `run.json` | What the check asks: the questions (with ids such as `q-1a2b3c4d`), the assistants and answers per question, and your brand and competitors as they were. Status: `planned`, `running`, `stopped`, `done` or `failed` |
 | `answers.jsonl` | One line per answer: the job id (`<assistant>/<question id>/<attempt>`), the full text, the pages cited, tokens and cost |
-| `mentions.jsonl` | One line per parsed answer: the brands named, in order, whether each is recommended and which tracked brand it is; whether you are named, and where |
+| `mentions.jsonl` | One line per parsed answer: the brands named, in order, whether each is recommended and which tracked brand it is; whether you are named, and where; and how each tracked brand was `found`: `listed` by the reading, `checked` in its passage, or `unsure` or `rejected` (neither counts) |
 | `calls.jsonl` | Every paid call as it starts, with the most it could cost |
 | `failures.jsonl` | Calls that failed |
 | `statements.yaml` | Wrong statements about you, written by the agent |

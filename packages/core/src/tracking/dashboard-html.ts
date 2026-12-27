@@ -5,6 +5,7 @@ import { BRAND, COLORS, tokensCss, WORDMARK } from "../brand.ts";
 import { barRows, CHART_INK, chartEscape as esc, lineChart, mixColor, sparkline } from "./charts.ts";
 import { longDay, type AnswerView, type Cell, type Dashboard, type Figure, type Moved, type Tally, type TodoItem } from "./dashboard.ts";
 import { PAGE_KIND_LABELS } from "./kinds.ts";
+import { markPattern } from "./names.ts";
 import { SEARCH_STATE_LABELS } from "./search-states.ts";
 
 /* ---------------------------------------------------------------
@@ -87,13 +88,7 @@ export type AnswerPart = {
   ref?: string;
 };
 
-function namePattern(markers: Marker[]) {
-  const names = [...new Set(markers.map((marker) => marker.name).filter((name) => name.trim().length > 1))]
-    .sort((a, b) => b.length - a.length)
-    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  // Not inside a word or a domain (acme.example).
-  return names.length ? new RegExp(`(?<![A-Za-z0-9])(${names.join("|")})(?![A-Za-z0-9]|\\.[A-Za-z0-9])`, "gi") : null;
-}
+const namePattern = (markers: Marker[]) => markPattern(markers.map((marker) => marker.name));
 
 /** One pass over the text, so a mark never lands inside another. */
 function nameParts(text: string, style: Omit<AnswerPart, "text">, markers: Marker[], pattern: RegExp | null, out: AnswerPart[]) {

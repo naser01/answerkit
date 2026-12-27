@@ -291,7 +291,7 @@ export async function reparseCommand(ids: string[], options: ReparseOptions, sty
     console.log(`Every answer in ${chosen.length === 1 ? `check ${chosen[0]}` : "these checks"} has this kit's reading already. Nothing to spend.`);
     return 0;
   }
-  console.log(`Reading ${plural(quote.answers, "stored answer")} again (${plural(chosen.length, "check")}): the reading call only; nothing is asked again.`);
+  console.log(`Reading ${plural(quote.answers, "stored answer")} again (${plural(chosen.length, "check")}): the reading only; nothing is asked again.`);
   console.log(`Cost: usually about ${usd(quote.typicalUsd)}; at most ${usd(quote.maxUsd)}. This month: ${usd(budget.month.spentUsd)} of ${usd(budget.month.capUsd)} spent; this can spend up to ${usd(budget.usd)}.`);
   if (!options.yes) {
     console.log("Nothing has been spent. To start: npx answerkit reparse --yes");

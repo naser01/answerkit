@@ -77,9 +77,18 @@ export function typicalUsd(model: string, searches: boolean): number {
   );
 }
 
-/** Finding the brands in one answer: at most and usually (question, answer and the listed brands). */
+/**
+ * Finding the brands in one answer: at most and usually (question, answer
+ * and the listed brands). At most covers both calls it can take: the
+ * reading, and the check of names it found only in the text.
+ */
 export function extractionUsd(model: string, kind: "worst" | "typical"): number {
   return kind === "worst"
-    ? costUsd(model, { inputTokens: 8_000, cachedTokens: 0, outputTokens: 5_000 })
-    : costUsd(model, { inputTokens: 2_000, cachedTokens: 0, outputTokens: 600 });
+    ? costUsd(model, { inputTokens: 9_000, cachedTokens: 0, outputTokens: 5_000 }) + checkingUsd(model)
+    : costUsd(model, { inputTokens: 2_300, cachedTokens: 0, outputTokens: 650 });
+}
+
+/** The most that checking one answer's candidates could cost: up to three short passages a brand. */
+export function checkingUsd(model: string): number {
+  return costUsd(model, { inputTokens: 5_000, cachedTokens: 0, outputTokens: 1_000 });
 }

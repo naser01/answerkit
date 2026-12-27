@@ -104,9 +104,11 @@ Daily is worth it around a launch, a page going live or a bad week, to
 see a change sooner; answers vary from day to day, so a single day
 proves little. Go back to weekly after: `--track monday --yes`.
 
-Checks from before this kit read answers for brands only. `npx answerkit
-reparse` reads stored answers again for tone and the points made: the
-reading call alone, nothing asked again. Quote it and get the owner's OK
+Checks from before this kit were read by an older reading: some for
+brands only, and all of them counting a brand's name wherever it stood in
+the text, a common word or another company's name included. `npx
+answerkit reparse` reads stored answers again: the reading alone, nothing
+asked again. A rate can fall where a common word was counted; say so. Quote it and get the owner's OK
 first, as for a check.
 
 ## Reference

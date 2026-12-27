@@ -12,9 +12,9 @@ import type { CitedPageRecord } from "./cited-pages.ts";
 import { claimsOf, indexFacts, type ProposedStatement } from "./claims.ts";
 import { NO_DECISIONS, type TrackingDecisions } from "./decisions.ts";
 import { addressKey, hostOf, kindReader, moveFor, placeable, SITE_KIND_LABELS, type SourcePageKind, type SiteKind } from "./kinds.ts";
-import { matchBrand, nameKey, textNames, type Point, type Tone, type TrackedBrand } from "./mentions.ts";
+import { findCandidates, matchBrand, nameKey, textNames, type Point, type Tone, type TrackedBrand } from "./mentions.ts";
 import { searchJoiner, searchWanted, type SearchState, type SitePageTitle } from "./search-states.ts";
-import { countedRows, isOwnDomain, rateChange } from "./report.ts";
+import { countedRows, isOwnDomain, mentionIdentity, rateChange } from "./report.ts";
 import type { SearchConsoleData } from "./search-console.ts";
 import type { Statement } from "./statements.ts";
 import { suggestQuestions, type QuestionCandidate } from "./suggest.ts";
@@ -321,6 +321,8 @@ export type Dashboard = {
   said: Said[];
   /** Answers in the period, and how many were read for tone and points (reading 2 on: `answerkit reparse` reads older ones again). */
   reading: { answers: number; toned: number };
+  /** Answers with a tracked brand's name in the text that couldn't be told to be the brand: yours, and your competitors'. Not counted anywhere. */
+  possible: { you: number; rivals: number };
   /** Topics, as questions.yaml gives them: questions and your rate in each. */
   topics: { name: string; questions: number; you: Tally }[];
   assistants: AssistantCard[];
@@ -437,7 +439,7 @@ export function longDay(day: string) {
   if (Number.isNaN(date.getTime())) return day;
   return `${date.getUTCDate()} ${date.toLocaleString("en", { month: "short", timeZone: "UTC" })} ${date.getUTCFullYear()}`;
 }
-const squashName = (text: string) => nameKey(text).replace(/[^a-z0-9]+/g, "");
+const squashName = (text: string) => nameKey(text).replace(/ /g, "");
 
 function editDistance(a: string, b: string) {
   const row = Array.from({ length: b.length + 1 }, (_, index) => index);
@@ -516,8 +518,10 @@ type Fact = {
   cites: { url: string; domain: string; title: string | null }[];
   searches: string[];
   read: string[];
-  /** The reading's version: 2 on has tone and points. */
+  /** The reading's version: 2 on has tone and points; 3 on has every name checked. */
   reading: number;
+  /** Tracked brands whose name is in the text but couldn't be told to be them: not counted. */
+  possible: TrackedBrand[];
   topic: string | null;
   tags: string[];
 };
@@ -548,6 +552,12 @@ function readFact(run: CheckRun, row: ReturnType<typeof countedRows>[number], tr
   const { answer, extraction, question } = row;
   const names = new Map<string, Named>();
   for (const mention of extraction.mentions ?? []) {
+    if (mention.not?.why === "no information") continue;
+    if (mention.not) {
+      const other = mentionIdentity(mention);
+      if (!names.has(other.key)) names.set(other.key, { ...other, brand: null, self: false, recommended: Boolean(mention.recommended), rank: names.size + 1, tone: null, points: [] });
+      continue;
+    }
     const brand = matchBrand(mention.key, tracked) ?? (mention.brand ? tracked.find((item) => nameKey(item.name) === nameKey(mention.brand!)) : undefined);
     const key = brand ? brandKey(brand) : mention.key;
     const seen = names.get(key);
@@ -564,10 +574,15 @@ function readFact(run: CheckRun, row: ReturnType<typeof countedRows>[number], tr
     if (!named) names.delete(selfKey);
     else if (!names.has(selfKey)) names.set(selfKey, { key: selfKey, name: self.name, brand: self, self: true, recommended: false, rank: null, tone: null, points: [] });
   }
-  // Competitors named in the text but missed by the model's list: counted, without a place.
-  for (const brand of tracked) {
-    if (brand.role === "self" || names.has(brandKey(brand))) continue;
-    if (textNames(answer.text ?? "", brand)) names.set(brandKey(brand), { key: brandKey(brand), name: brand.name, brand, self: false, recommended: false, rank: null, tone: null, points: [] });
+  // Competitors named in the text but missed by the model's list: counted, without a place. From reading 3 on,
+  // only when the check said so; a name nobody could tell, or never checked (tracked since), is only possible.
+  const how = new Map((extraction.found ?? []).map((item) => [nameKey(item.brand), item.how]));
+  const missed = tracked.filter((brand) => !names.has(brandKey(brand)));
+  const unchecked = extraction.found ? new Set(findCandidates(answer.text ?? "", missed.filter((brand) => !how.has(nameKey(brand.name)))).map(({ brand }) => brand.name)) : null;
+  const possible = unchecked ? missed.filter((brand) => how.get(nameKey(brand.name)) === "unsure" || unchecked.has(brand.name)) : [];
+  for (const brand of missed) {
+    if (brand.role === "self" || (extraction.found && how.get(nameKey(brand.name)) !== "checked")) continue;
+    if (extraction.found || textNames(answer.text ?? "", brand)) names.set(brandKey(brand), { key: brandKey(brand), name: brand.name, brand, self: false, recommended: false, rank: null, tone: null, points: [] });
   }
   const seenUrls = new Set<string>();
   const cites: Fact["cites"] = [];
@@ -595,6 +610,7 @@ function readFact(run: CheckRun, row: ReturnType<typeof countedRows>[number], tr
     searches: queries,
     read,
     reading: extraction.reading ?? 1,
+    possible,
     topic: tags?.topic ?? question.topic ?? null,
     tags: tags?.tags ?? question.tags ?? [],
   };
@@ -897,7 +913,8 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   const untrackedMap = new Map<string, Untracked & { qs: Set<string> }>();
   for (const fact of now) {
     for (const name of fact.names) {
-      if (name.brand) continue;
+      // Tracked, or only sharing a tracked brand's name.
+      if (name.brand || name.key.startsWith("other:")) continue;
       const entry = untrackedMap.get(name.key) ?? { name: name.name, recommended: 0, named: 0, questions: 0, qs: new Set<string>() };
       entry.named += 1;
       if (name.recommended) entry.recommended += 1;
@@ -934,8 +951,10 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   for (const fact of period) {
     for (const mention of fact.extraction.mentions ?? []) {
       if (matchBrand(mention.key, tracked)) continue;
-      const brand = tracked.find((item) => [item.name, ...item.aliases].some((name) => looksAlike(name, mention.name)));
+      const brand = tracked.find((item) => item.name === mention.takenFor) ?? tracked.find((item) => [item.name, ...item.aliases].some((name) => looksAlike(name, mention.name)));
       if (!brand || notAlias.has(pairKey(brand.name, mention.name))) continue;
+      // Its own web address isn't another spelling.
+      if (brand.domains.includes(mention.name.toLowerCase().replace(/^www\./, ""))) continue;
       const entry = aliasMap.get(mention.key) ?? { brand: brand.name, alias: mention.name, answers: 0 };
       entry.answers += 1;
       aliasMap.set(mention.key, entry);
@@ -1698,6 +1717,11 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   /* What to do next */
   const todo = todoList({ now, period, self, ownDomains, rivals, pieces: input.plan?.pieces ?? [], fixes: input.fixes ?? [], fixesMade: Boolean(input.fixesMade), audited: Boolean(input.audited), statements, untracked, gaps, searches: searchRows, proposed, siteKind: (url) => kinds.site(url), pageKind: (url, title) => kinds.page(url, title), read: Boolean(cited?.size) });
 
+  const possible = {
+    you: period.filter((fact) => fact.possible.some((brand) => brand.role === "self")).length,
+    rivals: period.reduce((sum, fact) => sum + fact.possible.filter((brand) => brand.role !== "self").length, 0),
+  };
+
   /* How the numbers are made */
   const method = {
     measures: [
@@ -1721,6 +1745,12 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
           : "No question names you, so every answer is counted.",
       "Answers vary from one ask to the next. A change smaller than its margin (about 95%) is within the usual variation between two samples this size.",
       "Answers come from the assistants' APIs; what a person sees in each app can differ. Brands are found by a model and checked against your brand list, then by plain text search.",
+      ...(period.some((fact) => fact.reading >= 3)
+        ? ["A name the plain text search finds counts only once a second look at its passage says it is the brand, not a common word or another company of that name (answers read by an earlier version counted every match)."]
+        : []),
+      ...(possible.you + possible.rivals
+        ? [`Possible mentions not counted: ${possible.you} of you and ${possible.rivals} of your competitors, where the name is in the text but it couldn't be told whether it means the brand.`]
+        : []),
       ...(filter.assistant || filter.intent || filter.topic || filter.tag
         ? [
             `Only ${[
@@ -1769,6 +1799,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
     aliases,
     said,
     reading: { answers: period.length, toned: toned.length },
+    possible,
     topics,
     assistants,
     grid,

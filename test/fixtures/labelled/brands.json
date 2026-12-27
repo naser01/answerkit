@@ -1,0 +1,92 @@
+{
+  "work": {
+    "language": "en",
+    "brands": [
+      { "name": "Notion", "aliases": [], "domains": ["notion.so", "notion.com"], "role": "self", "about": "A workspace app for notes, documents, wikis and project databases." },
+      { "name": "Linear", "aliases": [], "domains": ["linear.app"], "role": "competitor" },
+      { "name": "monday.com", "aliases": ["Monday"], "domains": ["monday.com"], "role": "competitor" },
+      { "name": "Slack", "aliases": [], "domains": ["slack.com"], "role": "competitor" },
+      { "name": "Coda", "aliases": [], "domains": ["coda.io"], "role": "competitor" }
+    ]
+  },
+  "banking": {
+    "language": "en",
+    "brands": [
+      { "name": "Mercury", "aliases": ["Mercury Bank"], "domains": ["mercury.com"], "role": "self", "about": "Online business banking for startups and small companies." },
+      { "name": "Brex", "aliases": [], "domains": ["brex.com"], "role": "competitor" },
+      { "name": "Ramp", "aliases": [], "domains": ["ramp.com"], "role": "competitor" },
+      { "name": "Wise", "aliases": ["TransferWise"], "domains": ["wise.com"], "role": "competitor" },
+      { "name": "Relay", "aliases": ["Relay Financial"], "domains": ["relayfi.com"], "role": "competitor" }
+    ]
+  },
+  "analytics": {
+    "language": "en",
+    "brands": [
+      { "name": "Plausible Analytics", "aliases": ["Plausible"], "domains": ["plausible.io"], "role": "self", "about": "Cookie-free website analytics, a simple alternative to Google Analytics." },
+      { "name": "Fathom Analytics", "aliases": ["Fathom"], "domains": ["usefathom.com"], "role": "competitor" },
+      { "name": "Matomo", "aliases": ["Piwik"], "domains": ["matomo.org"], "role": "competitor" },
+      { "name": "Umami", "aliases": [], "domains": ["umami.is"], "role": "competitor" },
+      { "name": "Simple Analytics", "aliases": [], "domains": ["simpleanalytics.com"], "role": "competitor" }
+    ]
+  },
+  "stores-ar": {
+    "language": "ar",
+    "brands": [
+      { "name": "سلة", "aliases": ["Salla"], "domains": ["salla.sa", "salla.com"], "role": "self", "about": "منصة سعودية لإنشاء المتاجر الإلكترونية وإدارتها." },
+      { "name": "زد", "aliases": ["Zid"], "domains": ["zid.sa"], "role": "competitor" },
+      { "name": "شوبيفاي", "aliases": ["Shopify"], "domains": ["shopify.com"], "role": "competitor" },
+      { "name": "إكسباند كارت", "aliases": ["ExpandCart", "اكسباند كارت"], "domains": ["expandcart.com"], "role": "competitor" },
+      { "name": "ووكومرس", "aliases": ["WooCommerce"], "domains": ["woocommerce.com"], "role": "competitor" }
+    ]
+  },
+  "shops-ar": {
+    "language": "ar",
+    "brands": [
+      { "name": "جرير", "aliases": ["مكتبة جرير", "Jarir", "Jarir Bookstore"], "domains": ["jarir.com"], "role": "self", "about": "سلسلة متاجر سعودية للكتب والإلكترونيات واللوازم المكتبية." },
+      { "name": "نون", "aliases": ["Noon"], "domains": ["noon.com"], "role": "competitor" },
+      { "name": "نمشي", "aliases": ["Namshi"], "domains": ["namshi.com"], "role": "competitor" },
+      { "name": "أمازون", "aliases": ["Amazon"], "domains": ["amazon.sa", "amazon.ae", "amazon.com"], "role": "competitor" },
+      { "name": "إكسترا", "aliases": ["eXtra"], "domains": ["extra.com"], "role": "competitor" }
+    ]
+  },
+  "sites-ru": {
+    "language": "ru",
+    "brands": [
+      { "name": "Тильда", "aliases": ["Tilda", "Tilda Publishing"], "domains": ["tilda.cc", "tilda.ru"], "role": "self", "about": "Конструктор сайтов без программирования." },
+      { "name": "Битрикс24", "aliases": ["Bitrix24"], "domains": ["bitrix24.ru"], "role": "competitor" },
+      { "name": "Нетхаус", "aliases": ["Nethouse"], "domains": ["nethouse.ru"], "role": "competitor" },
+      { "name": "Wix", "aliases": [], "domains": ["wix.com"], "role": "competitor" },
+      { "name": "inSales", "aliases": ["Инсейлс"], "domains": ["insales.ru"], "role": "competitor" }
+    ]
+  },
+  "banks-ru": {
+    "language": "ru",
+    "brands": [
+      { "name": "Точка", "aliases": ["Точка Банк", "банк Точка"], "domains": ["tochka.com"], "role": "self", "about": "Онлайн-банк для предпринимателей и малого бизнеса." },
+      { "name": "Т-Банк", "aliases": ["Тинькофф", "Tinkoff"], "domains": ["tbank.ru"], "role": "competitor" },
+      { "name": "Модульбанк", "aliases": [], "domains": ["modulbank.ru"], "role": "competitor" },
+      { "name": "Сбер", "aliases": ["Сбербанк", "СберБизнес"], "domains": ["sberbank.ru"], "role": "competitor" },
+      { "name": "Альфа-Банк", "aliases": ["Альфа"], "domains": ["alfabank.ru"], "role": "competitor" }
+    ]
+  },
+  "selling-ja": {
+    "language": "ja",
+    "brands": [
+      { "name": "メルカリ", "aliases": ["Mercari"], "domains": ["mercari.com"], "role": "self", "about": "個人同士で売り買いできるフリマアプリ。" },
+      { "name": "ラクマ", "aliases": ["楽天ラクマ"], "domains": ["fril.jp"], "role": "competitor" },
+      { "name": "BASE", "aliases": ["ベイス"], "domains": ["thebase.com", "thebase.in"], "role": "competitor" },
+      { "name": "STORES", "aliases": ["ストアーズ"], "domains": ["stores.fun", "stores.jp"], "role": "competitor" },
+      { "name": "ヤフオク", "aliases": ["Yahoo!オークション", "ヤフーオークション"], "domains": ["auctions.yahoo.co.jp"], "role": "competitor" }
+    ]
+  },
+  "books-ja": {
+    "language": "ja",
+    "brands": [
+      { "name": "弥生", "aliases": ["弥生会計", "やよい"], "domains": ["yayoi-kk.co.jp"], "role": "self", "about": "中小企業と個人事業主向けの会計ソフトの会社。" },
+      { "name": "freee", "aliases": ["フリー株式会社", "freee会計"], "domains": ["freee.co.jp"], "role": "competitor" },
+      { "name": "マネーフォワード", "aliases": ["Money Forward", "マネーフォワード クラウド"], "domains": ["moneyforward.com"], "role": "competitor" },
+      { "name": "勘定奉行", "aliases": ["OBC", "奉行クラウド"], "domains": ["obc.co.jp"], "role": "competitor" },
+      { "name": "ジョブカン", "aliases": ["Jobcan"], "domains": ["jobcan.ne.jp"], "role": "competitor" }
+    ]
+  }
+}

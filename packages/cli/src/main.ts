@@ -199,8 +199,9 @@ Commands:
       --undo <text>   Take a --reject or --keep back, by the question's words
       --json          Print the proposals as JSON
   reparse [check...]
-                  Read stored answers again with this kit's reading (tone
-                  and the points made about each brand): the reading call
+                  Read stored answers again with this kit's reading (tone,
+                  the points made about each brand, and names checked
+                  against common words and other companies): the reading
                   only, nothing asked again. Without --yes it only shows
                   what that would cost.
       --all           Every answer, not only those read by an older kit

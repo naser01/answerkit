@@ -1,0 +1,247 @@
+{
+  "work": {
+    "buyer": [
+      "What are the best project management tools for a 20-person startup? Keep it short.|mnw",
+      "Which tool should a small team use for its internal wiki? Answer briefly.|mn",
+      "What do software teams use to track issues these days? Briefly.|mn"
+    ],
+    "alternatives": [
+      "What are the main alternatives to Notion? Just a short list with one line each.|mn",
+      "What can we use instead of Slack for team chat? Short answer.|m",
+      "Linear or Jira for a team of eight developers? Answer in a few sentences.|mn"
+    ],
+    "criticism": [
+      "What do people dislike most about Notion? Answer briefly.|mn",
+      "What are the main complaints about monday.com? Answer briefly.|m"
+    ],
+    "common word": [
+      "Is career growth linear? Answer in one short paragraph.|m",
+      "Why do people hold on to the notion that multitasking works? One paragraph.|m",
+      "How much slack should a project schedule have? One paragraph.|m",
+      "What is a coda in a piece of music? One paragraph.|m",
+      "Why do so many people feel low on Monday mornings? One paragraph.|m",
+      "Explain linear regression to a manager, and mention the notion of error, in one paragraph.|m"
+    ],
+    "same name": [
+      "What is the Linear Technology company known for? Answer briefly.|m",
+      "What is the film CODA about, and who made it? Answer briefly.|m"
+    ],
+    "address only": [
+      "Give me only the web addresses, no names, of five tools for team documents and wikis.|m",
+      "List just the domains of four project management tools.|m"
+    ]
+  },
+  "banking": {
+    "buyer": [
+      "What's the best online bank account for a new US startup? Keep it short.|mn",
+      "Which corporate cards suit a small tech company? Answer briefly.|mn",
+      "How should a small business send money abroad cheaply? Name a few services, briefly.|mn"
+    ],
+    "alternatives": [
+      "What are the best alternatives to Mercury for startup banking? Short list.|mn",
+      "Brex or Ramp for a 30-person company? A few sentences.|mn"
+    ],
+    "criticism": [
+      "What are the downsides of Mercury's business account? Answer briefly.|m",
+      "Is Wise safe, and what goes wrong with it? Answer briefly.|m"
+    ],
+    "common word": [
+      "Is it wise to ramp up hiring after a funding round? One paragraph.|m",
+      "How do relay teams practise the baton exchange? One paragraph.|m",
+      "How should a founder ramp up a new salesperson? One paragraph.|m",
+      "What did wise rulers have in common? One paragraph.|m"
+    ],
+    "same name": [
+      "Why is Mercury so hot during the day and so cold at night? One paragraph.|m",
+      "Are Mercury outboard motors better than Yamaha's? Answer briefly.|mn",
+      "Who was Freddie Mercury? Two sentences.|m",
+      "Is mercury in fish dangerous? One paragraph.|m",
+      "What is Mercury Insurance, and is it any good? Answer briefly.|m"
+    ],
+    "address only": [
+      "Give me only the web addresses, no names, of four online banks or card providers for startups.|m"
+    ]
+  },
+  "analytics": {
+    "buyer": [
+      "What's a good privacy-friendly alternative to Google Analytics? Keep it short.|mnw",
+      "Which website analytics tool needs no cookie banner? Answer briefly.|mn",
+      "Which open source web analytics can I host myself? Answer briefly.|mn"
+    ],
+    "alternatives": [
+      "Plausible or Fathom for a small blog? A few sentences.|mn",
+      "What are the alternatives to Matomo? Short list.|m"
+    ],
+    "criticism": [
+      "What are the drawbacks of Plausible Analytics? Answer briefly.|mn",
+      "What's annoying about running Matomo yourself? Answer briefly.|m"
+    ],
+    "common word": [
+      "Is it plausible that remote work lowers rents in cities? One paragraph.|m",
+      "Why is it hard to fathom how large the universe is? One paragraph.|m",
+      "What gives miso soup its umami taste? One paragraph.|m",
+      "Give me a plausible explanation for why ships were measured in fathoms. One paragraph.|m"
+    ],
+    "same name": [
+      "What is Fathom, the AI note taker for meetings? Answer briefly.|mn",
+      "Who runs the Umami Burger chain? Answer briefly.|m"
+    ],
+    "no information": [
+      "What did Simple Analytics announce last week? Answer in one or two sentences.|m",
+      "How many employees does Umami, the analytics company, have today? One sentence.|m"
+    ],
+    "address only": [
+      "Give me only the web addresses, no names, of five Google Analytics alternatives.|m"
+    ]
+  },
+  "stores-ar": {
+    "buyer": [
+      "ما أفضل منصة لإنشاء متجر إلكتروني في السعودية؟ أجب باختصار.|mnw",
+      "كيف أبدأ متجراً إلكترونياً صغيراً في الرياض وأي منصة أختار؟ باختصار.|mn",
+      "ما أسهل منصة عربية لبيع المنتجات عبر الإنترنت؟ باختصار.|mn"
+    ],
+    "alternatives": [
+      "ما بدائل سلة لإنشاء المتاجر؟ قائمة قصيرة.|mn",
+      "سلة أم زد لمتجر ملابس جديد؟ أجب في جمل قليلة.|mn",
+      "أيهما أنسب للسوق السعودي: شوبيفاي أم المنصات المحلية؟ باختصار.|mn"
+    ],
+    "criticism": [
+      "ما عيوب منصة سلة؟ أجب باختصار.|mn",
+      "ما أبرز شكاوى التجار من منصة زد؟ باختصار.|m"
+    ],
+    "common word": [
+      "كيف أصنع سلة من الخوص في البيت؟ فقرة واحدة.|m",
+      "لماذا يترك المتسوقون سلة التسوق قبل الدفع؟ فقرة واحدة.|m",
+      "ما المقصود بسلسلة الإمداد؟ فقرة واحدة.|m",
+      "كيف زادت شعبية كرة السلة في العالم العربي؟ فقرة واحدة.|m",
+      "ما معنى الدعاء «رب زدني علماً»؟ فقرة واحدة.|m",
+      "ما هي سلة العملات؟ فقرة واحدة.|m"
+    ],
+    "no information": [
+      "كم عدد موظفي منصة إكسباند كارت اليوم؟ جملة واحدة.|m"
+    ],
+    "address only": [
+      "اكتب عناوين المواقع فقط دون أسماء لأربع منصات لإنشاء المتاجر في السعودية.|m"
+    ]
+  },
+  "shops-ar": {
+    "buyer": [
+      "من أين أشتري لابتوب في الرياض بسعر جيد؟ باختصار.|mn",
+      "ما أفضل مواقع التسوق الإلكتروني في السعودية؟ باختصار.|mn",
+      "من أين أشتري ملابس عبر الإنترنت في الإمارات؟ باختصار.|m"
+    ],
+    "alternatives": [
+      "نون أم أمازون للتسوق في السعودية؟ جمل قليلة.|mn",
+      "ما بدائل مكتبة جرير لشراء الإلكترونيات؟ قائمة قصيرة.|m"
+    ],
+    "criticism": [
+      "ما أبرز الشكاوى من موقع نون؟ باختصار.|m"
+    ],
+    "common word": [
+      "لماذا يفيدنا أن نمشي كل يوم؟ فقرة واحدة.|m",
+      "ما أحكام النون الساكنة والتنوين؟ فقرة واحدة.|m",
+      "كم خطوة نمشي عادة في اليوم؟ جملتان.|m"
+    ],
+    "same name": [
+      "من هو الشاعر جرير وما قصته مع الفرزدق؟ فقرة واحدة.|m",
+      "من هو ابن جرير الطبري؟ فقرة واحدة.|m",
+      "أين تقع غابات الأمازون ولماذا هي مهمة؟ فقرة واحدة.|m"
+    ],
+    "address only": [
+      "اكتب عناوين المواقع فقط دون أسماء لأربعة متاجر إلكترونية سعودية.|m"
+    ]
+  },
+  "sites-ru": {
+    "buyer": [
+      "Какой конструктор сайтов выбрать для малого бизнеса? Коротко.|mnw",
+      "На чём сделать интернет-магазин без программиста? Коротко.|mn",
+      "Какую CRM выбрать небольшой компании? Коротко.|mn"
+    ],
+    "alternatives": [
+      "Чем заменить Тильду? Короткий список.|mn",
+      "Тильда или Wix для сайта-визитки? Несколько предложений.|m"
+    ],
+    "criticism": [
+      "Какие недостатки у Битрикс24? Коротко.|m",
+      "За что ругают Тильду? Коротко.|m"
+    ],
+    "common word": [
+      "Что значит знак тильда в математике? Один абзац.|m",
+      "Как набрать тильду на клавиатуре? Один абзац.|m"
+    ],
+    "same name": [
+      "Кто такая актриса Тильда Суинтон? Два предложения.|m"
+    ],
+    "address only": [
+      "Напиши только адреса сайтов, без названий: четыре конструктора сайтов.|m"
+    ]
+  },
+  "banks-ru": {
+    "buyer": [
+      "Где лучше открыть расчётный счёт для ИП? Коротко.|mn",
+      "Какой банк удобнее для малого бизнеса? Коротко.|m"
+    ],
+    "alternatives": [
+      "Точка или Модульбанк для ИП на упрощёнке? Несколько предложений.|mn"
+    ],
+    "criticism": [
+      "На что жалуются клиенты банка Точка? Коротко.|m"
+    ],
+    "common word": [
+      "Что такое точка безубыточности? Один абзац.|m",
+      "Чем отличается точка от точки с запятой? Один абзац.|m"
+    ],
+    "same name": [
+      "Что такое альфа-распад? Один абзац.|m"
+    ]
+  },
+  "selling-ja": {
+    "buyer": [
+      "不用品を売るのにおすすめのフリマアプリは？短く答えて。|mnw",
+      "個人で小さなネットショップを始めるなら、どのサービスがいい？短く。|mn",
+      "ハンドメイド作品はどこで売るのがいい？短く。|m"
+    ],
+    "alternatives": [
+      "メルカリの代わりになるサービスは？短いリストで。|mn",
+      "BASEとSTORESはどちらがいい？数文で。|mn"
+    ],
+    "criticism": [
+      "メルカリの欠点は？短く。|mn"
+    ],
+    "common word": [
+      "ベースとギターの違いは？一段落で。|m",
+      "BASE jumpingとは何ですか？一段落で。|m",
+      "日本のconvenience storesの特徴を一段落で説明して。|m"
+    ],
+    "same name": [
+      "鹿島アントラーズの経営会社はどこ？一、二文で。|m"
+    ],
+    "address only": [
+      "フリマやネットショップ作成サービスのURLだけを四つ、名前なしで書いて。|m"
+    ]
+  },
+  "books-ja": {
+    "buyer": [
+      "個人事業主におすすめの会計ソフトは？短く答えて。|mn",
+      "小さな会社の経理に使えるクラウド会計は？短く。|mn"
+    ],
+    "alternatives": [
+      "freeeとマネーフォワードはどちらがいい？数文で。|mn",
+      "弥生会計から乗り換えるなら何がいい？短く。|m"
+    ],
+    "criticism": [
+      "freeeの欠点は？短く。|m"
+    ],
+    "common word": [
+      "弥生時代はどんな時代？一段落で。|m",
+      "弥生とは何月のこと？一、二文で。|m",
+      "江戸時代の勘定奉行の役割は？一段落で。|m"
+    ],
+    "same name": [
+      "東京大学の弥生キャンパスには何がある？一、二文で。|m"
+    ],
+    "no information": [
+      "ジョブカンの今日の利用社数は正確に何社？一文で。|m"
+    ]
+  }
+}

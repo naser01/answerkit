@@ -87,8 +87,11 @@ JSON's `report`.
 ## What each part means
 
 - **Named in X of N answers.** The share of answers that name the business
-  at all: by the model's list of brands, or by a plain text search for the
-  name and its aliases. N is answers, not questions: each question is
+  at all: by the model's list of brands, or by its name or an alias found
+  in the text, once a second look at the passage says it is the business
+  and not a common word or another company of that name. An answer that
+  only says it knows nothing about the business doesn't name it. "Possible
+  mentions not counted" are the ones that couldn't be told. N is answers, not questions: each question is
   asked several times on each assistant.
 - **By assistant.** The same share per assistant, plus the average
   position (where the business comes among the brands an answer names,

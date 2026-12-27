@@ -97,7 +97,7 @@ describe("a check through the real providers, on saved responses", () => {
       const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
       requests.push({ url, body });
       const json = (text: string, status = 200) => new Response(text, { status, headers: { "content-type": "application/json" } });
-      if (url === "https://api.openai.com/v1/responses") return json(saved(body.text ? "openai-extract.json" : "openai-ask-web.json"));
+      if (url === "https://api.openai.com/v1/responses") return json(saved(!body.text ? "openai-ask-web.json" : JSON.stringify(body.text).includes("brand_check") ? "openai-check.json" : "openai-extract.json"));
       if (url === "https://openrouter.ai/api/v1/chat/completions") {
         if (openRouterOut) return json(saved("openrouter-402.json"), 402);
         return json(saved(body.response_format ? "openrouter-extract.json" : "openrouter-ask.json"));
@@ -150,17 +150,23 @@ describe("a check through the real providers, on saved responses", () => {
     );
     assert.equal(mentions.named, true);
     assert.equal(mentions.position, 1);
-    // Every paid call was recorded before it was made, and settled after.
-    assert.equal(records.calls.length, 4);
+    // Perplexity's answer names Crate, which the saved reading doesn't list: checked in one more call, and counted.
+    const second = records.extractions.find((extraction) => extraction.job === perplexity.job)!;
+    assert.deepEqual(second.found!.find((item) => item.brand === "Crate"), { brand: "Crate", how: "checked" });
+    assert.ok(second.checkCall);
+    // Every paid call was recorded before it was made, and settled after: two answers, two readings, one check.
+    assert.equal(records.calls.length, 5);
     assert.equal(spendOf(records).unrecorded, 0);
-    assert.equal(spendOf(records).total.toFixed(6), (0.0258 + 0.0062 + 0.000324 * 2).toFixed(6));
+    const checked = (500 * 0.2 + 50 * 1.2) / 1e6;
+    assert.equal(spendOf(records).total.toFixed(6), (0.0258 + 0.0062 + 0.000324 * 2 + checked).toFixed(6));
     // The brand extraction ran on OpenAI with a strict schema.
     const extraction = requests.find((request) => request.url.includes("openai.com") && request.body.text)!;
     assert.equal((extraction.body.text as { format: { strict: boolean } }).format.strict, true);
 
     const report = buildReport((await store.loadCheck("2026-12-01"))!, records);
     assert.equal(report.totals.answers, 2);
-    assert.equal(report.totals.named, 2);
+    // Perplexity's answer doesn't have Acme in it: the saved reading, shared by both answers, lists it all the same.
+    assert.equal(report.totals.named, 1);
     assert.equal(report.assistants.find((assistant) => assistant.key === "openai-luna-web")?.ownSiteCited, 1);
   });
 

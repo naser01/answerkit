@@ -1,5 +1,5 @@
 import type { Citation, Market, Usage } from "../providers/types.ts";
-import type { BrandRole, MentionKind, Point, Tone, TrackedBrand } from "./mentions.ts";
+import type { BrandRole, Found, MentionKind, Point, Tone, TrackedBrand } from "./mentions.ts";
 
 /**
  * What an AI visibility check stores, and the interface it is stored
@@ -89,6 +89,10 @@ export type MentionRecord = {
   /** For a tracked brand, how the answer speaks of it (reading 2 on); null when not judged or not tracked. */
   tone?: Tone | null;
   points?: Point[];
+  /** It has this tracked brand's name but doesn't count for it: another of the same name, or one the answer knows nothing about (reading 3 on). */
+  not?: { brand: string; why: "same name" | "no information" };
+  /** The tracked brand the reading took it for, though the name isn't one of its spellings: proposed as one (reading 3 on). */
+  takenFor?: string;
 };
 
 export type ExtractionRecord = {
@@ -99,11 +103,17 @@ export type ExtractionRecord = {
   costUsd: number;
   /** The reading's version (READING in mentions.ts); 1 when left out. A later reading of the same answer replaces an earlier one. */
   reading?: number;
-  /** Your brand is named in the answer (by the model's list or, failing that, by plain text search). */
+  /** Your brand is named in the answer: in the model's list or, failing that, by its name in the text (checked, from reading 3 on). */
   named: boolean;
   /** Where your brand comes in the answer's list of brands, from 1. */
   position: number | null;
   mentions: MentionRecord[];
+  /** How each tracked brand in the answer was found (reading 3 on); only "listed" and "checked" count as named. */
+  found?: Found[];
+  /** The call that checked names found in the text; its cost is in costUsd. */
+  checkCall?: string;
+  /** That check couldn't be made, so those names are "unsure"; `answerkit reparse` offers the answer again. */
+  unchecked?: true;
 };
 
 export type FailureRecord = { call: string; job: string; stage: Stage; at: string; error: string };
@@ -172,6 +182,7 @@ export function spendOf(records: CheckRecords, since?: Date): Spend {
   }
   for (const record of records.extractions) {
     settled.add(record.call);
+    if (record.checkCall) settled.add(record.checkCall);
     if (inRange(record.at)) extraction += record.costUsd;
   }
   for (const record of records.failures) settled.add(record.call);
