@@ -51,8 +51,11 @@ export type Tally = { n: number; of: number };
 /** A change, in points (or places), and the margin it must pass to be more than the usual variation. */
 export type Moved = { change: number; margin: number; clear: boolean };
 
-export type Figure = {
-  key: "visibility" | "share" | "position" | "first" | "cited" | "recommended" | "sentiment" | "tracked-position" | "sentiment-score" | "equal-weight" | "consistency";
+export type FigureKey = "visibility" | "share" | "position" | "first" | "cited" | "recommended" | "sentiment";
+export type MoreFigureKey = "tracked-position" | "sentiment-score" | "equal-weight" | "consistency";
+
+export type Figure<Key extends string = FigureKey> = {
+  key: Key;
   label: string;
   /** As shown: 34%, 2.1. */
   value: string;
@@ -363,7 +366,7 @@ export type Dashboard = {
   headlineParts: { text: string; mark?: true }[];
   figures: Figure[];
   /** More measures of the same answers: place among tracked brands, sentiment score, equal-weight visibility, consistency. */
-  moreFigures: Figure[];
+  moreFigures: Figure<MoreFigureKey>[];
   /** Null when Google's AI Overviews weren't asked. */
   overviews: Overviews | null;
   health: HealthRow[];
@@ -1887,10 +1890,10 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
     });
 
   /* More measures of the same answers */
-  const moreFigures: Figure[] = [];
+  const moreFigures: Figure<MoreFigureKey>[] = [];
   if (youCount) {
     const likeText = (value: number | null, beforeValue: number | null, show: (value: number) => string) => (beforeValue !== null && differs && value !== null ? show(value) : null);
-    const averageFigure = (key: Figure["key"], label: string, countOf: (set: Fact[]) => Count, show: (value: number) => string, detail: string, moved: Figure["moved"], lowerIsBetter = false): Figure => {
+    const averageFigure = (key: MoreFigureKey, label: string, countOf: (set: Fact[]) => Count, show: (value: number) => string, detail: string, moved: Figure["moved"], lowerIsBetter = false): Figure<MoreFigureKey> => {
       const value = average(now, countOf(now));
       const beforeValue = comparable ? average(likeBefore, countOf(likeBefore)) : null;
       return {

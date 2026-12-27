@@ -37,7 +37,7 @@ const still = { before: null, change: null, unit: null, margin: null, clear: nul
 
 export function measureRows(d: Dashboard): MeasureRow[] {
   const mode = MODE_LABELS[d.mode];
-  const figure = (item: Figure): MeasureRow => ({ group: "figures", name: item.label, mode, value: item.value, detail: item.detail, n: item.tally?.n ?? null, of: item.tally?.of ?? null, before: item.before, ...moves(item.moved) });
+  const figure = (item: Figure<string>): MeasureRow => ({ group: "figures", name: item.label, mode, value: item.value, detail: item.detail, n: item.tally?.n ?? null, of: item.tally?.of ?? null, before: item.before, ...moves(item.moved) });
   const rate = (group: MeasureRow["group"], name: string, tally: Tally, detail: string, way = mode): MeasureRow => ({ group, name, mode: way, value: percent(tally), detail, n: tally.n, of: tally.of, ...still });
   return [
     ...d.modes.map((row): MeasureRow => ({ ...rate("ways", `Visibility, ${row.assistants.join(", ") || "no assistant"}`, row.visibility, `named in ${row.visibility.n} of ${row.visibility.of} answers${row.headline ? "; what the headline counts" : ""}`, row.label), before: row.before ? percent(row.before) : null, ...moves(row.moved) })),
