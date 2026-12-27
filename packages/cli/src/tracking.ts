@@ -33,6 +33,10 @@ import {
   reportMarkdown,
   reportSummaryHtml,
   dashboardCsv,
+  measuresCsv,
+  modeOf,
+  MODES,
+  type Mode,
   loadAnswerRows,
   DASHBOARD_DAYS,
   type ReportOptions,
@@ -107,6 +111,7 @@ function reportName(id: string, options: ReportOptions) {
     ...(options.intent ? [slug(options.intent)] : []),
     ...(options.topic ? [`topic-${slug(options.topic)}`] : []),
     ...(options.tag ? [`tag-${slug(options.tag)}`] : []),
+    ...(options.mode ? [options.mode] : []),
   ].join("-");
 }
 
@@ -362,7 +367,7 @@ export async function pickCheck(store: FileCheckStore, wanted: string | undefine
   return latest;
 }
 
-export type ReportCommandOptions = { dir?: string; json?: boolean; period?: string; assistant?: string; intent?: string; topic?: string; tag?: string; summary?: boolean; csv?: boolean };
+export type ReportCommandOptions = { dir?: string; json?: boolean; period?: string; assistant?: string; intent?: string; topic?: string; tag?: string; mode?: string; summary?: boolean; csv?: boolean };
 
 /** The period and filter asked for, checked against what the check has. */
 async function reportOptions(store: FileCheckStore, id: string, options: ReportCommandOptions): Promise<ReportOptions> {
@@ -387,7 +392,12 @@ async function reportOptions(store: FileCheckStore, id: string, options: ReportC
     if (topic && !topics.some((value) => value.toLowerCase() === topic.toLowerCase())) throw new CliError(topics.length ? `No question has the topic "${topic}". Topics: ${topics.join(", ")}.` : "No question has a topic yet: add `topic:` to questions.yaml.", 2);
     if (tag && !tags.some((value) => value.toLowerCase() === tag.toLowerCase())) throw new CliError(tags.length ? `No question has the tag "${tag}". Tags: ${tags.join(", ")}.` : "No question has tags yet: add `tags:` to questions.yaml.", 2);
   }
-  return { days, assistant, intent, topic, tag };
+  const mode = options.mode?.trim() || null;
+  if (mode) {
+    if (!MODES.includes(mode as Mode)) throw new CliError(`--mode should be one of: ${MODES.join(", ")}.`, 2);
+    if (assistant && modeOf(assistant) !== mode) throw new CliError(`${assistant} is asked through ${modeOf(assistant)}, not ${mode}: leave --mode out.`, 2);
+  }
+  return { days, assistant, intent, topic, tag, mode: mode as Mode | null };
 }
 
 export async function report(id: string | undefined, options: ReportCommandOptions, style: Style) {
@@ -408,14 +418,14 @@ export async function report(id: string | undefined, options: ReportCommandOptio
   const files = writeReport(workspace, view, wanted, { summary: options.summary });
   if (options.csv) {
     const name = reportName(view.report.check.id, wanted);
-    const sheets = dashboardCsv(view.dashboard, await loadAnswerRows(store, checkId, wanted));
+    const sheets = { measures: measuresCsv(view.dashboard), ...dashboardCsv(view.dashboard, await loadAnswerRows(store, checkId, wanted)) };
     for (const [sheet, text] of Object.entries(sheets)) {
       const file = path.join(workspace, REPORTS_DIR, `${name}-${sheet}.csv`);
       fs.writeFileSync(file, text);
       files.written.push(file);
     }
   }
-  appendLog(workspace, { command: "report", check: view.report.check.id, ...(wanted.days ? { days: wanted.days } : {}), ...(wanted.assistant ? { assistant: wanted.assistant } : {}), ...(wanted.intent ? { intent: wanted.intent } : {}), ...(wanted.topic ? { topic: wanted.topic } : {}), ...(wanted.tag ? { tag: wanted.tag } : {}) });
+  appendLog(workspace, { command: "report", check: view.report.check.id, ...(wanted.days ? { days: wanted.days } : {}), ...(wanted.assistant ? { assistant: wanted.assistant } : {}), ...(wanted.intent ? { intent: wanted.intent } : {}), ...(wanted.topic ? { topic: wanted.topic } : {}), ...(wanted.tag ? { tag: wanted.tag } : {}), ...(wanted.mode ? { mode: wanted.mode } : {}) });
   printHeadline(view, style);
   const period = view.dashboard;
   if (period.period.checks.length > 1 || wanted.days || wanted.assistant || wanted.intent || wanted.topic || wanted.tag) {

@@ -6,7 +6,8 @@ import { loadPlan, savePlan, weekOf, type Piece, type Plan } from "../planning/p
 import { keywords } from "../planning/research.ts";
 import { FileCheckStore } from "../tracking/file-store.ts";
 import { textNames } from "../tracking/mentions.ts";
-import { buildReport } from "../tracking/report.ts";
+import type { Mode } from "../surfaces.ts";
+import { buildReport, reportMode } from "../tracking/report.ts";
 import { localDay } from "../tracking/run.ts";
 import type { Fact } from "../workspace/formats.ts";
 import { loadWorkspace } from "../workspace/load.ts";
@@ -496,11 +497,14 @@ export async function recheckStatus(workspace: string, now = new Date()): Promis
   const out: RecheckStatus[] = [];
   for (const record of allPublished(workspace)) {
     let changed = false;
+    // Counted as the baseline was: an assistant asked another way since isn't a change.
+    const from = runs.find(({ run }) => run.id === record.baseline.find((item) => item.check)?.check)?.run;
+    const mode: Mode | undefined = from && record.rechecks.some((recheck) => !recheck.check) ? reportMode(buildReport(from, await store.records(from.id))) : undefined;
     for (const recheck of record.rechecks) {
       if (!recheck.check) {
         for (const { run, day } of runs) {
           if (day < recheck.due) continue;
-          const report = buildReport(run, await store.records(run.id));
+          const report = buildReport(run, await store.records(run.id), { mode });
           const results = record.baseline
             .map((item) => report.questions.find((question) => (item.questionId && question.id === item.questionId) || question.text === item.question))
             .filter((question): question is NonNullable<typeof question> => Boolean(question))

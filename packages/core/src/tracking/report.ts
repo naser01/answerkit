@@ -1,10 +1,12 @@
-import { SURFACES } from "../surfaces.ts";
+import { headlineMode, modeOf, SURFACES, type Mode } from "../surfaces.ts";
+import { widen, type Unit } from "./margins.ts";
 import { nameKey } from "./mentions.ts";
 import { recordsByJob, type CheckRecords, type CheckRun, type CheckStore, type MentionRecord } from "./store.ts";
 
 /* ---------------------------------------------------------------
    The report maths: everything the report shows, computed from one
-   check. Counts only answers that were asked and parsed.
+   check. Counts only answers that were asked and parsed, and only one way
+   of asking (the app, the API with search, or memory): never two added up.
 
    Ported from the Growth Avenue portal's report-data.ts and kept in
    step with it: fed the same answers, both give the same numbers, in
@@ -25,6 +27,8 @@ export type ReportAnswer = {
 export type Report = {
   check: { id: string; label: string; createdAt: string; finishedAt: string | null; status: string };
   brand: { name: string; domains: string[] };
+  /** Only when the check asked in more than one way: the one counted here. `assistants` lists them all. */
+  mode?: Mode;
   assistants: {
     key: string;
     assistant: string;
@@ -91,8 +95,14 @@ export function countedRows(run: CheckRun, records: CheckRecords) {
   );
 }
 
-export function buildReport(run: CheckRun, records: CheckRecords): Report {
-  const rows = countedRows(run, records);
+/** The way of asking a report counts. */
+export const reportMode = (report: Pick<Report, "mode" | "assistants">): Mode => report.mode ?? headlineMode(report.assistants.map((item) => item.key));
+
+/** `mode`: count this way of asking instead of the headline's, as when comparing with a report that counts it. */
+export function buildReport(run: CheckRun, records: CheckRecords, options: { mode?: Mode } = {}): Report {
+  const all = countedRows(run, records);
+  const mode = options.mode ?? headlineMode(all.map((row) => row.answer.surface));
+  const rows = all.filter((row) => modeOf(row.answer.surface) === mode);
   const brand = run.brands.find((item) => item.role === "self");
   const ownDomains: string[] = brand?.domains ?? [];
 
@@ -103,7 +113,7 @@ export function buildReport(run: CheckRun, records: CheckRecords): Report {
   const sites = new Map<string, number>();
   const questions = new Map<string, QuestionEntry>();
 
-  for (const row of rows) {
+  for (const row of all) {
     const surfaceKey = row.answer.surface;
     const surface = SURFACES[surfaceKey];
     const answerMentions: MentionRecord[] = row.extraction.mentions ?? [];
@@ -130,6 +140,8 @@ export function buildReport(run: CheckRun, records: CheckRecords): Report {
     if (position) stats.positions.push(position);
     if (answerCitations.some((citation) => isOwnDomain(citation.domain, ownDomains))) stats.ownSiteCited += 1;
     assistantStats.set(surfaceKey, stats);
+    // Each assistant has its line above; what follows adds answers up.
+    if (modeOf(surfaceKey) !== mode) continue;
 
     const seen = new Set<string>();
     let recommendedRank = 0;
@@ -211,6 +223,7 @@ export function buildReport(run: CheckRun, records: CheckRecords): Report {
   return {
     check: { id: run.id, label: run.label, createdAt: run.createdAt, finishedAt: run.finishedAt, status: run.status },
     brand: { name: brand?.name || "Your brand", domains: ownDomains },
+    ...(rows.length < all.length ? { mode } : {}),
     assistants,
     totals: {
       answers: total,
@@ -243,14 +256,17 @@ export type TrendPoint = {
 };
 
 /** A check's point on the trend line, or null when it has no counted answers. */
-export function trendPoint(run: CheckRun, records: CheckRecords): TrendPoint | null {
+export function trendPoint(run: CheckRun, records: CheckRecords, options: { mode?: Mode } = {}): TrendPoint | null {
   const rows = countedRows(run, records);
-  if (!rows.length) return null;
+  const mode = options.mode ?? headlineMode(rows.map((row) => row.answer.surface));
+  if (!rows.some((row) => modeOf(row.answer.surface) === mode)) return null;
   const point: TrendPoint = { id: run.id, label: run.label, at: run.finishedAt ?? run.createdAt, answers: 0, named: 0, assistants: {} };
   for (const row of rows) {
     const named = Boolean(row.extraction.named);
-    point.answers += 1;
-    if (named) point.named += 1;
+    if (modeOf(row.answer.surface) === mode) {
+      point.answers += 1;
+      if (named) point.named += 1;
+    }
     const assistant = SURFACES[row.answer.surface]?.assistant ?? row.answer.surface;
     const entry = point.assistants[assistant] ?? { answers: 0, named: 0 };
     entry.answers += 1;
@@ -260,16 +276,20 @@ export function trendPoint(run: CheckRun, records: CheckRecords): TrendPoint | n
   return point;
 }
 
-/** Every check with counted answers, oldest first. */
+/** Every check with counted answers, oldest first; all of them counting the latest one's way of asking. */
 export async function loadTrend(store: CheckStore): Promise<TrendPoint[]> {
   const points: TrendPoint[] = [];
-  for (const id of await store.listChecks()) {
+  let mode: Mode | undefined;
+  for (const id of [...(await store.listChecks())].reverse()) {
     const run = await store.loadCheck(id);
     if (!run) continue;
-    const point = trendPoint(run, await store.records(id));
-    if (point) points.push(point);
+    const records = await store.records(id);
+    const point = trendPoint(run, records, { mode });
+    if (!point) continue;
+    mode ??= headlineMode(countedRows(run, records).map((row) => row.answer.surface));
+    points.push(point);
   }
-  return points;
+  return points.reverse();
 }
 
 /* ---------------------------------------------------------------
@@ -281,7 +301,9 @@ export type Rate = { named: number; answers: number };
 /**
  * The change in a rate, in percentage points, and the margin a change
  * must pass to be more than the usual difference between two samples
- * this size (about 95%; answers vary between runs).
+ * this size (about 95%; answers vary between runs). It takes the answers
+ * as independent: with several questions, or one asked over weeks, use
+ * margins.ts, which widens it.
  */
 export function rateChange(now: Rate, before: Rate) {
   const p1 = now.answers ? now.named / now.answers : 0;
@@ -304,17 +326,36 @@ export type Comparison = {
   ownSiteCited: { now: number; before: number };
 };
 
-/** What moved since the previous check. */
+/** The change in a rate made of several questions, its margin worked out across them. */
+export function questionsChange(questions: { id: string; now: Rate | null; before: Rate | null }[]) {
+  const add = (side: "now" | "before") => questions.reduce((sum, item) => ({ named: sum.named + (item[side]?.named ?? 0), answers: sum.answers + (item[side]?.answers ?? 0) }), { named: 0, answers: 0 });
+  const units = (side: "now" | "before"): Unit[] => questions.flatMap((item) => (item[side]?.answers ? [{ q: item.id, block: 0, x: item[side].named, w: item[side].answers }] : []));
+  return widen(rateChange(add("now"), add("before")), units("now"), units("before"), 100);
+}
+
+/** What moved since the previous check. Both should count the same way of asking (reportMode). */
 export function compareReports(current: Report, previous: Report): Comparison {
   const rate = (named: number, answers: number): Rate => ({ named, answers });
   const overallNow = rate(current.totals.named, current.totals.answers);
   const overallBefore = rate(previous.totals.named, previous.totals.answers);
 
+  // Each question's own numbers in both checks, for the margins.
+  const paired = (count: (question: QuestionEntry) => Rate) => {
+    const sides = new Map<string, { id: string; now: Rate | null; before: Rate | null }>();
+    for (const question of current.questions) sides.set(question.id, { id: question.id, now: count(question), before: null });
+    for (const question of previous.questions) sides.set(question.id, { ...(sides.get(question.id) ?? { id: question.id, now: null }), before: count(question) });
+    return questionsChange([...sides.values()]);
+  };
+  const onAssistant = (key: string) => (question: QuestionEntry): Rate => {
+    const own = question.answers.filter((answer) => answer.surfaceKey === key);
+    return rate(own.filter((answer) => answer.named).length, own.length);
+  };
+
   const assistants = current.assistants.map((assistant) => {
     const before = previous.assistants.find((item) => item.key === assistant.key);
     const now = rate(assistant.named, assistant.answers);
     const then = before ? rate(before.named, before.answers) : null;
-    return { key: assistant.key, assistant: assistant.assistant, now, before: then, ...(then ? rateChange(now, then) : {}) };
+    return { key: assistant.key, assistant: assistant.assistant, now, before: then, ...(then ? (modeOf(assistant.key) === reportMode(current) ? paired(onAssistant(assistant.key)) : rateChange(now, then)) : {}) };
   });
 
   const questions = current.questions.map((question) => {
@@ -351,7 +392,7 @@ export function compareReports(current: Report, previous: Report): Comparison {
       answers: previous.totals.answers,
       named: previous.totals.named,
     },
-    overall: { now: overallNow, before: overallBefore, ...rateChange(overallNow, overallBefore) },
+    overall: { now: overallNow, before: overallBefore, ...paired((question) => rate(question.named, question.total)) },
     assistants,
     questions,
     leaderboard,

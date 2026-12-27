@@ -153,9 +153,12 @@ Commands:
       --intent <intent>  Only questions with this intent
       --topic <topic>    Only questions with this topic (questions.yaml)
       --tag <tag>        Only questions with this tag
+      --mode <mode>      Count another way of asking: app, search (the API
+                         with web search) or memory. Default: the app's when
+                         it was asked, else search; they're never added up
       --summary       Also write a one-page summary, for email
-      --csv           Also write the answers, brands, questions, sources and
-                      searches as CSV
+      --csv           Also write the measures, answers, brands, questions,
+                      sources and searches as CSV
       --json          Print the report data as JSON
   gaps [check]    Read the pages the answers cite most (free; at most 50 new
                   ones a check, kept a month) and show where competitors are
@@ -585,6 +588,7 @@ export async function main(argv: string[]): Promise<number> {
           intent: { type: "string" },
           topic: { type: "string" },
           tag: { type: "string" },
+          mode: { type: "string" },
           summary: { type: "boolean" },
           csv: { type: "boolean" },
           json: { type: "boolean" },

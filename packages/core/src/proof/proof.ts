@@ -5,7 +5,8 @@ import { fixWatches, watchLine, type FixWatch } from "../fixes/watch.ts";
 import { loadPlan } from "../planning/plan.ts";
 import { allPublished, recheckStatus } from "../publishing/publish.ts";
 import { FileCheckStore } from "../tracking/file-store.ts";
-import { buildReport, compareReports, rateChange, type Report } from "../tracking/report.ts";
+import type { Mode } from "../surfaces.ts";
+import { buildReport, compareReports, questionsChange, rateChange, reportMode, type Report } from "../tracking/report.ts";
 import { spendOf } from "../tracking/store.ts";
 import { loadStatements } from "../tracking/statements.ts";
 import { FILES } from "../workspace/files.ts";
@@ -76,12 +77,15 @@ export async function buildProof(workspace: string, now = new Date()): Promise<P
   const store = new FileCheckStore(workspace);
   const reports: { report: Report; date: string }[] = [];
   let checksSpend = 0;
+  // Every check counts the baseline's way of asking, so an assistant added later isn't read as a change.
+  let mode: Mode | undefined;
   for (const id of await store.listChecks()) {
     const run = await store.loadCheck(id);
     if (!run) continue;
     const records = await store.records(id);
     checksSpend += spendOf(records).total;
-    const report = buildReport(run, records);
+    const report = buildReport(run, records, { mode });
+    if (report.totals.answers) mode ??= reportMode(report);
     if (report.totals.answers) reports.push({ report, date: run.createdAt.slice(0, 10) });
   }
   const first = reports[0] ?? null;
@@ -137,7 +141,7 @@ export async function buildProof(workspace: string, now = new Date()): Promise<P
     if (record.live && lastDone) {
       const before = lastDone.results.reduce((sum, item) => ({ named: sum.named + (item.before?.named ?? 0), answers: sum.answers + (item.before?.answers ?? 0) }), rate(0, 0));
       const after = lastDone.results.reduce((sum, item) => ({ named: sum.named + (item.after?.named ?? 0), answers: sum.answers + (item.after?.answers ?? 0) }), rate(0, 0));
-      const moved = before.answers && after.answers ? rateChange(after, before) : null;
+      const moved = before.answers && after.answers ? questionsChange(lastDone.results.map((item) => ({ id: item.question, now: item.after, before: item.before }))) : null;
       verdict = !moved || !moved.clear ? "no clear change" : moved.change > 0 ? "moved up" : "moved down";
     }
     const title = plan?.pieces.find((item) => item.id === record.piece)?.title ?? record.piece;

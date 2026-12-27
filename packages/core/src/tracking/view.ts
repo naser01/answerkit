@@ -8,7 +8,7 @@ import { loadPlan } from "../planning/plan.ts";
 import { allPublished } from "../publishing/publish.ts";
 import { answerRows, buildDashboard, DASHBOARD_DAYS, type AnswerRow, type Dashboard, type DashboardCheck } from "./dashboard.ts";
 import { CHECK_FILES, FileCheckStore } from "./file-store.ts";
-import { buildReport, compareReports, trendPoint, type Comparison, type Report, type TrendPoint } from "./report.ts";
+import { buildReport, compareReports, reportMode, trendPoint, type Comparison, type Report, type TrendPoint } from "./report.ts";
 import type { SearchConsoleData } from "./search-console.ts";
 import type { AnalyticsData } from "../addons/analytics.ts";
 import type { BingData } from "../addons/bing.ts";
@@ -17,6 +17,7 @@ import { spendOf, type Spend } from "./store.ts";
 import { latestCrawl } from "../audit/store.ts";
 import { FILES } from "../workspace/files.ts";
 import { parseFacts, parseQuestions, type Issue } from "../workspace/formats.ts";
+import type { Mode } from "../surfaces.ts";
 import { loadCited } from "./cited-pages.ts";
 import { loadTracking } from "./decisions.ts";
 import type { SitePageTitle } from "./search-states.ts";
@@ -65,6 +66,8 @@ export type ReportOptions = {
   intent?: string | null;
   topic?: string | null;
   tag?: string | null;
+  /** The way of asking the figures count (default: the app's when it was asked, else the API with search, else memory). */
+  mode?: Mode | null;
   /** False: the report names none of the kit's commands (for a service's clients). */
   commands?: boolean;
 };
@@ -118,7 +121,9 @@ export async function loadView(store: FileCheckStore, id: string, now = new Date
   const run = await store.loadCheck(id);
   if (!run) return null;
   const records = await store.records(id);
-  const report = buildReport(run, records);
+  const report = buildReport(run, records, options.mode ? { mode: options.mode } : {});
+  // Everything it's compared with counts the same way of asking.
+  const mode = options.mode ?? reportMode(report);
 
   const ids = await store.listChecks();
   const days = Math.max(1, Math.round(options.days ?? DASHBOARD_DAYS));
@@ -133,12 +138,12 @@ export async function loadView(store: FileCheckStore, id: string, now = new Date
     const otherRun = other === id ? run : await store.loadCheck(other);
     if (!otherRun) continue;
     const otherRecords = other === id ? records : await store.records(other);
-    const point = trendPoint(otherRun, otherRecords);
+    const point = trendPoint(otherRun, otherRecords, { mode });
     if (point) trend.push(point);
     const inPeriod = Date.parse(otherRun.createdAt) > periodStart;
     checks.push({ run: otherRun, records: otherRecords, statements: inPeriod ? ((await loadStatements(store, other))?.value ?? null) : null });
     if (other === id) break;
-    if (point) previous = buildReport(otherRun, otherRecords);
+    if (point) previous = buildReport(otherRun, otherRecords, { mode });
     previousSearch = readSearch(store, other) ?? previousSearch;
     previousAnalytics = readJson<AnalyticsData>(store, other, CHECK_FILES.analytics) ?? previousAnalytics;
     previousBing = readJson<BingData>(store, other, CHECK_FILES.bing) ?? previousBing;
@@ -159,6 +164,7 @@ export async function loadView(store: FileCheckStore, id: string, now = new Date
     intent: options.intent ?? null,
     topic: options.topic ?? null,
     tag: options.tag ?? null,
+    mode: options.mode ?? null,
     now,
     ...workspaceInputs(workspace, now),
     commands: options.commands !== false,

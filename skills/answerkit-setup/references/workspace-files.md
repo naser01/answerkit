@@ -109,6 +109,8 @@ with a DataForSEO account: `google-ai-overview` (Google's AI Overviews,
 counted as not naming anyone when Google shows none) and `google-ai-mode`
 (need `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD`). Where Google is searched from comes from
 `keywords: location` and `language`.
+Once one of these two is asked, reports count it in the headline (it's
+what people see), and show the API assistants beside it, never added up.
 
 ## profile.yaml
 

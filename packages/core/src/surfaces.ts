@@ -94,6 +94,32 @@ export const SURFACES: Record<string, Surface> = {
   },
 };
 
+/**
+ * How an assistant is asked. Each is a different thing to measure, so the
+ * reports never add one to another:
+ * - app: read from the product people use (Google's AI answers);
+ * - search: the maker's API, with web search on;
+ * - memory: the API without search, from what the model remembers.
+ */
+export type Mode = "app" | "search" | "memory";
+/** In the order the headline prefers them. */
+export const MODES: Mode[] = ["app", "search", "memory"];
+export const MODE_LABELS: Record<Mode, string> = { app: "In the app", search: "API with search", memory: "From memory (no search)" };
+/** The same inside a sentence. */
+export const MODE_WORDS: Record<Mode, string> = { app: "the app", search: "the API with search", memory: "the model's memory" };
+
+export function modeOf(key: string): Mode {
+  const surface = SURFACES[key];
+  if (surface?.provider === "dataforseo") return "app";
+  return surface?.web === "none" ? "memory" : "search";
+}
+
+/** The one mode a report's headline counts: the app's when it was asked, else the API with search, else memory. */
+export function headlineMode(keys: Iterable<string>): Mode {
+  const asked = new Set([...keys].map(modeOf));
+  return MODES.find((mode) => asked.has(mode)) ?? "search";
+}
+
 /** Default assistants for a free check (and a new workspace), in report order. */
 export const FREE_CHECK_SURFACES = ["openai-luna-web", "or-perplexity-sonar", "or-gemini-web", "or-claude-web"];
 

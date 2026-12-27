@@ -88,7 +88,8 @@ explaining.
 7. **Write the report:** `npx answerkit report`. It writes
    `answerkit/reports/<check>.md` and `.html`, a dashboard of the 28 days
    up to the check. `--period 7` or `--period 90` changes the days,
-   `--assistant`, `--intent`, `--topic` and `--tag` narrow it, `--summary` adds a one-page
+   `--assistant`, `--intent`, `--topic` and `--tag` narrow it, `--mode` counts
+   another way of asking (app, search or memory), `--summary` adds a one-page
    summary for email and `--csv` the data for a spreadsheet.
 8. **Explain it to the owner** following
    [references/reading-the-report.md](references/reading-the-report.md):

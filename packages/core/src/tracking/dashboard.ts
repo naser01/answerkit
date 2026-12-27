@@ -1,4 +1,5 @@
-import { SURFACES } from "../surfaces.ts";
+import { NO_AI_OVERVIEW } from "../providers/dataforseo.ts";
+import { headlineMode, modeOf, MODE_LABELS, MODE_WORDS, MODES, SURFACES, type Mode } from "../surfaces.ts";
 import type { AnalyticsData } from "../addons/analytics.ts";
 import type { BingData } from "../addons/bing.ts";
 import type { CrawlerReport } from "../addons/crawlers.ts";
@@ -14,7 +15,9 @@ import { NO_DECISIONS, type TrackingDecisions } from "./decisions.ts";
 import { addressKey, hostOf, kindReader, moveFor, placeable, SITE_KIND_LABELS, type SourcePageKind, type SiteKind } from "./kinds.ts";
 import { findCandidates, matchBrand, nameKey, textNames, type Point, type Tone, type TrackedBrand } from "./mentions.ts";
 import { searchJoiner, searchWanted, type SearchState, type SitePageTitle } from "./search-states.ts";
+import { BLOCKS, widen, type Unit } from "./margins.ts";
 import { countedRows, isOwnDomain, mentionIdentity, rateChange } from "./report.ts";
+import { jobStates } from "./run.ts";
 import type { SearchConsoleData } from "./search-console.ts";
 import type { Statement } from "./statements.ts";
 import { suggestQuestions, type QuestionCandidate } from "./suggest.ts";
@@ -31,6 +34,9 @@ import { spendOf, type AnswerRecord, type CheckQuestion, type CheckRecords, type
      only questions and assistants asked in both periods.
    - The headline and figures count questions that don't name you;
      questions that do (branded) are shown apart.
+   - Only one way of asking is counted (the app, the API with search, or
+     memory); the others stand beside it. An app's answer and an API's
+     are never added up.
    --------------------------------------------------------------- */
 
 export const DASHBOARD_DAYS = 28;
@@ -46,7 +52,7 @@ export type Tally = { n: number; of: number };
 export type Moved = { change: number; margin: number; clear: boolean };
 
 export type Figure = {
-  key: "visibility" | "share" | "position" | "first" | "cited" | "recommended" | "sentiment";
+  key: "visibility" | "share" | "position" | "first" | "cited" | "recommended" | "sentiment" | "tracked-position" | "sentiment-score" | "equal-weight" | "consistency";
   label: string;
   /** As shown: 34%, 2.1. */
   value: string;
@@ -63,6 +69,43 @@ export type Figure = {
   lowerIsBetter?: boolean;
   /** One value per check on the trend line. */
   trend: (number | null)[];
+};
+
+/** One way of asking (the app, the API with search, memory), beside the one the headline counts. */
+export type ModeRow = {
+  mode: Mode;
+  label: string;
+  /** The one the headline and every added-up figure count. */
+  headline: boolean;
+  assistants: string[];
+  visibility: Tally;
+  cited: Tally;
+  before: Tally | null;
+  moved: Moved | null;
+};
+
+/** Google's AI Overviews: a search may show none, so naming you is counted both ways. */
+export type Overviews = {
+  /** Searches that showed one, of all. */
+  shown: Tally;
+  /** Overviews that name you, of those shown. */
+  namedWhenShown: Tally;
+  /** Overviews that name you, of all the searches. */
+  named: Tally;
+};
+
+/** How complete the period's answers are, for one assistant: every question, filters aside. */
+export type HealthRow = {
+  key: string;
+  assistant: string;
+  mode: Mode;
+  /** Answers the period's checks planned; collected is answered and read. */
+  expected: number;
+  collected: number;
+  failed: number;
+  waiting: number;
+  /** The day of its newest answer. */
+  newest: string | null;
 };
 
 /**
@@ -107,11 +150,17 @@ export type BrandRow = {
   /** Average place among the brands an answer names, over the answers that rank it. */
   position: number | null;
   ranked: number;
+  /** Average place among the tracked brands alone, over the same answers. */
+  trackedPosition: number | null;
+  /** Each question on each assistant counting once, however often it was asked: 0 to 1. */
+  equalWeight: number | null;
   first: Tally;
   recommended: Tally;
   cited: Tally;
   /** Of the answers that judge the brand (favourable, unfavourable or mixed), the favourable share, 0 to 100. Null when no answer was read for tone. */
   sentiment: { score: number; favourable: number; judged: number } | null;
+  /** Favourable 100, neutral or mixed 50, unfavourable 0, averaged over the answers that name the brand and were read for tone. */
+  sentimentScore: { score: number; answers: number } | null;
 };
 
 /** A brand the answers recommend that isn't tracked: proposed for competitors.yaml, with spellings that look like it. */
@@ -146,6 +195,8 @@ export type GapRow = {
 
 export type AssistantCard = {
   key: string;
+  /** How it's asked; cards are never added up across ways. */
+  mode: Mode;
   assistant: string;
   label: string;
   you: Tally;
@@ -284,6 +335,10 @@ export type Dashboard = {
   check: { id: string; status: string };
   brand: { name: string; domains: string[] };
   filter: { assistant: string | null; intent: string | null; topic: string | null; tag: string | null };
+  /** The way of asking every added-up figure counts. */
+  mode: Mode;
+  /** Each way of asking in the period, the headline's first. */
+  modes: ModeRow[];
   period: {
     days: number;
     start: string;
@@ -307,6 +362,11 @@ export type Dashboard = {
   /** The same as text, in runs: the one marked is your rate. */
   headlineParts: { text: string; mark?: true }[];
   figures: Figure[];
+  /** More measures of the same answers: place among tracked brands, sentiment score, equal-weight visibility, consistency. */
+  moreFigures: Figure[];
+  /** Null when Google's AI Overviews weren't asked. */
+  overviews: Overviews | null;
+  health: HealthRow[];
   todo: TodoItem[];
   series: {
     days: string[];
@@ -382,6 +442,8 @@ export type DashboardInput = {
   /** Only questions with this topic or this tag (questions.yaml). */
   topic?: string | null;
   tag?: string | null;
+  /** The way of asking to count (default: the app's when the period has it, else the API with search, else memory). */
+  mode?: Mode | null;
   now: Date;
   plan?: Plan | null;
   fixes?: FixRecord[];
@@ -509,6 +571,7 @@ type Fact = {
   question: CheckQuestion;
   branded: boolean;
   surface: string;
+  mode: Mode;
   assistant: string;
   answer: AnswerRecord;
   extraction: ExtractionRecord;
@@ -600,6 +663,7 @@ function readFact(run: CheckRun, row: ReturnType<typeof countedRows>[number], tr
     question,
     branded: Boolean(self && textNames(question.text, self)),
     surface: answer.surface,
+    mode: modeOf(answer.surface),
     assistant: SURFACES[answer.surface]?.assistant ?? answer.surface,
     answer,
     extraction,
@@ -664,6 +728,84 @@ function measure(facts: Fact[], brand: TrackedBrand, tracked: TrackedBrand[]): M
   return { toned, judged, favourable, answers: of, named: { n: named, of }, share: { n: named, of: mentions }, ranks, first: { n: first, of }, recommended: { n: recommended, of }, cited: { n: cited, of } };
 }
 
+/** What one answer adds to a measure: `x` over `w`. */
+type Count = (fact: Fact) => { x: number; w: number };
+
+const TONE_SCORES: Record<string, number> = { favourable: 1, neutral: 0.5, mixed: 0.5, unfavourable: 0 };
+
+/** Each measure of a brand, answer by answer (the sums are measure()'s). */
+function countsFor(brand: TrackedBrand, tracked: TrackedBrand[]) {
+  const key = brandKey(brand);
+  const trackedKeys = new Set(tracked.map(brandKey));
+  const share = (test: (fact: Fact) => boolean): Count => (fact) => ({ x: test(fact) ? 1 : 0, w: 1 });
+  const rank = (fact: Fact) => fact.byKey.get(key)?.rank ?? null;
+  return {
+    visibility: share((fact) => fact.byKey.has(key)),
+    share: (fact) => ({ x: fact.byKey.has(key) ? 1 : 0, w: fact.names.filter((name) => trackedKeys.has(name.key)).length }),
+    first: share((fact) => rank(fact) === 1),
+    recommended: share((fact) => Boolean(fact.byKey.get(key)?.recommended)),
+    cited: share((fact) => Boolean(brand.domains.length) && fact.cites.some((cite) => isOwnDomain(cite.domain, brand.domains))),
+    position: (fact) => ({ x: rank(fact) ?? 0, w: rank(fact) === null ? 0 : 1 }),
+    trackedPosition: (fact) => {
+      const own = rank(fact);
+      return own === null ? { x: 0, w: 0 } : { x: 1 + fact.names.filter((name) => trackedKeys.has(name.key) && name.rank !== null && name.rank < own).length, w: 1 };
+    },
+    sentiment: (fact) => {
+      const tone = fact.byKey.get(key)?.tone;
+      return tone && JUDGED.has(tone) ? { x: tone === "favourable" ? 1 : 0, w: 1 } : { x: 0, w: 0 };
+    },
+    sentimentScore: (fact) => {
+      const score = TONE_SCORES[fact.byKey.get(key)?.tone ?? ""];
+      return score === undefined ? { x: 0, w: 0 } : { x: score, w: 1 };
+    },
+  } satisfies Record<string, Count>;
+}
+
+const namesYou: Count = (fact) => ({ x: fact.named ? 1 : 0, w: 1 });
+const citesAny = (test: (cite: Fact["cites"][number]) => boolean): Count => (fact) => ({ x: fact.cites.some(test) ? 1 : 0, w: 1 });
+const totalOf = (units: { x: number; w: number }[]): Tally => units.reduce((sum, unit) => ({ n: sum.n + unit.x, of: sum.of + unit.w }), { n: 0, of: 0 });
+
+function average(facts: Fact[], count: Count) {
+  const total = totalOf(facts.map(count));
+  return total.of > 0 ? total.n / total.of : null;
+}
+
+function scoreOf(facts: Fact[], count: Count) {
+  const total = totalOf(facts.map(count));
+  return total.of ? { score: Math.round((100 * total.n) / total.of), answers: total.of } : null;
+}
+
+/** Answers by question and assistant. */
+function groupPairs(facts: Fact[]) {
+  const map = new Map<string, Fact[]>();
+  for (const fact of facts) {
+    const key = `${fact.qkey}|${fact.surface}`;
+    const own = map.get(key);
+    if (own) own.push(fact);
+    else map.set(key, [fact]);
+  }
+  return map;
+}
+
+/** The same count with each question and assistant weighing one, however many answers it has in `facts`. */
+function equalCount(facts: Fact[], count: Count): Count {
+  const pairs = groupPairs(facts);
+  return (fact) => {
+    const size = pairs.get(`${fact.qkey}|${fact.surface}`)?.length ?? 1;
+    const { x, w } = count(fact);
+    return { x: x / size, w: w / size };
+  };
+}
+
+/** The variance of the equal-weight rate of naming you, each pair's answers taken as independent (smoothed as in rateChange). */
+function equalVariance(facts: Fact[]) {
+  const pairs = [...groupPairs(facts).values()];
+  return pairs.reduce((sum, own) => {
+    const rate = (own.filter((fact) => fact.named).length + 1) / (own.length + 2);
+    return sum + (rate * (1 - rate)) / own.length;
+  }, 0) / Math.max(1, pairs.length) ** 2;
+}
+
 /**
  * Each assistant's name in the report. Two of the same name (ChatGPT on two
  * models) are told apart by the model: "ChatGPT (gpt-5.6-terra)".
@@ -700,9 +842,11 @@ function collect(input: DashboardInput) {
   const names = assistantNamesOf(facts.map((fact) => fact.surface));
   for (const fact of facts) fact.assistant = names.get(fact.surface) ?? fact.assistant;
   const startAt = endAt - days * DAY_MS;
-  const period = facts.filter((fact) => fact.at > startAt && fact.at <= endAt);
-  const previous = facts.filter((fact) => fact.at > startAt - days * DAY_MS && fact.at <= startAt);
-  return { days, endRun, endAt, tracked, self, filter, checks, facts, startAt, period, previous };
+  const all = facts.filter((fact) => fact.at > startAt && fact.at <= endAt);
+  const allBefore = facts.filter((fact) => fact.at > startAt - days * DAY_MS && fact.at <= startAt);
+  // One way of asking is counted; an assistant asked for by name brings its own.
+  const mode = (!filter.assistant && input.mode) || headlineMode((all.length ? all : facts).map((fact) => fact.surface));
+  return { days, endRun, endAt, tracked, self, filter, checks, everyFact: facts, startAt, all, allBefore, mode };
 }
 
 /** One row per answer in the period, for a spreadsheet. */
@@ -727,10 +871,12 @@ export type AnswerRow = {
   tags: string[];
   /** How the answer speaks of you, when it was read for tone. */
   tone: string | null;
+  /** How the assistant was asked: app, search or memory. */
+  mode: Mode;
 };
 
 export function answerRows(input: DashboardInput): AnswerRow[] {
-  const { period, self } = collect(input);
+  const { all: period, self } = collect(input);
   const selfKey = self ? brandKey(self) : "";
   return period.map((fact) => ({
     check: fact.run.id,
@@ -752,6 +898,7 @@ export function answerRows(input: DashboardInput): AnswerRow[] {
     topic: fact.topic,
     tags: fact.tags,
     tone: fact.byKey.get(selfKey)?.tone ?? null,
+    mode: fact.mode,
   }));
 }
 
@@ -763,8 +910,14 @@ export function buildDashboard(input: DashboardInput): Dashboard {
 
 /** `compare`: leave out the alerts the previous check raised too (that check's own dashboard is built for it). */
 function build(input: DashboardInput, compare: boolean): Dashboard {
-  const { days, endRun, endAt, tracked, self, filter, checks, facts, startAt, period, previous } = collect(input);
-  const assistantName = assistantNamesOf(facts.map((fact) => fact.surface));
+  const { days, endRun, endAt, tracked, self, filter, checks, everyFact, startAt, all, allBefore, mode } = collect(input);
+  // `all` and `everyFact` have every way of asking, for what stands on its own (an assistant's line, one answer).
+  // `period`, `previous` and `facts` have the counted one, for whatever adds answers up.
+  const inMode = (fact: Fact) => fact.mode === mode;
+  const facts = everyFact.filter(inMode);
+  const period = all.filter(inMode);
+  const previous = allBefore.filter(inMode);
+  const assistantName = assistantNamesOf(everyFact.map((fact) => fact.surface));
   const nameOf = (key: string) => assistantName.get(key) ?? SURFACES[key]?.assistant ?? key;
   const rivals = tracked.filter((brand) => brand.role === "competitor");
   const brandName = self?.name || "Your brand";
@@ -783,6 +936,29 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   const likeNow = now.filter((fact) => beforePairs.has(pair(fact)));
   const likeBefore = before.filter((fact) => nowPairs.has(pair(fact)));
   const comparable = likeBefore.length > 0;
+  // The same for every way of asking, for the lines each assistant has to itself.
+  const allNow = all.filter(counts);
+  const allPrevious = allBefore.filter(counts);
+  const allNowPairs = new Set(allNow.map(pair));
+  const allBeforePairs = new Set(allPrevious.map(pair));
+  const allLikeNow = allNow.filter((fact) => allBeforePairs.has(pair(fact)));
+  const allLikeBefore = allPrevious.filter((fact) => allNowPairs.has(pair(fact)));
+
+  // Changes, with their margins worked out across questions (margins.ts).
+  const quarter = (fact: Fact) => {
+    const end = fact.at > startAt ? endAt : startAt;
+    return Math.min(BLOCKS - 1, Math.max(0, Math.floor((end - fact.at) / ((days * DAY_MS) / BLOCKS))));
+  };
+  const unitsOf = (set: Fact[], count: Count): Unit[] => set.map((fact) => ({ q: fact.qkey, block: quarter(fact), ...count(fact) }));
+  const rateMove = (nowSet: Fact[], beforeSet: Fact[], count: Count): Moved => {
+    const [a, b] = [unitsOf(nowSet, count), unitsOf(beforeSet, count)];
+    return widen(tallyMove(totalOf(a), totalOf(b)), a, b, 100);
+  };
+  const placesMove = (nowSet: Fact[], beforeSet: Fact[], count: Count): Moved | null => {
+    const [a, b] = [unitsOf(nowSet, count).filter((unit) => unit.w), unitsOf(beforeSet, count).filter((unit) => unit.w)];
+    const plain = placeMove(a.map((unit) => unit.x), b.map((unit) => unit.x));
+    return plain && widen(plain, a, b, 1);
+  };
 
   const surfaceOrder = Object.keys(SURFACES);
   const bySurface = (a: string, b: string) => {
@@ -790,8 +966,8 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
     const ib = surfaceOrder.indexOf(b);
     return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || (a < b ? -1 : a > b ? 1 : 0);
   };
-  const surfaces = [...new Set(now.map((fact) => fact.surface))].sort(bySurface);
-  const assistantNames = [...new Set(surfaces.map((key) => SURFACES[key]?.assistant ?? key))];
+  const surfaces = [...new Set(allNow.map((fact) => fact.surface))].sort(bySurface);
+  const assistantNames = [...new Set(surfaces.filter((key) => modeOf(key) === mode).map((key) => SURFACES[key]?.assistant ?? key))];
   const periodChecks = checks.filter((check) => {
     const at = Date.parse(check.run.createdAt);
     return at > startAt && at <= endAt;
@@ -806,6 +982,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   });
 
   /* Figures */
+  const youCount = self ? countsFor(self, tracked) : null;
   const youNow = self ? measure(now, self, tracked) : null;
   const youLikeNow = self ? measure(likeNow, self, tracked) : null;
   const youLikeBefore = self && comparable ? measure(likeBefore, self, tracked) : null;
@@ -819,6 +996,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   const youTrend = perCheck.map(({ facts: own }) => (self && own.length ? measure(own, self, tracked) : null));
 
   const rateFigure = (key: "visibility" | "share" | "first" | "cited" | "recommended", label: string, pick: (m: Measures) => Tally, detail: (t: Tally) => string): Figure => {
+    const count = youCount?.[key];
     const tally = youNow ? pick(youNow) : { n: 0, of: 0 };
     const likeTally = youLikeNow ? pick(youLikeNow) : null;
     const beforeTally = youLikeBefore ? pick(youLikeBefore) : null;
@@ -832,12 +1010,12 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       before: beforeTally ? tallyText(beforeTally) : null,
       beforeNumber: beforeTally && beforeTally.of ? ratio(beforeTally) : null,
       nowLike: beforeTally && differs && likeTally ? tallyText(likeTally) : null,
-      moved: beforeTally && likeTally && beforeTally.of && likeTally.of ? { ...tallyMove(likeTally, beforeTally), unit: "points" } : null,
+      moved: count && beforeTally && likeTally && beforeTally.of && likeTally.of ? { ...rateMove(likeNow, likeBefore, count), unit: "points" } : null,
       trend: youTrend.map((m) => (m && pick(m).of ? ratio(pick(m)) : null)),
     };
   };
   const position = youNow ? mean(youNow.ranks) : null;
-  const positionMove = youLikeNow && youLikeBefore ? placeMove(youLikeNow.ranks, youLikeBefore.ranks) : null;
+  const positionMove = youLikeNow && youLikeBefore && youCount ? placesMove(likeNow, likeBefore, youCount.position) : null;
   const figures: Figure[] = [
     rateFigure("visibility", "Visibility", (m) => m.named, (t) => `named in ${t.n} of ${plural(t.of, "answer")}`),
     rateFigure("share", "Share of voice", (m) => m.share, (t) => `${t.n} of ${t.of} tracked brands' mentions`),
@@ -877,7 +1055,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       before: beforeTally ? score(beforeTally) : null,
       beforeNumber: beforeTally ? ratio(beforeTally) : null,
       nowLike: beforeTally && likeTally && differs ? score(likeTally) : null,
-      moved: beforeTally && likeTally ? { ...tallyMove(likeTally, beforeTally), unit: "points" } : null,
+      moved: youCount && beforeTally && likeTally ? { ...rateMove(likeNow, likeBefore, youCount.sentiment), unit: "points" } : null,
       trend: youTrend.map((m) => (m && m.judged ? m.favourable / m.judged : null)),
     });
   }
@@ -896,15 +1074,18 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
         color: brand.role === "self" ? "#c8ff3d" : (colorOf.get(brandKey(brand)) ?? OTHER_COLOR),
         visibility: m.named,
         before: beforeM ? beforeM.named : null,
-        moved: likeM && beforeM && likeM.answers && beforeM.answers ? tallyMove(likeM.named, beforeM.named) : null,
+        moved: likeM && beforeM && likeM.answers && beforeM.answers ? rateMove(likeNow, likeBefore, countsFor(brand, tracked).visibility) : null,
         share: ratio(m.share),
         shareBefore: beforeM && beforeM.share.of ? ratio(beforeM.share) : null,
         position: mean(m.ranks),
         ranked: m.ranks.length,
+        trackedPosition: average(now, countsFor(brand, tracked).trackedPosition),
+        equalWeight: average(now, equalCount(now, countsFor(brand, tracked).visibility)),
         first: m.first,
         recommended: m.recommended,
         cited: m.cited,
         sentiment: m.toned && m.judged ? { score: Math.round((100 * m.favourable) / m.judged), favourable: m.favourable, judged: m.judged } : null,
+        sentimentScore: scoreOf(now, countsFor(brand, tracked).sentimentScore),
       };
     })
     .sort((a, b) => b.visibility.n - a.visibility.n || Number(b.you) - Number(a.you) || (a.name < b.name ? -1 : 1));
@@ -979,21 +1160,21 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
 
   /* By assistant */
   const assistants: AssistantCard[] = surfaces.map((key) => {
-    const set = now.filter((fact) => fact.surface === key);
-    const likeSet = likeNow.filter((fact) => fact.surface === key);
-    const beforeSet = likeBefore.filter((fact) => fact.surface === key);
+    const set = allNow.filter((fact) => fact.surface === key);
+    const likeSet = allLikeNow.filter((fact) => fact.surface === key);
+    const beforeSet = allLikeBefore.filter((fact) => fact.surface === key);
     const you = { n: set.filter((fact) => fact.named).length, of: set.length };
-    const likeYou = { n: likeSet.filter((fact) => fact.named).length, of: likeSet.length };
     const beforeYou = beforeSet.length ? { n: beforeSet.filter((fact) => fact.named).length, of: beforeSet.length } : null;
     const top = topNames(set, 5, false);
     const rows = [{ name: brandName, color: "#c8ff3d", you: true, rate: ratio(you) }, ...top.slice(0, 4).map((entry) => ({ name: entry.name, color: colorFor(entry), you: false, rate: entry.n / Math.max(1, set.length) }))];
     return {
       key,
+      mode: modeOf(key),
       assistant: nameOf(key),
       label: SURFACES[key]?.label ?? key,
       you,
       before: beforeYou,
-      moved: beforeYou && likeYou.of ? tallyMove(likeYou, beforeYou) : null,
+      moved: beforeYou && likeSet.length ? rateMove(likeSet, beforeSet, namesYou) : null,
       cited: { n: set.filter((fact) => fact.cites.some((cite) => isOwnDomain(cite.domain, ownDomains))).length, of: set.length },
       brands: rows.sort((a, b) => b.rate - a.rate || Number(b.you) - Number(a.you)),
     };
@@ -1001,7 +1182,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
 
   /* Questions, in the end check's order, then any asked only earlier in the period */
   const questionOrder = new Map(endRun.questions.map((question, index) => [questionKey(question.text), index]));
-  const qkeys = [...new Set(period.map((fact) => fact.qkey))].sort((a, b) => (questionOrder.get(a) ?? 1e6) - (questionOrder.get(b) ?? 1e6) || (a < b ? -1 : 1));
+  const qkeys = [...new Set(all.map((fact) => fact.qkey))].sort((a, b) => (questionOrder.get(a) ?? 1e6) - (questionOrder.get(b) ?? 1e6) || (a < b ? -1 : 1));
   const cell = (set: Fact[]): Cell => ({ n: set.filter((fact) => fact.named).length, of: set.length, top: topNames(set, 1, false)[0]?.name ?? null });
   const pieces = (input.plan?.pieces ?? []).filter((piece) => piece.status !== "dismissed");
   const pieceFor = (fact: Fact) => {
@@ -1011,9 +1192,10 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   };
   const anchor = (index: number) => `question-${index + 1}`;
   const questions: QuestionView[] = qkeys.map((qkey, index) => {
-    const set = period.filter((fact) => fact.qkey === qkey);
-    const latestAt = Math.max(...set.map((fact) => fact.at));
-    const latest = set.filter((fact) => fact.at === latestAt);
+    const every = all.filter((fact) => fact.qkey === qkey);
+    const set = every.filter(inMode);
+    const latestAt = Math.max(...every.map((fact) => fact.at));
+    const latest = every.filter((fact) => fact.at === latestAt);
     const sample = latest[0];
     const likeSet = likeNow.filter((fact) => fact.qkey === qkey);
     const beforeSet = likeBefore.filter((fact) => fact.qkey === qkey);
@@ -1026,7 +1208,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       branded: sample.branded,
       you: { n: set.filter((fact) => fact.named).length, of: set.length },
       before: beforeSet.length && likeSet.length ? { n: beforeSet.filter((fact) => fact.named).length, of: beforeSet.length } : null,
-      byAssistant: surfaces.map((key) => cell(set.filter((fact) => fact.surface === key))),
+      byAssistant: surfaces.map((key) => cell(every.filter((fact) => fact.surface === key))),
       top: topNames(set, 5).map(({ name, n, you }) => ({ name, n, you })),
       piece: pieceFor(sample),
       latest: sample.day,
@@ -1061,7 +1243,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
     assistants: surfaces.map(nameOf),
     // Grouped by topic where questions.yaml gives them (in the order topics first come), branded questions last.
     rows: [...groupByTopic(gridRows.filter((row) => !row.branded)), ...gridRows.filter((row) => row.branded)],
-    totals: surfaces.map((key) => cell(now.filter((fact) => fact.surface === key))),
+    totals: surfaces.map((key) => cell(allNow.filter((fact) => fact.surface === key))),
     all: cell(now),
   };
 
@@ -1208,8 +1390,9 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   const queryMap = new Map<string, { query: string; times: number; questions: Set<string>; answers: Set<Fact> }>();
   let answersWith = 0;
   const searchers = new Set<string>();
-  for (const fact of period) {
-    if (!fact.searches.length) continue;
+  const searchMode = [mode, ...MODES].find((one) => all.some((fact) => fact.mode === one && fact.searches.length)) ?? mode;
+  for (const fact of all) {
+    if (fact.mode !== searchMode || !fact.searches.length) continue;
     answersWith += 1;
     searchers.add(fact.assistant);
     for (const query of fact.searches) {
@@ -1242,15 +1425,16 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
 
   /* Wrong statements proposed by rules: points made about you that facts.md doesn't have, or has differently */
   const toned = period.filter((fact) => fact.reading >= 2);
+  const tonedAll = all.filter((fact) => fact.reading >= 2);
   const realFacts = (input.factBase ?? []).filter((fact) => fact.status !== "never-claim");
   let proposed: ProposedStatement[] | null = null;
-  if (self && toned.length && realFacts.length) {
+  if (self && tonedAll.length && realFacts.length) {
     const index = indexFacts(input.factBase ?? [], input.profileText ?? "");
     const rejected = new Set(decisions.notWrong.map((text) => text.replace(/\s+/g, " ").trim().toLowerCase()));
     const confirmed = new Set(periodChecks.flatMap((check) => (check.statements ?? []).map((statement) => `${statement.answer}|${statement.says.replace(/\s+/g, " ").trim().toLowerCase()}`)));
     const seen = new Set<string>();
     proposed = [];
-    for (const fact of toned) {
+    for (const fact of tonedAll) {
       const points = fact.byKey.get(brandKey(self))?.points ?? [];
       if (!points.length) continue;
       const found = claimsOf(
@@ -1503,7 +1687,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       if (!nowSet.length || !beforeSet.length) return;
       const nowTally = { n: nowSet.filter((fact) => fact.named).length, of: nowSet.length };
       const beforeTally = { n: beforeSet.filter((fact) => fact.named).length, of: beforeSet.length };
-      const move = tallyMove(nowTally, beforeTally);
+      const move = rateMove(nowSet, beforeSet, namesYou);
       if (!move.clear) return;
       const citedNow = citedIn(nowSet);
       const citedBefore = citedIn(beforeSet);
@@ -1538,7 +1722,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   const pausedNow = new Set((onFile ?? []).filter((question) => question.paused).map((question) => questionKey(question.text)));
   const keepAsking = new Set(decisions.keepAsking.map(questionKey));
   const askedNow = endRun.questions.filter((question) => !pausedNow.has(questionKey(question.text)));
-  const windowFacts = facts.filter((fact) => fact.at > endAt - PAUSE_DAYS * DAY_MS && fact.at <= endAt);
+  const windowFacts = everyFact.filter((fact) => fact.at > endAt - PAUSE_DAYS * DAY_MS && fact.at <= endAt);
   const namedAnywhere = windowFacts.some((fact) => fact.named);
   const perAnswerUsd = allAnswers ? spend.total / allAnswers : 0;
   const pause: PauseCandidate[] = [];
@@ -1615,7 +1799,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
         const nowTally = measure(likeNow, brand, tracked).named;
         const beforeTally = measure(likeBefore, brand, tracked).named;
         if (!nowTally.of || !beforeTally.of) continue;
-        const move = tallyMove(nowTally, beforeTally);
+        const move = rateMove(likeNow, likeBefore, countsFor(brand, tracked).visibility);
         if (!move.clear || move.change <= 0) continue;
         const amount = Math.round(move.change);
         raised.push({
@@ -1636,7 +1820,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
         const nowN = ownCited(nowSet);
         const beforeN = ownCited(beforeSet);
         if (!nowSet.length || !beforeSet.length || nowN > 0 || beforeN === 0) continue;
-        if (!tallyMove({ n: nowN, of: nowSet.length }, { n: beforeN, of: beforeSet.length }).clear) continue;
+        if (!rateMove(nowSet, beforeSet, citesAny((cite) => isOwnDomain(cite.domain, ownDomains))).clear) continue;
         const instead = onlyIn(citedIn(nowSet), citedIn(beforeSet)).filter((page) => !page.own).sort(byAnswers).slice(0, 2);
         raised.push({
           kind: "cited",
@@ -1653,7 +1837,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
         const citing = (set: Fact[]) => set.filter((fact) => fact.cites.some((cite) => cite.domain === site.domain)).length;
         const nowN = citing(likeNow);
         if (!nowN || citing(likeBefore) > 0) continue;
-        if (!rateChange({ named: nowN, answers: likeNow.length }, { named: 0, answers: likeBefore.length }).clear) continue;
+        if (!rateMove(likeNow, likeBefore, citesAny((cite) => cite.domain === site.domain)).clear) continue;
         const domain = site.domain.replace(/^www\./, "");
         raised.push({
           kind: "source",
@@ -1679,10 +1863,130 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   if (alerts.length && compare) {
     const earlier = [...checks].reverse().find((check) => check.run.id !== endRun.id && answered(check));
     if (earlier) {
-      const before = new Set(build({ ...input, id: earlier.run.id }, false).alerts.map((alert) => alert.key));
+      const before = new Set(build({ ...input, mode, id: earlier.run.id }, false).alerts.map((alert) => alert.key));
       alerts = alerts.filter((alert) => !before.has(alert.key));
     }
   }
+
+  /* Each way of asking, on its own */
+  const modes: ModeRow[] = [mode, ...MODES.filter((one) => one !== mode)]
+    .filter((one) => one === mode || allNow.some((fact) => fact.mode === one))
+    .map((one) => {
+      const own = (set: Fact[]) => set.filter((fact) => fact.mode === one);
+      const [set, likeSet, beforeSet] = [own(allNow), own(allLikeNow), own(allLikeBefore)];
+      return {
+        mode: one,
+        label: MODE_LABELS[one],
+        headline: one === mode,
+        assistants: [...new Set(surfaces.filter((key) => modeOf(key) === one).map(nameOf))],
+        visibility: { n: set.filter((fact) => fact.named).length, of: set.length },
+        cited: { n: set.filter((fact) => fact.cites.some((cite) => isOwnDomain(cite.domain, ownDomains))).length, of: set.length },
+        before: beforeSet.length ? { n: beforeSet.filter((fact) => fact.named).length, of: beforeSet.length } : null,
+        moved: beforeSet.length ? rateMove(likeSet, beforeSet, namesYou) : null,
+      };
+    });
+
+  /* More measures of the same answers */
+  const moreFigures: Figure[] = [];
+  if (youCount) {
+    const likeText = (value: number | null, beforeValue: number | null, show: (value: number) => string) => (beforeValue !== null && differs && value !== null ? show(value) : null);
+    const averageFigure = (key: Figure["key"], label: string, countOf: (set: Fact[]) => Count, show: (value: number) => string, detail: string, moved: Figure["moved"], lowerIsBetter = false): Figure => {
+      const value = average(now, countOf(now));
+      const beforeValue = comparable ? average(likeBefore, countOf(likeBefore)) : null;
+      return {
+        key,
+        label,
+        value: value === null ? "–" : show(value),
+        number: value,
+        tally: null,
+        detail,
+        before: beforeValue === null ? null : show(beforeValue),
+        beforeNumber: beforeValue,
+        nowLike: likeText(average(likeNow, countOf(likeNow)), beforeValue, show),
+        moved: beforeValue === null ? null : moved,
+        ...(lowerIsBetter ? { lowerIsBetter } : {}),
+        trend: perCheck.map(({ facts: own }) => average(own, countOf(own))),
+      };
+    };
+    const ranked = unitsOf(now, youCount.trackedPosition).filter((unit) => unit.w).length;
+    const placed = comparable ? placesMove(likeNow, likeBefore, youCount.trackedPosition) : null;
+    moreFigures.push(averageFigure("tracked-position", "Position among tracked brands", () => youCount.trackedPosition, (value) => value.toFixed(1), ranked ? `average place among you and your competitors alone (${plural(ranked, "answer")})` : "not ranked in any answer", placed && { ...placed, unit: "places" }, true));
+    if (youNow && youNow.toned > 0) {
+      const scored = scoreOf(now, youCount.sentimentScore)?.answers ?? 0;
+      const has = (set: Fact[]) => average(set, youCount.sentimentScore) !== null;
+      moreFigures.push(
+        averageFigure("sentiment-score", "Sentiment score", () => youCount.sentimentScore, (value) => String(Math.round(value * 100)), scored ? `out of 100, over the ${plural(scored, "answer")} that name you and were read for tone` : "no answer that names you was read for tone", comparable && has(likeNow) && has(likeBefore) ? { ...rateMove(likeNow, likeBefore, youCount.sentimentScore), unit: "points" } : null),
+      );
+    }
+    const equal = (set: Fact[]) => equalCount(set, youCount.visibility);
+    let equalMove: Figure["moved"] = null;
+    if (comparable) {
+      const [a, b] = [unitsOf(likeNow, equal(likeNow)), unitsOf(likeBefore, equal(likeBefore))];
+      const change = (average(likeNow, equal(likeNow))! - average(likeBefore, equal(likeBefore))!) * 100;
+      const margin = 196 * Math.sqrt(equalVariance(likeNow) + equalVariance(likeBefore));
+      equalMove = { ...widen({ change, margin, clear: Math.abs(change) > margin }, a, b, 100), unit: "points" };
+    }
+    const pairs = new Set(now.map(pair)).size;
+    moreFigures.push(averageFigure("equal-weight", "Equal-weight visibility", equal, pct, `each of the ${plural(pairs, "question and assistant pair")} counting once`, equalMove));
+    const agreeing = (set: Fact[]): Tally => {
+      const asked = [...groupPairs(set).values()].filter((own) => own.length > 1);
+      return { n: asked.filter((own) => own.every((fact) => fact.named === own[0].named)).length, of: asked.length };
+    };
+    const agree = agreeing(now);
+    moreFigures.push({
+      key: "consistency",
+      label: "Consistency",
+      value: tallyText(agree),
+      number: agree.of ? ratio(agree) : null,
+      tally: agree,
+      detail: agree.of ? `${agree.n} of the ${plural(agree.of, "question and assistant pair")} asked more than once got the same answer every time: you named, or not` : "no question was asked twice on one assistant",
+      // The more often a question is asked, the less often every answer agrees: two periods aren't compared.
+      before: null,
+      beforeNumber: null,
+      nowLike: null,
+      moved: null,
+      trend: perCheck.map(({ facts: own }) => (agreeing(own).of ? ratio(agreeing(own)) : null)),
+    });
+  }
+
+  /* Google's AI Overviews: shown or not, and naming you both ways */
+  const overviewFacts = allNow.filter((fact) => fact.surface === "google-ai-overview");
+  const shownFacts = overviewFacts.filter((fact) => fact.answer.text !== NO_AI_OVERVIEW);
+  const namedIn = (set: Fact[]) => set.filter((fact) => fact.named).length;
+  const overviews: Overviews | null = overviewFacts.length
+    ? { shown: { n: shownFacts.length, of: overviewFacts.length }, namedWhenShown: { n: namedIn(shownFacts), of: shownFacts.length }, named: { n: namedIn(shownFacts), of: overviewFacts.length } }
+    : null;
+
+  /* Measurement health: what the period's checks meant to collect, and did */
+  const healthMap = new Map<string, HealthRow>();
+  for (const check of periodChecks) {
+    const states = jobStates(check.run, check.records);
+    const planned = new Set(states.map((job) => job.job));
+    const failed = new Set(check.records.failures.map((failure) => failure.job));
+    const counted = countedRows(check.run, check.records);
+    const row = (surface: string) => {
+      const entry = healthMap.get(surface) ?? { key: surface, assistant: nameOf(surface), mode: modeOf(surface), expected: 0, collected: 0, failed: 0, waiting: 0, newest: null };
+      healthMap.set(surface, entry);
+      return entry;
+    };
+    for (const job of states) {
+      const entry = row(job.surface);
+      entry.expected += 1;
+      if (job.state === "done") entry.collected += 1;
+      else if (failed.has(job.job)) entry.failed += 1;
+      else entry.waiting += 1;
+    }
+    for (const { answer } of counted) {
+      const entry = row(answer.surface);
+      if (!planned.has(answer.job)) {
+        entry.expected += 1;
+        entry.collected += 1;
+      }
+      const day = dayOf(answer.at);
+      if (!entry.newest || day > entry.newest) entry.newest = day;
+    }
+  }
+  const health = [...healthMap.values()].filter((row) => !filter.assistant || row.key === filter.assistant).sort((a, b) => bySurface(a.key, b.key));
 
   /* The headline */
   const you = figures[0];
@@ -1710,6 +2014,8 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
     const ahead = brands.filter((brand) => !brand.you && brand.visibility.n > 0).slice(0, 3);
     if (ahead.length) say(` Named most instead: ${list(ahead.map((brand) => `${brand.name} (${tallyText(brand.visibility)})`))}.`);
     else if (untracked.length) say(` Recommended most instead: ${list(untracked.slice(0, 3).map((item) => `${item.name} (${item.recommended})`))}.`);
+    const beside = modes.filter((row) => !row.headline && row.visibility.of);
+    if (beside.length) say(` Counted apart: ${list(beside.map((row) => `${MODE_WORDS[row.mode]}, ${tallyText(row.visibility)}`))}.`);
     if (brandedQuestions && !everyBranded) say(` ${plural(brandedQuestions, "question")} naming you ${brandedQuestions === 1 ? "is" : "are"} counted apart.`);
   }
   const headline = headlineParts.map((part) => (part.mark ? `<span class="hl">${esc(part.text)}</span>` : esc(part.text))).join("");
@@ -1730,6 +2036,13 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       { name: "Position", text: "Where the brand comes among the brands an answer names, each counted once; averaged over the answers that list it. Lower is better." },
       { name: "First place", text: "The share of answers that name the brand before any other brand." },
       { name: "Recommended", text: "The share of answers that present the brand as one the reader could choose, as a model judges it." },
+      { name: "Position among tracked brands", text: "Where the brand comes among you and competitors.yaml alone, over the same answers as Position. Lower is better." },
+      { name: "Sentiment", text: "Of the answers that judge the brand (favourable, unfavourable or mixed), the favourable share, 0 to 100." },
+      { name: "Sentiment score", text: "Over the answers that name the brand and were read for tone: 100 for favourable, 50 for neutral or mixed, 0 for unfavourable, averaged." },
+      { name: "Equal-weight visibility", text: "Visibility with each question on each assistant counting once, for when some were asked more often than others." },
+      { name: "Consistency", text: "Of the questions asked more than once on an assistant in the period, the share whose answers all agree on naming you or not. It falls as a question is asked more often, so two periods aren't compared." },
+      ...(overviews ? [{ name: "Google's AI Overviews", text: "Google shows one for some searches only. Shown: of all the searches. Named when shown: of the overviews shown. Named over all: of all the searches, those with none counting as not naming you, as Visibility counts them." }] : []),
+      { name: "Collected", text: "Answers asked for in the period's checks that were answered and read; failed and waiting ones are in no figure." },
       { name: "Site cited", text: "The share of answers that cite a page on the brand's own site (its domains in profile.yaml or competitors.yaml)." },
       { name: "Read", text: "A page ChatGPT opened while searching, whether or not the answer cites it. Other assistants don't say." },
     ],
@@ -1744,7 +2057,11 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
           ? `Questions that name you (${brandedQuestions}) are counted apart: an assistant asked about you by name almost always names you.`
           : "No question names you, so every answer is counted.",
       "Answers vary from one ask to the next. A change smaller than its margin (about 95%) is within the usual variation between two samples this size.",
-      "Answers come from the assistants' APIs; what a person sees in each app can differ. Brands are found by a model and checked against your brand list, then by plain text search.",
+      `Answers to one question move together, so a margin comes from how differently the questions moved (with one or two questions, from the quarters of each period), and is never narrower than for answers that had nothing to do with each other.`,
+      ...(modes.length > 1
+        ? [`The figures count one way of asking, ${MODE_WORDS[mode]}; ${list(modes.filter((row) => !row.headline).map((row) => MODE_WORDS[row.mode]))} ${modes.length > 2 ? "are" : "is"} shown beside it and never added to it.`]
+        : []),
+      `${mode === "app" ? "Answers are read from the product people use, through a data provider." : "Answers come from the assistants' APIs; what a person sees in each app can differ."} Brands are found by a model and checked against your brand list, then by plain text search.`,
       ...(period.some((fact) => fact.reading >= 3)
         ? ["A name the plain text search finds counts only once a second look at its passage says it is the brand, not a common word or another company of that name (answers read by an earlier version counted every match)."]
         : []),
@@ -1774,6 +2091,8 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
     check: { id: endRun.id, status: endRun.status },
     brand: { name: brandName, domains: ownDomains },
     filter,
+    mode,
+    modes,
     period: {
       days,
       start: localDay(new Date(startAt + 1)),
@@ -1792,6 +2111,9 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
     headline,
     headlineParts,
     figures,
+    moreFigures,
+    overviews,
+    health,
     todo,
     series: { days: perCheck.map(({ check }) => dayOf(check.run.createdAt)), lines, events },
     brands,

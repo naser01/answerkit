@@ -4,7 +4,9 @@ import { fileURLToPath } from "node:url";
 import { BRAND, COLORS, tokensCss, WORDMARK } from "../brand.ts";
 import { barRows, CHART_INK, chartEscape as esc, lineChart, mixColor, sparkline } from "./charts.ts";
 import { longDay, type AnswerView, type Cell, type Dashboard, type Figure, type Moved, type Tally, type TodoItem } from "./dashboard.ts";
+import { MODE_WORDS } from "../surfaces.ts";
 import { PAGE_KIND_LABELS } from "./kinds.ts";
+import { measureRows, type MeasureRow } from "./measures.ts";
 import { markPattern } from "./names.ts";
 import { SEARCH_STATE_LABELS } from "./search-states.ts";
 
@@ -684,6 +686,25 @@ function movedCard(d: Dashboard) {
   return `<div class="card" style="margin-top:12px"><h3>Questions that moved</h3><p class="muted">${esc(`Against the ${d.period.days} days before, on the same assistants, past each question's margin; with what changed in its answers. What changed alongside isn't proof of the cause.`)}</p>${body}</div>`;
 }
 
+/** The measures beside the headline's: ways of asking, other figures, AI Overviews, how complete the answers are. */
+function measuresBlock(d: Dashboard) {
+  const rows = measureRows(d);
+  const move = (row: MeasureRow) => (row.change === null ? "–" : `${esc(`${row.change >= 0 ? "+" : "−"}${Math.abs(row.change).toFixed(row.unit === "places" ? 1 : 0)} ${row.unit}`)}<div class="muted" style="font-size:12.5px">${row.clear ? "more than" : "within"} the usual variation</div>`);
+  const card = (title: string, note: string, head: string[], lines: string[][]) =>
+    lines.length ? `<div class="card" style="margin-top:12px"><h3>${esc(title)}</h3>${note ? `<p class="muted">${esc(note)}</p>` : ""}<div class="scroll"><table class="tw-s"><thead><tr>${head.map((cell) => `<th>${esc(cell)}</th>`).join("")}</tr></thead><tbody>${lines.map((cells) => `<tr>${cells.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>` : "";
+  const of = (group: MeasureRow["group"]) => rows.filter((row) => row.group === group);
+  const more = new Set(d.moreFigures.map((figure) => figure.label));
+  const text = (name: string) => d.method.measures.find((measure) => measure.name === name)?.text ?? "";
+  return (
+    `<h3 id="measures" style="margin-top:26px">More measures</h3><p class="muted">The same answers, looked at in other ways. Each says what it counts; Method has every definition.</p>` +
+    (d.modes.length > 1 ? card("Ways of asking", "Each way of asking is its own series. The headline counts one, and none is added to another.", ["Asked", "Assistants", "Names you", "It rests on", "Before", "Change"], of("ways").map((row) => [esc(row.mode), esc(row.name.replace(/^Visibility, /, "")), `<b>${esc(row.value)}</b>`, esc(row.detail), esc(row.before ?? "–"), move(row)])) : "") +
+      card("About you", "", ["Measure", "Now", "It rests on", "Before", "Change"], of("figures").filter((row) => more.has(row.name)).map((row) => [`<b>${esc(row.name)}</b><div class="muted" style="font-size:12.5px">${esc(text(row.name))}</div>`, `<b>${esc(row.value)}</b>`, esc(row.detail), esc(row.before ?? "–"), move(row)])) +
+      card("Google's AI Overviews", text("Google's AI Overviews"), ["Rate", "Now", "It rests on"], of("overviews").map((row) => [esc(row.name), `<b>${esc(row.value)}</b>`, esc(row.detail)])) +
+      card("Each brand", "", ["Brand's measure", "Now", "It rests on"], of("brands").map((row) => [esc(row.name), `<b>${esc(row.value)}</b>`, esc(row.detail)])) +
+      card("Answers collected", text("Collected"), ["Assistant", "Collected", "It rests on"], of("health").map((row) => [esc(row.name.replace(/: collected$/, "")), `<b>${esc(row.value)}</b>`, esc(row.detail)]))
+  );
+}
+
 const FROM_LABELS: Record<string, string> = { searches: "Assistants' searches", console: "Google Search Console", competitor: "A competitor", gap: "A gap" };
 
 /** Questions worth adding and worth pausing: proposals, each with what it rests on. */
@@ -826,7 +847,7 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
       "assistants",
       "By assistant",
       "Each assistant on its own: how often it names you, and the brands it names most.",
-      d.assistants.length
+      (d.assistants.length
         ? `<div class="cards">${d.assistants
             .map((card) => {
               const move = card.moved ? moveText(card.moved) : null;
@@ -839,7 +860,7 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
               );
             })
             .join("")}</div>`
-        : empty("No answers in the period."),
+        : empty("No answers in the period.")) + measuresBlock(d),
     ),
   );
 
@@ -851,8 +872,8 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
       "Questions against assistants",
       `How often each assistant named you for each question, over the period. Darker means named more often; hover a cell for the brand named most there.${d.totals.branded.questions && !d.totals.branded.counted ? " Questions that name you come last and aren't in the totals." : ""}`,
       (d.grid.rows.length
-        ? `<div class="card" style="padding:0"><div class="scroll"><table class="heat-table"><thead><tr><th class="q-col">Question</th>${d.grid.assistants.map((name) => `<th class="n">${esc(name)}</th>`).join("")}<th class="n">All</th></tr></thead><tbody>${d.grid.rows
-            .map((row, index, rows) => `${row.topic && !row.branded && row.topic !== rows[index - 1]?.topic ? `<tr class="topic-row"><td colspan="${d.grid.assistants.length + 2}">${esc(row.topic)}</td></tr>` : ""}<tr><td class="q-col"><a href="#${esc(row.id)}" style="color:inherit;text-decoration:none">${esc(row.text)}</a>${row.branded ? ` ${chip("branded")}` : ""}</td>${row.cells.map((cell, index) => heatCell(cell, d.grid.assistants[index])).join("")}${heatCell(row.all, "All assistants")}</tr>`)
+        ? `<div class="card" style="padding:0"><div class="scroll"><table class="heat-table"><thead><tr><th class="q-col">Question</th>${d.grid.assistants.map((name) => `<th class="n">${esc(name)}</th>`).join("")}<th class="n">${esc(d.modes.length > 1 ? `All of ${MODE_WORDS[d.mode]}` : "All")}</th></tr></thead><tbody>${d.grid.rows
+            .map((row, index, rows) => `${row.topic && !row.branded && row.topic !== rows[index - 1]?.topic ? `<tr class="topic-row"><td colspan="${d.grid.assistants.length + 2}">${esc(row.topic)}</td></tr>` : ""}<tr><td class="q-col"><a href="#${esc(row.id)}" style="color:inherit;text-decoration:none">${esc(row.text)}</a>${row.branded ? ` ${chip("branded")}` : ""}</td>${row.cells.map((cell, index) => heatCell(cell, d.grid.assistants[index])).join("")}${heatCell(row.all, d.modes.length > 1 ? `All of ${MODE_WORDS[d.mode]}` : "All assistants")}</tr>`)
             .join("")}</tbody><tfoot><tr><td class="q-col">${d.totals.branded.questions && !d.totals.branded.counted ? "All, without branded" : "All questions"}</td>${d.grid.totals.map((cell, index) => heatCell(cell, d.grid.assistants[index])).join("")}${heatCell(d.grid.all, "Everything counted")}</tr></tfoot></table></div></div><div class="scale">Named in none ${scale} all of the answers</div>`
         : empty("No answers in the period.")) + suggestCard(d),
     ),

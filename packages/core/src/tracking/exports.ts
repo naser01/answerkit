@@ -1,4 +1,5 @@
 import type { AnswerRow, Dashboard } from "./dashboard.ts";
+import { measureRows } from "./measures.ts";
 
 /* ---------------------------------------------------------------
    The report's numbers as spreadsheets: answers, brands, questions,
@@ -25,12 +26,20 @@ export function toCsv(head: string[], rows: Value[][]) {
 const percent = (n: number, of: number) => (of ? Math.round((n / of) * 1000) / 10 : null);
 const join = (items: string[]) => items.join("; ");
 
+/** Every measure of the report as one CSV: the ways of asking, the figures, the brands' other measures, AI Overviews and how complete the answers are. */
+export function measuresCsv(d: Dashboard) {
+  return toCsv(
+    ["group", "measure", "asked_through", "value", "count", "out_of", "before", "change", "change_unit", "margin", "change_clear", "rests_on"],
+    measureRows(d).map((row) => [row.group, row.name, row.mode, row.value, row.n, row.of, row.before, row.change, row.unit, row.margin, row.clear, row.detail]),
+  );
+}
+
 /** The five CSV files, by name. */
 export function dashboardCsv(d: Dashboard, answers: AnswerRow[]): Record<"answers" | "brands" | "questions" | "sources" | "searches", string> {
   return {
     answers: toCsv(
-      ["check", "day", "question", "intent", "branded", "assistant", "surface", "model", "attempt", "names_you", "your_place", "brands_named", "recommended", "pages_cited", "searches", "text", "topic", "tags", "your_tone"],
-      answers.map((row) => [row.check, row.day, row.question, row.intent, row.branded, row.assistant, row.surface, row.model, row.attempt, row.named, row.position, join(row.brands), join(row.recommended), join(row.cited), join(row.searches), row.text, row.topic, join(row.tags), row.tone]),
+      ["check", "day", "question", "intent", "branded", "assistant", "surface", "model", "attempt", "names_you", "your_place", "brands_named", "recommended", "pages_cited", "searches", "text", "topic", "tags", "your_tone", "asked_through"],
+      answers.map((row) => [row.check, row.day, row.question, row.intent, row.branded, row.assistant, row.surface, row.model, row.attempt, row.named, row.position, join(row.brands), join(row.recommended), join(row.cited), join(row.searches), row.text, row.topic, join(row.tags), row.tone, row.mode]),
     ),
     brands: toCsv(
       ["brand", "you", "visibility_pct", "named_in", "answers", "change_points", "change_clear", "share_of_voice_pct", "position", "ranked_in", "first_place_pct", "first_in", "recommended_pct", "recommended_in", "site_cited_pct", "site_cited_in", "sentiment", "favourable_in", "judged_in"],

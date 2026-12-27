@@ -737,6 +737,29 @@ and why, raises alerts and proposes the questions worth asking.
   `scripts/labelled.mjs` scores a reading against them: 97.9% precise with
   100% recall, against 50.4% and 99.6% for the reading before (its README
   says how it was made and what it doesn't show).
+- Ways of asking are kept apart: in the app (Google's AI answers), the
+  API with search, and the model's memory. Every figure that adds answers
+  up counts one of them (the app when it was asked, else search, else
+  memory), and the others stand beside it. `report --mode` counts another.
+  Comparisons, the trend line, re-checks and `answerkit proof` keep to the
+  way their baseline counts.
+- More measures, from the answers already stored: Google's AI Overviews as
+  three rates (shown; naming you when shown; naming you over all
+  searches), position among tracked brands, a sentiment score beside the
+  favourable share, equal-weight visibility, consistency, and how many of
+  the planned answers were collected, failed or wait. In the Markdown, the
+  HTML and a new `<check>-measures.csv`, with their definitions; for code,
+  `measureRows` and `measuresCsv`. The answers CSV gains `asked_through`.
+- Margins count questions, not answers. Answers to one question move
+  together, and the old margin took each as independent: with four answers
+  a question a day and nothing changed, it called a clear change in 9% to
+  52% of simulated periods; the new one in under 5%. With three questions
+  or more the margin comes from how differently they moved; with fewer,
+  from the quarters of each period. It is never narrower than before.
+- What these change in a report already made: a check that asked both with
+  search and from memory (or in the app) no longer adds them up, so its
+  counts are of one; and a change on several questions can have a wider
+  margin, so fewer are called clear. Every other figure is the same.
 
 ## 0.11.0
 

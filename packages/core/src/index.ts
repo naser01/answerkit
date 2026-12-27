@@ -24,6 +24,7 @@ export * from "./tracking/store.ts";
 export * from "./tracking/file-store.ts";
 export * from "./tracking/run.ts";
 export * from "./tracking/report.ts";
+export * from "./tracking/measures.ts";
 export * from "./tracking/statements.ts";
 export * from "./tracking/search-console.ts";
 export * from "./tracking/view.ts";

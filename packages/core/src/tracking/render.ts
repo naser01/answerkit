@@ -1,11 +1,12 @@
 import { BRAND } from "../brand.ts";
 import { NO_AI_OVERVIEW } from "../providers/dataforseo.ts";
-import { SURFACES } from "../surfaces.ts";
+import { MODE_WORDS, modeOf, SURFACES } from "../surfaces.ts";
 import { longDay, type Dashboard, type Tally } from "./dashboard.ts";
 import { PAGE_KIND_LABELS, SITE_KIND_LABELS } from "./kinds.ts";
 import { SEARCH_STATE_LABELS } from "./search-states.ts";
 import { dashboardHtml, summaryHtml, TODO_GROUPS } from "./dashboard-html.ts";
-import type { Rate } from "./report.ts";
+import { measureRows, type MeasureRow } from "./measures.ts";
+import { reportMode, type Rate } from "./report.ts";
 import type { SearchRow } from "./search-console.ts";
 import type { ReportView } from "./view.ts";
 
@@ -32,7 +33,7 @@ function changeText(change: number, margin: number, clear: boolean) {
 /** The facts the report states, as plain sentences shared by both formats. */
 function headline(view: ReportView) {
   const { report, comparison } = view;
-  const assistants = list([...new Set(report.assistants.map((item) => item.assistant))]);
+  const assistants = list([...new Set(report.assistants.filter((item) => modeOf(item.key) === reportMode(report)).map((item) => item.assistant))]);
   const lines: string[] = [];
   lines.push(
     `${report.brand.name} was named in ${rateText({ named: report.totals.named, answers: report.totals.answers })} answers from ${assistants || "no assistant"} to ${report.totals.questions} buyer question${report.totals.questions === 1 ? "" : "s"}.`,
@@ -53,6 +54,7 @@ function caveats(view: ReportView) {
   const labels = view.report.assistants.map((item) => SURFACES[item.key]?.label ?? item.key);
   const lines = [
     `Answers come from the assistants' APIs (${labels.join("; ") || "none"}). What a person sees in each app can differ.`,
+    ...(view.report.mode ? [`This check asked in more than one way. The counts are of one, ${MODE_WORDS[view.report.mode]}, and never add two up; By assistant lists every assistant.`] : []),
     "Answers vary from one ask to the next. A change smaller than the margin shown is within the usual variation between two samples this size.",
     "A brand counts as recommended when the answer presents it as a provider or product the reader could choose; brands are found by a model and checked against your brand list.",
   ];
@@ -158,6 +160,25 @@ function periodFigures(d: Dashboard) {
       ]),
     ),
   );
+  return out;
+}
+
+/** The measures beside the headline's: ways of asking, other figures, AI Overviews, how complete the answers are. */
+function periodMeasures(d: Dashboard) {
+  const rows = measureRows(d);
+  const change = (row: MeasureRow) => (row.change === null ? "–" : `${signed(row.change, row.unit === "places" ? 1 : 0)} ${row.unit}, ${row.clear ? "more than" : "within"} the usual variation`);
+  const more = new Set(d.moreFigures.map((figure) => figure.label));
+  const line = (row: MeasureRow) => [row.name, row.value, row.detail, row.before ?? "–", change(row)];
+  const out = [
+    "## More measures",
+    "",
+    table(["Measure", "Now", "It rests on", "Before", "Change"], [...(d.modes.length > 1 ? rows.filter((row) => row.group === "ways").map((row) => line({ ...row, name: `${row.mode}: ${row.name}` })) : []), ...rows.filter((row) => row.group === "figures" && more.has(row.name)).map(line), ...rows.filter((row) => row.group === "overviews").map(line)]),
+    "",
+    table(["Brand's measure", "Now", "It rests on"], rows.filter((row) => row.group === "brands").map((row) => [row.name, row.value, row.detail])),
+  ];
+  if (d.health.length) out.push("", "### Answers collected", "", table(["Assistant", "Collected", "It rests on"], rows.filter((row) => row.group === "health").map((row) => [row.name.replace(/: collected$/, ""), row.value, row.detail])));
+  const wanted = ["Position among tracked brands", "Sentiment", "Sentiment score", "Equal-weight visibility", "Consistency", "Google's AI Overviews", "Collected"];
+  out.push("", ...d.method.measures.filter((measure) => wanted.includes(measure.name)).map((measure) => `- **${measure.name}:** ${measure.text}`), ...d.method.notes.filter((note) => /^(Answers to one question move together|The figures count one way of asking)/.test(note)).map((note) => `- ${note}`));
   return out;
 }
 
@@ -273,7 +294,7 @@ function periodGrid(d: Dashboard) {
     `## Questions against assistants, over ${over(d)}`,
     "",
     table(
-      ["Question", ...d.grid.assistants, "All"],
+      ["Question", ...d.grid.assistants, d.modes.length > 1 ? `All of ${MODE_WORDS[d.mode]}` : "All"],
       [
         ...d.grid.rows.map((row) => [`${row.topic ? `[${row.topic}] ` : ""}${row.text}${row.branded ? " (branded)" : ""}`, ...row.cells.map(cell), cell(row.all)]),
         [d.totals.branded.questions && !d.totals.branded.counted ? "**All, without branded**" : "**All questions**", ...d.grid.totals.map(cell), cell(d.grid.all)],
@@ -344,7 +365,7 @@ export function reportMarkdown(view: ReportView): string {
   out.push("## Summary");
   out.push("");
   for (const line of headline(view)) out.push(`- ${line}`);
-  if (period) out.push("", ...periodFigures(period));
+  if (period) out.push("", ...periodFigures(period), "", ...periodMeasures(period));
   if (period?.period.like) out.push("", ...periodMoved(period));
   if (period?.todo.length) out.push("", ...periodTodo(period));
 

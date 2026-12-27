@@ -23,6 +23,33 @@ Its measures, for the business and each competitor:
   Neutral answers are left out. Only answers read for tone count: older
   checks need `npx answerkit reparse`, and the figure says how many were.
 
+**One way of asking at a time.** An assistant is asked in the app (what
+people see: Google's AI answers), through the API with search, or from
+the model's memory. The figures count one: the app when it was asked,
+else the API with search, else memory. The others stand beside it under
+"Ways of asking", each with its own rate; never add two up, and never
+give one as the other. `--mode search` draws the report for another.
+
+"More measures", under By assistant, looks at the same answers in other
+ways, each with its count:
+
+- **Position among tracked brands**: the same place, counting only the
+  business and its competitors.
+- **Sentiment score**: 100 for a favourable answer, 50 for a neutral or
+  mixed one, 0 for an unfavourable one, averaged over the answers that
+  name the brand. Not the same number as Sentiment; say which one it is.
+- **Equal-weight visibility**: each question on each assistant counting
+  once. When it differs much from Visibility, some were asked more.
+- **Consistency**: of the questions asked more than once on an
+  assistant, the share whose answers all agree on naming the business.
+- **Google's AI Overviews**: how often Google shows one, how often it
+  names the business when it does, and how often over all searches.
+- **Answers collected**: planned, collected, failed and waiting for each
+  assistant, and the day of its newest answer. Look here first when a
+  number seems odd.
+
+`--csv` writes them all to `<check>-measures.csv`.
+
 Its first part, "What to do next", lists what the kit found worth doing,
 biggest first, each with the evidence and the command; use it for step 5
 below. In the questions grid, each question opens to its answers.
@@ -108,8 +135,10 @@ JSON's `report`.
 - **Google Search.** Only when `search_console` is set: 28 days of clicks,
   impressions and position, ending three days before the check.
 - **Against the last check.** Each change comes with the earlier figure,
-  its date and whether it is more than the usual variation between two
-  samples this size (about a 95% margin).
+  its date and whether it is more than the usual variation (about a 95%
+  margin). Answers to one question move together, so the margin comes
+  from how differently the questions moved, not from how many answers
+  there are: asking the same few questions more often narrows it little.
 
 ## How to explain it
 
