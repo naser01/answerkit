@@ -6,6 +6,22 @@ rather not: the same kit, on Growth Avenue's servers, with our keys, in a
 browser. Hosted plans aren't open yet; until they are, none of what's
 below appears.
 
+## What the plans will include
+
+| A month | Starter, $39 | Growth, $99 | Pro, $249 |
+|---|---|---|---|
+| Sites | 1 | 1 | up to 3 |
+| Buyer questions, each asked daily | 15 | 50 | 150 across the sites |
+| Asked on | ChatGPT, Google AI Overviews | those, Gemini, Google AI Mode | as Growth |
+| New articles | 10 | 30 | 60 across the sites |
+| Page improvements | 10 | 30 | 60 across the sites |
+| Countries and languages | 1 | 2 | 5 |
+| Competitors a site | 3 | 10 | 25 |
+| Pages an audit reads | 500 | 2,000 | 5,000 |
+
+The kit has none of these limits: you set your own, and pay the
+providers yourself.
+
 ## The one-line offer
 
 At four moments, and only these, the kit prints one line about hosting:

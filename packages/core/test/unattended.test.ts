@@ -506,6 +506,20 @@ describe("running the kit for someone else", () => {
     assert.deepEqual(drafted(next), [later.sort((a, b) => a.date!.localeCompare(b.date!))[0].id]);
   });
 
+  test("newPieces: the most new pieces a run writes; with 0, none is written and nothing is spent finding topics", async () => {
+    const drafted = (report: Awaited<ReturnType<typeof runScheduled>>) => report.steps.filter((step) => step.job === "draft" && step.outcome === "done").length;
+    const { ask, extract } = assistants();
+    const dir = workspace("new-pieces", "");
+    const calls: { kind: string; piece: string }[] = [];
+    const none = await runScheduled(dir, { ask, extract, writer: writer(calls), fetcher, now: at(7), firstPieceToday: true, newPieces: 0 });
+    assert.equal(drafted(none), 0, JSON.stringify(none.steps));
+    assert.equal(calls.length, 0, "the writer isn't called");
+    assert.ok(!none.steps.some((step) => step.job === "topics"));
+    assert.equal(none.steps.find((step) => step.job === "plan")?.outcome, "done", "the plan is still made");
+    // A later writing day, with room again: the piece that was due is written, and only one.
+    assert.equal(drafted(await runScheduled(dir, { ask, extract, writer: writer(calls), fetcher, now: at(14), newPieces: 5 })), 1, "a limit above the pace changes nothing");
+  });
+
   test("onProgress: each part as it starts, and the check's answers as they come in", async () => {
     const dir = workspace("progress", "");
     const { ask, extract } = assistants();

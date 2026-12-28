@@ -837,6 +837,12 @@ and why, raises alerts and proposes the questions worth asking.
 - For code: a `Provider` can have a `queue`; `processCheck` takes `queue`,
   `settle` and `answersLeft`; `CheckStore.light` gives a check's records
   for reading.
+- `runScheduled` takes `newPieces`: the most new pieces a run may write,
+  for a service that counts articles by the month. Revisions, fixes and
+  sending what's approved go on. With `queue: false` it asks every
+  assistant at once instead of waiting for a queue.
+- The report's cards for the assistants read through DataForSEO no longer
+  carry the setup note about needing an account.
 
 ## 0.11.0
 

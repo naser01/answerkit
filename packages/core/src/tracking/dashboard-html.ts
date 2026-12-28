@@ -877,7 +877,7 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
               const move = card.moved ? moveText(card.moved) : null;
               return (
                 `<div class="card ast"><h3><span>${esc(card.assistant)}</span><span class="big">${pct(card.you)}</span></h3>` +
-                `<p class="label">${esc(card.label)}</p>` +
+                `<p class="label">${esc(card.label.replace(/ \(optional: [^)]*\)/, ""))}</p>` +
                 `<div class="row"><span>${esc(`${card.you.n} of ${card.you.of} answers name you`)}</span>${move ? `<span class="fig-move ${move.cls}" style="margin:0" title="${esc(move.note)}"><b>${move.arrow ? `${move.arrow} ` : ""}${esc(move.text)}</b></span>` : ""}<span>${esc(`your site cited in ${card.cited.n}`)}</span></div>` +
                 barRows({ rows: card.brands.map((brand) => ({ label: brand.name, value: brand.rate, color: brand.color, you: brand.you })), max: barMax, title: `${card.assistant}: share of answers naming each brand` }) +
                 `</div>`

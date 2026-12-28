@@ -113,9 +113,10 @@ export type RunOptions = {
   /**
    * How long a check waits for the answers it posted to a provider's queue
    * (default 45 minutes, and never past `deadline`), and how often it looks.
-   * With 0 it posts and goes on: the next run collects them.
+   * With 0 it posts and goes on: the next run collects them. `false` asks
+   * every assistant at once, for about three times the price.
    */
-  queue?: { waitMs?: number; pollMs?: number };
+  queue?: { waitMs?: number; pollMs?: number } | false;
   /** Read at most this many new cited pages after a check (default 50; 0 reads none). */
   citedPages?: number;
   /**
@@ -136,6 +137,12 @@ export type RunOptions = {
    * workspace has a draft after its first run. Later plans keep their days.
    */
   firstPieceToday?: boolean;
+  /**
+   * The most new pieces this run may write, for a service whose plans
+   * count articles by the month: 0 writes none and looks for no topics.
+   * Revisions, fixes and sending what's approved go on as usual.
+   */
+  newPieces?: number;
   /**
    * For a service running the kit for other people's sites: the audit and
    * llms.txt reach a site only on the public internet, on its usual port
@@ -280,7 +287,7 @@ async function carryOut(workspace: string, loaded: Workspace, store: FileCheckSt
   const waiting = open.filter((job) => job.state === "posted");
   if (open.length && !waiting.length && budget.answers && budget.answers.left < 1 && open.every((job) => job.state === "todo")) return { job: "check", outcome: "stopped", detail: `this month's ceiling on answers is reached (${budget.answers.used} of ${budget.answers.cap})`, spentUsd: 0 };
   // Answers waiting in a queue are paid for: they're collected and stored whatever is left, and read when there's room.
-  if (open.length && !waiting.length && budget.usd < leastUsd(open, run.extractModel, { queued: !options.ask })) return { job: "check", outcome: "stopped", detail: `the ${budget.limit === "check" ? "per-check" : "monthly"} cap is reached`, spentUsd: 0 };
+  if (open.length && !waiting.length && budget.usd < leastUsd(open, run.extractModel, { queued: !options.ask && options.queue !== false })) return { job: "check", outcome: "stopped", detail: `the ${budget.limit === "check" ? "per-check" : "monthly"} cap is reached`, spentUsd: 0 };
 
   await store.saveCheck(run);
   let release: () => Promise<void>;
@@ -300,7 +307,9 @@ async function carryOut(workspace: string, loaded: Workspace, store: FileCheckSt
       ...(budget.answers ? { answersLeft: budget.answers.left } : {}),
       ...(settle
         ? { settle }
-        : { queue: { ...options.queue, waitMs: Math.max(0, Math.min(options.queue?.waitMs ?? QUEUE_WAIT_MS, msLeft(options.deadline) - AUDIT_MARGIN_MS)) } }),
+        : options.queue === false
+          ? {}
+          : { queue: { ...options.queue, waitMs: Math.max(0, Math.min(options.queue?.waitMs ?? QUEUE_WAIT_MS, msLeft(options.deadline) - AUDIT_MARGIN_MS)) } }),
       log: options.log,
       now: () => options.now ?? new Date(),
       onProgress: (done, total) => options.onProgress?.({ job: "check", done, total }),
@@ -363,7 +372,7 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
     !fs.existsSync(draftOf(piece.id)) &&
     !waitsForFacts(piece);
   const waiting = (loadPlan(workspace)?.pieces ?? []).filter((piece) => piece.kind === "new_page" && (piece.status === "planned" || piece.status === "researched" || piece.status === "writing") && Boolean(piece.date) && piece.date! <= today && !fs.existsSync(draftOf(piece.id)) && waitsForFacts(piece));
-  const perDay = Math.max(1, Math.ceil(loaded.settings.content.perWeek / Math.max(1, loaded.settings.content.days.length)));
+  const perDay = Math.min(options.newPieces ?? Infinity, Math.max(1, Math.ceil(loaded.settings.content.perWeek / Math.max(1, loaded.settings.content.days.length))));
   const hadPlan = loadPlan(workspace) !== null;
   // The oldest date first; on one day, a piece the owner pinned there (`plan <piece> --next`) before the rest.
   const dueIds = rank((loadPlan(workspace)?.pieces ?? []).filter(isDue))
@@ -409,7 +418,7 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
   const login = process.env.DATAFORSEO_LOGIN;
   const password = process.env.DATAFORSEO_PASSWORD;
   const startable = loaded.questions.length > 0 || loadTopics(workspace).seeds.length > 0;
-  if (needed > 0 && loaded.settings.keywords.research && startable) {
+  if (needed > 0 && options.newPieces !== 0 && loaded.settings.keywords.research && startable) {
     const propose = options.proposeSeeds === undefined ? (model === "none" ? null : seedProposer(model)) : options.proposeSeeds;
     const pick = options.pickTopics === undefined ? (model === "none" ? null : topicPicker(model)) : options.pickTopics;
     const dataforseo = login && password ? { login, password } : null;
