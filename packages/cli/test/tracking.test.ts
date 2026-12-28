@@ -78,6 +78,24 @@ describe("check", () => {
     assert.ok(usual(live.out) > usual(queued.out), `${live.out}\n${queued.out}`);
   });
 
+  test("going on with a check: answers still in the queue aren't called stored", () => {
+    const project = workspace("waiting", { key: true });
+    const dir = path.join(project, "answerkit");
+    fs.appendFileSync(path.join(dir, ".env"), "DATAFORSEO_LOGIN=l\nDATAFORSEO_PASSWORD=p\n");
+    const settings = path.join(dir, "answerkit.yaml");
+    fs.writeFileSync(settings, fs.readFileSync(settings, "utf8").replace("  - openai-luna-web\n", "  - chatgpt-app\n").replace("answers_per_question: 2", "answers_per_question: 1"));
+    const at = new Date().toISOString();
+    const question = { id: "q-1", text: "Which analytics tool is cheapest?", intent: null, language: "en" };
+    const check = path.join(dir, "checks", at.slice(0, 10));
+    fs.mkdirSync(check, { recursive: true });
+    fs.writeFileSync(path.join(check, "run.json"), JSON.stringify({ format: 1, id: at.slice(0, 10), label: "Check", createdAt: at, finishedAt: null, status: "running", notes: null, extractModel: "gpt-5.6-luna", brands: [{ name: "Acme Analytics", aliases: [], domains: [], role: "self" }], questions: [question], plan: [{ surface: "chatgpt-app", attempts: 1, questions: ["q-1"] }] }));
+    fs.writeFileSync(path.join(check, "calls.jsonl"), JSON.stringify({ call: "c1", job: "chatgpt-app/q-1/1", stage: "answer", at, maxUsd: 0.0018, queued: true }) + "\n");
+    fs.writeFileSync(path.join(check, "posted.jsonl"), JSON.stringify({ call: "c1", job: "chatgpt-app/q-1/1", at, task: "t1", costUsd: 0.0012 }) + "\n");
+    const shown = run(project, "check");
+    assert.match(shown.out, /\(0 of \d+ answers stored\)/, shown.out + shown.err);
+    assert.match(shown.out, /1 answer posted and paid for, still to be collected/);
+  });
+
   test("a month's ceiling on answers already reached: said, and nothing asked", () => {
     const result = run(workspace("ceiling", { key: true, caps: "  per_run_usd: 2\n  per_month_usd: 10\n  answers_per_month: 0" }), "check", "--yes");
     assert.equal(result.code, 1);

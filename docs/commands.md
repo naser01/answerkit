@@ -123,7 +123,7 @@ Commands:
       --answers <n>   Answers per question per assistant (default: answerkit.yaml)
       --assistants <keys>  Comma-separated assistant keys (default: answerkit.yaml)
       --concurrency <n>    Questions asked at once, 1 to 8 (default: 4)
-      --live          Ask the apps' assistants and Google at once, for about
+      --live          Ask the apps' assistants and Google at once, for two to
                       three times the price. Without it their questions are
                       posted to DataForSEO's queue, usually answered within
                       a quarter of an hour; Ctrl-C while waiting leaves the

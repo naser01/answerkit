@@ -223,7 +223,7 @@ export async function check(options: CheckOptions, style: Style) {
     return 0;
   }
 
-  const stored = states.filter((job) => job.state !== "todo").length;
+  const stored = states.filter((job) => job.state === "parse" || job.state === "done").length;
   console.log(
     continuing
       ? `Check ${run.id}: continuing the check started ${run.createdAt.slice(0, 10)} (${stored} of ${states.length} answers stored). Use --new to start a fresh one.`
@@ -271,7 +271,7 @@ export async function check(options: CheckOptions, style: Style) {
     if (quote.toCollect) console.log(`  ${plural(quote.toCollect, "answer")} posted and paid for, still to be collected`);
     if (quote.toParse) console.log(`  ${plural(quote.toParse, "answer")} stored but not yet parsed`);
     const later = [...new Set(quote.perAssistant.filter((item) => item.queued).map((item) => item.assistant))];
-    if (later.length) console.log(style.dim(`  ${later.join(", ")}: through DataForSEO's queue, usually within a quarter of an hour. --live asks at once, for about three times the price.`));
+    if (later.length) console.log(style.dim(`  ${later.join(", ")}: through DataForSEO's queue, usually within a quarter of an hour. --live asks at once, for two to three times the price.`));
     console.log(`Cost: usually about ${usd(quote.typicalUsd)}; at most ${usd(quote.maxUsd)}.`);
     console.log(
       `Caps: ${usd(budget.check.capUsd)} per check (${usd(budget.check.spentUsd)} spent on this one), ` +

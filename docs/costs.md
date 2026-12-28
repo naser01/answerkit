@@ -50,7 +50,7 @@ above; add one only if you already have it or want what it adds.
 | What | Who charges | Typically |
 |---|---|---|
 | The AI visibility check (`check --yes`) | OpenAI and OpenRouter | About $0.02 an answer. Ten questions on two assistants, twice each, is 40 answers, about $0.80. |
-| Optional: the ChatGPT or Gemini app, Google's AI Overviews or AI Mode in a check (`chatgpt-app`, `gemini-app`, `google-ai-overview`, `google-ai-mode`) | DataForSEO | About $0.0012 a question through its queue, the default; about $0.004 asked at once (`check --live`) |
+| Optional: the ChatGPT or Gemini app, Google's AI Overviews or AI Mode in a check (`chatgpt-app`, `gemini-app`, `google-ai-overview`, `google-ai-mode`) | DataForSEO | About $0.0012 a question through its queue, the default (AI Overviews $0.0018); about $0.004 asked at once (`check --live`) |
 | Finding brands in each answer | OpenAI or OpenRouter | About $0.001 an answer, included in the quote |
 | Writing a page through the API (`run`, when no agent is present) | OpenAI or OpenRouter | About $0.04 a draft; at most about $0.55 with two revisions |
 | New topics for the plan (`topics --yes`, or by itself on a schedule) | OpenAI or OpenRouter: the writing model picks from the candidates | A few cents a round with the default writing model; nothing with rules |

@@ -807,7 +807,8 @@ and why, raises alerts and proposes the questions worth asking.
   counts are of one; and a change on several questions can have a wider
   margin, so fewer are called clear. Every other figure is the same.
 - The apps' and Google's questions go through DataForSEO's queue, for
-  about a third of the price. A check posts them first, asks the other
+  under half the price ($0.0012 an answer, $0.0018 for an AI Overview;
+  $0.004 asked at once). A check posts them first, asks the other
   assistants meanwhile and collects the answers when they're ready,
   usually within a quarter of an hour; `check --live` asks at once. Each
   posting is written down before it's paid for (`posted.jsonl` holds the
@@ -830,7 +831,9 @@ and why, raises alerts and proposes the questions worth asking.
   the time. No figure changes.
 - The GitHub Actions workflow passes the DataForSEO login on, so the apps
   can be asked there; write it again with `schedule --install github`.
-- A question with a % or + in it reaches Google's assistants as written.
+- A question with a % or + in it reaches Google's assistants as written,
+  and Google's highlighting no longer shows in their answers as
+  "[Highlight start]". Answers already stored keep it.
 - For code: a `Provider` can have a `queue`; `processCheck` takes `queue`,
   `settle` and `answersLeft`; `CheckStore.light` gives a check's records
   for reading.

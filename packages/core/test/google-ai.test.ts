@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, afterEach, describe, test } from "node:test";
 import { runDoctor } from "../src/doctor.ts";
-import { askGoogle, NO_AI_OVERVIEW } from "../src/providers/dataforseo.ts";
+import { askGoogle, NO_AI_OVERVIEW, QUEUED_PRICES } from "../src/providers/dataforseo.ts";
 import { askOn, isAvailable, keyNameFor, queueOf, SURFACES, typicalFor, worstCaseFor } from "../src/surfaces.ts";
 import { FileCheckStore } from "../src/tracking/file-store.ts";
 import { reportMarkdown } from "../src/tracking/render.ts";
@@ -44,7 +44,7 @@ describe("Google's AI answers through DataForSEO", () => {
       globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
         const at = String(url).replace("https://api.dataforseo.com/v3/", "");
         sent.push({ path: at, ...(init.body ? { body: JSON.parse(String(init.body)) } : {}) });
-        if (at.endsWith("task_post")) return json({ status_code: 20000, tasks: [{ id: "t1", status_code: 20100, cost: 0.0012, data: { tag: "ref1" } }] });
+        if (at.endsWith("task_post")) return json({ status_code: 20000, tasks: [{ id: "t1", status_code: 20100, cost: QUEUED_PRICES[kind], data: { tag: "ref1" } }] });
         if (at.endsWith("tasks_ready")) return json({ status_code: 20000, tasks: [{ status_code: 20000, result: [{ id: "t1", tag: "ref1" }] }] });
         return reply(true, 0);
       }) as typeof fetch;
@@ -66,6 +66,13 @@ describe("Google's AI answers through DataForSEO", () => {
       assert.equal(answer.text, live.text);
       assert.deepEqual(answer.citations, live.citations);
     }
+  });
+
+  test("Google's highlighting isn't part of the answer's text", async () => {
+    const ask = async (markdown: string) =>
+      (await askGoogle("google-ai-mode", "Which tool?", { login: "l", password: "p", fetcher: (async () => json({ status_code: 20000, tasks: [{ status_code: 20000, cost: 0.004, result: [{ items: [{ type: "ai_overview", markdown }] }] }] })) as typeof fetch })).text;
+    assert.equal(await ask("[Highlight start] **Acme** [Highlight end] is best."), "**Acme** is best.");
+    assert.equal(await ask("Tools such as  [Highlight start] **Acme**, **Bolt** [Highlight end] —they skip it.\n\n- [Highlight start]Acme[Highlight end]: fast"), "Tools such as **Acme**, **Bolt** —they skip it.\n\n- Acme: fast");
   });
 
   test("AI Mode: the answer's text and its references, from where the check says", async () => {

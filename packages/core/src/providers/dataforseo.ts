@@ -143,11 +143,14 @@ export async function askGoogle(kind: GoogleKind, question: string, options: { l
   return googleAnswer(kind, locale, endpoint, await live(endpoint, googleTask(kind, question, locale), options, NEEDS[kind]));
 }
 
+/** Google's own highlighting, which DataForSEO writes into the text as [Highlight start] and [Highlight end]. */
+const withoutHighlights = (text: string) => text.replace(/([ \t]*)\[Highlight (?:start|end)\][ \t]*/g, (_mark, before: string) => (before ? " " : "")).trim();
+
 function googleAnswer(kind: GoogleKind, locale: GoogleLocale, endpoint: string, { result, cost, latencyMs }: Done): AskResult {
   const items = (result.items as Item[] | null | undefined) ?? [];
   const from = result.location_code;
   const answer = items.find((item) => item.type === "ai_overview") ?? null;
-  const text = answer ? answerText(answer) : "";
+  const text = answer ? withoutHighlights(answerText(answer)) : "";
   const citations = answer ? dedupeCitations(references(answer)) : [];
   const shown = Boolean(answer && text);
   if (kind === "google-ai-mode" && !shown) throw new Error("DataForSEO: Google AI Mode gave no answer for this question.");
@@ -248,8 +251,8 @@ const priceOf = (model: string) => (isApp(model) ? APP_PRICE : GOOGLE_AI_PRICES[
 
 /* ---------- The queue ---------- */
 
-/** What a queued answer is charged, at posting: the apps' as measured in December 2026. */
-export const QUEUED_PRICES: Record<Kind, number> = { "chatgpt-app": 0.0012, "gemini-app": 0.0012, "google-ai-overview": 0.0012, "google-ai-mode": 0.0012 };
+/** What a queued answer is charged, at posting: as measured in December 2026. Loading the AI Overview adds half to a search. */
+export const QUEUED_PRICES: Record<Kind, number> = { "chatgpt-app": 0.0012, "gemini-app": 0.0012, "google-ai-overview": 0.0018, "google-ai-mode": 0.0012 };
 /** Not done yet: created, handed over, or in the queue. */
 const IN_QUEUE = new Set([20100, 40601, 40602]);
 /** The queue promises an answer within 45 minutes. */
