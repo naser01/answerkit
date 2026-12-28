@@ -6,18 +6,17 @@ import { loadPlan, rank, savePlan, schedule, WEEKDAYS, type Piece } from "../pla
 import { buildResearch, sitePages } from "../planning/research.ts";
 import { allPublished, loadPublish, publishPiece, PublishBlocked, recheckStatus, type PublishOptions, type Target } from "../publishing/publish.ts";
 import type { Fetcher } from "../site.ts";
-import { getSurface, runnableSurfaces, worstCaseFor } from "../surfaces.ts";
-import { extractionUsd } from "../pricing.ts";
-import { CheckBusy, spendOf, type CheckRecords } from "../tracking/store.ts";
+import { getSurface, runnableSurfaces } from "../surfaces.ts";
+import { CheckBusy, spendOf, type CheckRecords, type CheckRun } from "../tracking/store.ts";
 import { FileCheckStore } from "../tracking/file-store.ts";
 import { extractRoute } from "../tracking/mentions.ts";
 import { buildReport } from "../tracking/report.ts";
 import { reportHtml, reportMarkdown } from "../tracking/render.ts";
-import { ageInDays, allowance, askedQuestions, createRun, jobStates, localDay, mergeRun, monthStart, newCheckId, planFromWorkspace, processCheck, type Asker, type Extractor } from "../tracking/run.ts";
+import { ageInDays, allowance, askedQuestions, checksToCollect, createRun, jobStates, leastUsd, localDay, mergeRun, monthStart, newCheckId, planFromWorkspace, processCheck, settledJob, type Asker, type Extractor } from "../tracking/run.ts";
 import { readCheckPages } from "../tracking/cited-pages.ts";
 import { loadView } from "../tracking/view.ts";
 import type { Alert } from "../tracking/dashboard.ts";
-import { trackingGap } from "../tracking/pace.ts";
+import { trackingGap, trackingWindow } from "../tracking/pace.ts";
 import { fetchExtras } from "../addons/extras.ts";
 import { appendLog, FILES } from "../workspace/files.ts";
 import { parseLog } from "../workspace/formats.ts";
@@ -53,8 +52,10 @@ import { loggedSpend } from "./spending.ts";
    Running unattended. `answerkit run` is meant to be started once a
    day by a scheduler; it does whatever is due and nothing twice:
 
-     every day      finish a check that was cut off
-     tracking days  the weekly AI visibility check (default Monday)
+     every day      collect the answers an earlier check left in a
+                    provider's queue, and finish a check that was cut off
+     tracking days  the weekly AI visibility check (default Monday), or
+                    one at each of the day's `times`
      writing days   refresh the plan, gather research, write the pieces
                     due (through the API when no agent is present),
                     revise drafts from the owner's comments, and send
@@ -72,6 +73,8 @@ export type RunStep = {
   outcome: "done" | "skipped" | "stopped" | "failed";
   detail: string;
   spentUsd: number;
+  /** The check a "check" step worked on. */
+  check?: string;
   /** A check that finished: what its report raised (new since the previous check). */
   alerts?: Alert[];
 };
@@ -107,6 +110,12 @@ export type RunOptions = {
   envFile?: string | null;
   /** Ask at most this many buyer questions (the first ones not paused) in a check. */
   questions?: number;
+  /**
+   * How long a check waits for the answers it posted to a provider's queue
+   * (default 45 minutes, and never past `deadline`), and how often it looks.
+   * With 0 it posts and goes on: the next run collects them.
+   */
+  queue?: { waitMs?: number; pollMs?: number };
   /** Read at most this many new cited pages after a check (default 50; 0 reads none). */
   citedPages?: number;
   /**
@@ -186,6 +195,9 @@ function googleReady() {
 
 export { LOGGED_SPEND, loggedSpend, monthSpending, writingSpend } from "./spending.ts";
 
+/** A queue promises its answers within this. */
+const QUEUE_WAIT_MS = 45 * 60_000;
+
 /** Jobs a run already did today, so a second run the same day does nothing twice. */
 function doneToday(workspace: string, day: string) {
   let text = "";
@@ -203,37 +215,72 @@ function doneToday(workspace: string, day: string) {
 
 async function allRecords(store: FileCheckStore) {
   const out: CheckRecords[] = [];
-  for (const id of await store.listChecks()) out.push(await store.records(id));
+  for (const id of await store.listChecks()) out.push(await store.light(id));
   return out;
 }
 
-/** The weekly check: a new one on tracking days, or the one cut off this week finished. */
-async function runCheck(workspace: string, loaded: Workspace, startNew: boolean, options: RunOptions, now: Date, forRecheck = false): Promise<RunStep | null> {
+/**
+ * Before today's check: answers earlier checks left in a provider's queue
+ * are collected, each check its own step. Says whether the latest check,
+ * cut off this week, is to be gone on with whole (`resume`): on a tracking
+ * day that's instead of a new one, unless all it waits for is the queue's
+ * answers, or a check of its own was due since it started (`slot`: today,
+ * when tracking daily, or the time of day). Then what was asked is read
+ * and the rest is left, so every slot has the answers of its own day.
+ */
+async function finishEarlier(workspace: string, loaded: Workspace, options: RunOptions, now: Date, trackDay: boolean, slot: Date | null): Promise<{ steps: RunStep[]; resume: boolean }> {
+  const store = new FileCheckStore(workspace);
+  const id = (await store.listChecks()).at(-1);
+  const latest = id ? await store.loadCheck(id) : null;
+  const cutOff = latest && latest.status !== "done" && ageInDays(latest, now) < 7 ? { run: latest, states: jobStates(latest, await store.records(latest.id)) } : null;
+  const onlyWaiting = cutOff?.states.some((job) => job.state === "posted") && cutOff.states.every((job) => settledJob(job) || job.state === "posted");
+  const resume = Boolean(cutOff && (!trackDay || (!onlyWaiting && !(slot && Date.parse(cutOff.run.createdAt) < slot.getTime()))));
+  const earlier = (await checksToCollect(store)).map(({ run }) => run);
+  if (cutOff && !resume && !earlier.some((run) => run.id === cutOff.run.id) && cutOff.states.some((job) => job.state === "parse")) earlier.push(cutOff.run);
+  const steps: RunStep[] = [];
+  for (const run of earlier) if (!resume || run.id !== cutOff!.run.id) steps.push(await carryOut(workspace, loaded, store, run, options, now, true));
+  return { steps, resume };
+}
+
+/**
+ * The weekly check: a new one on tracking days, or the one cut off this
+ * week finished (`resume`). `windowStart`: with times of day, when this
+ * one's began; a check done since then is this one.
+ */
+async function runCheck(workspace: string, loaded: Workspace, startNew: boolean, options: RunOptions, now: Date, resume: boolean, forRecheck = false, windowStart: Date | null = null): Promise<RunStep | null> {
   const store = new FileCheckStore(workspace);
   const ids = await store.listChecks();
   const latest = ids.length ? await store.loadCheck(ids.at(-1)!) : null;
   const recent = latest && ageInDays(latest, now) < 7;
-  if (!startNew && !(recent && latest!.status !== "done")) return null;
+  if (!startNew && !resume) return null;
   // A tracking day starts a new check unless one finished in the last few days (say, run by hand on Friday),
   // fewer when the tracking days are closer than that (daily: only a check already today).
   // (A re-check that's due goes ahead anyway: the earlier check came before its date.)
-  if (startNew && !forRecheck && recent && latest!.status === "done" && ageInDays(latest!, now) < Math.min(4, trackingGap(loaded.settings.schedule.track))) return { job: "check", outcome: "skipped", detail: `a check finished ${latest!.id} is recent enough`, spentUsd: 0 };
+  const enough = windowStart ? Boolean(latest && Date.parse(latest.createdAt) >= windowStart.getTime()) : Boolean(recent && ageInDays(latest!, now) < Math.min(4, trackingGap(loaded.settings.schedule.track)));
+  if (startNew && !forRecheck && enough && latest!.status === "done") return { job: "check", outcome: "skipped", detail: `a check finished ${latest!.id} is recent enough`, spentUsd: 0 };
   if (!loaded.profile.name || !askedQuestions(loaded).length || !loaded.settings.assistants.length) {
     return { job: "check", outcome: "skipped", detail: "the brand files aren't ready (a name, questions not paused and assistants are needed)", spentUsd: 0 };
   }
 
   const planned = planFromWorkspace(loaded, { questions: options.questions });
-  const resume = recent && latest!.status !== "done";
   const run = resume ? mergeRun(latest!, planned, await store.records(latest!.id)) : createRun({ id: newCheckId(ids, now), ...planned, now });
-  const records = resume ? await store.records(run.id) : { calls: [], answers: [], extractions: [], failures: [], damaged: 0 };
+  return carryOut(workspace, loaded, store, run, options, now);
+}
+
+/** Works on one check within the caps, then writes its report. `settle`: only finish what was already asked (processCheck). */
+async function carryOut(workspace: string, loaded: Workspace, store: FileCheckStore, run: CheckRun, options: RunOptions, now: Date, settle = false): Promise<RunStep> {
+  const records = await store.records(run.id);
   const inPlan = [...new Set(run.plan.map((item) => item.surface))];
   const { surfaces } = options.ask ? { surfaces: inPlan.map((key) => getSurface(key)) } : await runnableSurfaces(inPlan);
   if (!options.extract && !extractRoute(run.extractModel)) return { job: "check", outcome: "skipped", detail: "no OpenAI or OpenRouter key in .env", spentUsd: 0 };
   if (!surfaces.length) return { job: "check", outcome: "skipped", detail: "no assistant can be asked (keys or credit)", spentUsd: 0 };
   const budget = allowance({ caps: loaded.settings.caps, check: records, all: await allRecords(store), now, otherMonthUsd: loggedSpend(workspace, monthStart(now)) });
-  const open = jobStates(run, records).filter((job) => job.state !== "done");
-  const cheapest = Math.min(...open.map((job) => (job.state === "todo" ? worstCaseFor(getSurface(job.surface), job.ceiling) : 0) + extractionUsd(run.extractModel, "worst")));
-  if (open.length && budget.usd < cheapest) return { job: "check", outcome: "stopped", detail: `the ${budget.limit === "check" ? "per-check" : "monthly"} cap is reached`, spentUsd: 0 };
+  const states = jobStates(run, records);
+  const open = states.filter((job) => !settledJob(job));
+  const waiting = open.filter((job) => job.state === "posted");
+  if (open.length && !waiting.length && budget.answers && budget.answers.left < 1 && open.every((job) => job.state === "todo")) return { job: "check", outcome: "stopped", detail: `this month's ceiling on answers is reached (${budget.answers.used} of ${budget.answers.cap})`, spentUsd: 0 };
+  // Answers waiting in a queue are paid for: they're collected and stored whatever is left, and read when there's room.
+  if (open.length && !waiting.length && budget.usd < leastUsd(open, run.extractModel, { queued: !options.ask })) return { job: "check", outcome: "stopped", detail: `the ${budget.limit === "check" ? "per-check" : "monthly"} cap is reached`, spentUsd: 0 };
 
   await store.saveCheck(run);
   let release: () => Promise<void>;
@@ -250,6 +297,10 @@ async function runCheck(workspace: string, loaded: Workspace, startNew: boolean,
       only: surfaces.map((surface) => surface.key),
       ask: options.ask,
       extract: options.extract,
+      ...(budget.answers ? { answersLeft: budget.answers.left } : {}),
+      ...(settle
+        ? { settle }
+        : { queue: { ...options.queue, waitMs: Math.max(0, Math.min(options.queue?.waitMs ?? QUEUE_WAIT_MS, msLeft(options.deadline) - AUDIT_MARGIN_MS)) } }),
       log: options.log,
       now: () => options.now ?? new Date(),
       onProgress: (done, total) => options.onProgress?.({ job: "check", done, total }),
@@ -282,8 +333,9 @@ async function runCheck(workspace: string, loaded: Workspace, startNew: boolean,
   return {
     job: "check",
     outcome: result.status === "done" ? "done" : result.status === "failed" ? "failed" : "stopped",
-    detail: `check ${run.id}: ${result.asked} asked, ${result.remaining} left${result.reason ? `; ${result.reason}` : ""}`,
+    detail: `check ${run.id}: ${result.asked} ${settle ? "collected" : "asked"}, ${result.remaining} left${result.reason ? `; ${result.reason}` : ""}`,
     spentUsd: result.spentUsd,
+    check: run.id,
     ...(alerts.length ? { alerts } : {}),
   };
 }
@@ -411,7 +463,7 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
   const due = dueIds.map((id) => plan.pieces.find((piece) => piece.id === id)).filter((piece): piece is Piece => piece?.status === "writing" && !fs.existsSync(draftOf(piece.id)));
   const report = plan.basedOn.check ? await (async () => {
     const run = await store.loadCheck(plan.basedOn.check!).catch(() => null);
-    return run ? buildReport(run, await store.records(run.id)) : null;
+    return run ? buildReport(run, await store.light(run.id)) : null;
   })() : null;
 
   for (const piece of due) {
@@ -520,12 +572,21 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
   // With `rechecks` in `track`, a check also runs on days a published piece's re-check is due.
   const wants = (part: RunPart) => !options.only || options.only.includes(part);
   if (wants("track")) {
-    const recheckDue = schedule.track.includes("rechecks") && !done.has("track") && (await recheckStatus(workspace, now)).some((item) => item.state === "due");
-    const trackDay = (schedule.track.includes(weekday) || recheckDue) && !done.has("track");
+    // With times of day, each is a check of its own, done once; before the first, none is due.
+    const window = schedule.times ? trackingWindow(schedule.times, now) : null;
+    const trackJob = window ? `track@${window.time}` : "track";
+    const trackOpen = !done.has(trackJob) && (window !== null || !schedule.times);
+    // A check whose answers are still to come may be the one a re-check waits for: it's collected before another starts.
+    const recheckDue = schedule.track.includes("rechecks") && trackOpen && !(await checksToCollect(new FileCheckStore(workspace))).length && (await recheckStatus(workspace, now)).some((item) => item.state === "due");
+    const trackDay = (schedule.track.includes(weekday) || recheckDue) && trackOpen;
     try {
-      const check = await runCheck(workspace, loaded, trackDay, options, now, recheckDue && !schedule.track.includes(weekday));
+      // Yesterday's answers first. On a day with no new check, this week's is gone on with whole.
+      const slot = window?.start ?? (trackingGap(schedule.track) === 1 ? new Date(now.getFullYear(), now.getMonth(), now.getDate()) : null);
+      const earlier = await finishEarlier(workspace, loaded, options, now, trackDay, slot);
+      steps.push(...earlier.steps);
+      const check = await runCheck(workspace, loaded, trackDay, options, now, earlier.resume, recheckDue && !schedule.track.includes(weekday), window?.start ?? null);
       if (check) steps.push(check);
-      if (trackDay && check?.outcome !== "failed") jobs.push("track");
+      if (trackDay && check?.outcome !== "failed") jobs.push(trackJob);
     } catch (error) {
       steps.push(failed("check", error));
     }

@@ -3,7 +3,7 @@ import { widen, type Unit } from "./margins.ts";
 import type { Market } from "../providers/types.ts";
 import { seriesKey } from "../workspace/question-id.ts";
 import { nameKey } from "./mentions.ts";
-import { recordsByJob, type CheckRecords, type CheckRun, type CheckStore, type MentionRecord } from "./store.ts";
+import { lightRecords, recordsByJob, stillWaiting, type CheckRecords, type CheckRun, type CheckStore, type MentionRecord } from "./store.ts";
 
 /* ---------------------------------------------------------------
    The report maths: everything the report shows, computed from one
@@ -206,7 +206,9 @@ export function buildReport(run: CheckRun, records: CheckRecords, options: { mod
       position,
       recommended: recommendedNames(answerMentions),
       citations: answerCitations,
-      text: row.answer.text ?? "",
+      get text() {
+        return row.answer.text ?? "";
+      },
     });
     questions.set(row.question.id, question);
   }
@@ -253,7 +255,7 @@ export function buildReport(run: CheckRun, records: CheckRecords, options: { mod
 
 export async function loadReport(store: CheckStore, id: string): Promise<Report | null> {
   const run = await store.loadCheck(id);
-  return run ? buildReport(run, await store.records(id)) : null;
+  return run ? buildReport(run, await lightRecords(store, id)) : null;
 }
 
 /** One check on the trend line: how often you were named, overall and per assistant. */
@@ -288,14 +290,15 @@ export function trendPoint(run: CheckRun, records: CheckRecords, options: { mode
   return point;
 }
 
-/** Every check with counted answers, oldest first; all of them counting the latest one's way of asking. */
+/** Every check with counted answers and none still to come from a queue, oldest first; all of them counting the latest one's way of asking. */
 export async function loadTrend(store: CheckStore): Promise<TrendPoint[]> {
   const points: TrendPoint[] = [];
   let mode: Mode | undefined;
   for (const id of [...(await store.listChecks())].reverse()) {
     const run = await store.loadCheck(id);
     if (!run) continue;
-    const records = await store.records(id);
+    const records = await lightRecords(store, id);
+    if (stillWaiting(run, records)) continue;
     const point = trendPoint(run, records, { mode });
     if (!point) continue;
     mode ??= headlineMode(countedRows(run, records).map((row) => row.answer.surface));

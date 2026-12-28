@@ -50,7 +50,7 @@ above; add one only if you already have it or want what it adds.
 | What | Who charges | Typically |
 |---|---|---|
 | The AI visibility check (`check --yes`) | OpenAI and OpenRouter | About $0.02 an answer. Ten questions on two assistants, twice each, is 40 answers, about $0.80. |
-| Optional: the ChatGPT or Gemini app, Google's AI Overviews or AI Mode in a check (`chatgpt-app`, `gemini-app`, `google-ai-overview`, `google-ai-mode`) | DataForSEO | About $0.004 a question, about a sixth of a ChatGPT answer |
+| Optional: the ChatGPT or Gemini app, Google's AI Overviews or AI Mode in a check (`chatgpt-app`, `gemini-app`, `google-ai-overview`, `google-ai-mode`) | DataForSEO | About $0.0012 a question through its queue, the default; about $0.004 asked at once (`check --live`) |
 | Finding brands in each answer | OpenAI or OpenRouter | About $0.001 an answer, included in the quote |
 | Writing a page through the API (`run`, when no agent is present) | OpenAI or OpenRouter | About $0.04 a draft; at most about $0.55 with two revisions |
 | New topics for the plan (`topics --yes`, or by itself on a schedule) | OpenAI or OpenRouter: the writing model picks from the candidates | A few cents a round with the default writing model; nothing with rules |
@@ -66,6 +66,14 @@ month.
 
 ## Keeping it low
 
+- Leave the apps' and Google's questions to the queue. They're posted
+  first, the other assistants are asked meanwhile, and the answers are
+  collected when they're ready, usually within a quarter of an hour. A
+  check cut off while they wait loses nothing: the next check or run
+  collects them, and a question is never posted or paid for twice.
+- Set a ceiling on answers as well as on dollars, with
+  `answers_per_month` under `caps:`. A check stops before it would send
+  more.
 - Start with one or two assistants and one answer per question
   (`answers_per_question: 1`); add more once the questions are right.
 - Ask 10 to 15 good questions rather than 50 loose ones.

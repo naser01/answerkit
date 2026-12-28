@@ -5,7 +5,7 @@ import path from "node:path";
 import { after, afterEach, describe, test } from "node:test";
 import { runDoctor } from "../src/doctor.ts";
 import { askGoogle, NO_AI_OVERVIEW } from "../src/providers/dataforseo.ts";
-import { askOn, isAvailable, keyNameFor, SURFACES, typicalFor, worstCaseFor } from "../src/surfaces.ts";
+import { askOn, isAvailable, keyNameFor, queueOf, SURFACES, typicalFor, worstCaseFor } from "../src/surfaces.ts";
 import { FileCheckStore } from "../src/tracking/file-store.ts";
 import { reportMarkdown } from "../src/tracking/render.ts";
 import { createRun, planFromWorkspace, processCheck } from "../src/tracking/run.ts";
@@ -37,6 +37,37 @@ function reply(answer: boolean, cost = 0.004) {
 }
 
 describe("Google's AI answers through DataForSEO", () => {
+  test("through the queue: the same question and the same answer as asked at once, % and + kept", async () => {
+    const question = "Which tool takes 20% less time, a+b?";
+    for (const kind of ["google-ai-overview", "google-ai-mode"] as const) {
+      const sent: { path: string; body?: Record<string, unknown>[] }[] = [];
+      globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+        const at = String(url).replace("https://api.dataforseo.com/v3/", "");
+        sent.push({ path: at, ...(init.body ? { body: JSON.parse(String(init.body)) } : {}) });
+        if (at.endsWith("task_post")) return json({ status_code: 20000, tasks: [{ id: "t1", status_code: 20100, cost: 0.0012, data: { tag: "ref1" } }] });
+        if (at.endsWith("tasks_ready")) return json({ status_code: 20000, tasks: [{ status_code: 20000, result: [{ id: "t1", tag: "ref1" }] }] });
+        return reply(true, 0);
+      }) as typeof fetch;
+      Object.assign(process.env, { DATAFORSEO_LOGIN: "l", DATAFORSEO_PASSWORD: "p" });
+      const surface = SURFACES[kind];
+      const queue = queueOf(surface)!;
+      const [posted] = await queue.post(surface, [{ ref: "ref1", question, market: null }]);
+      assert.ok(!(posted instanceof Error));
+      const base = `serp/google/${kind === "google-ai-mode" ? "ai_mode" : "organic"}`;
+      assert.equal(sent[0].path, `${base}/task_post`);
+      const { tag, priority, ...task } = sent[0].body![0];
+      assert.deepEqual([tag, priority, task.keyword], ["ref1", 1, "Which tool takes 20%25 less time, a%2Bb?"]);
+      const live = await askGoogle(kind, question, { login: "l", password: "p" });
+      const asked = sent.at(-1)!;
+      assert.equal(asked.path, `${base}/live/advanced`);
+      assert.deepEqual(asked.body![0], task, "the same task either way");
+      const [got] = await queue.collect(surface, [{ ref: "ref1", task: "t1", question, look: true }]);
+      const { answer } = got as { answer: typeof live };
+      assert.equal(answer.text, live.text);
+      assert.deepEqual(answer.citations, live.citations);
+    }
+  });
+
   test("AI Mode: the answer's text and its references, from where the check says", async () => {
     const requests: { url: string; body: Record<string, unknown>[] }[] = [];
     const result = await askGoogle("google-ai-mode", "Which bookkeeping service suits an online shop?", {

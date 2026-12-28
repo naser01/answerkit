@@ -179,7 +179,7 @@ export async function revisePiece(
   const since = monthStart(now);
   const store = new FileCheckStore(workspace);
   let checksThisMonth = 0;
-  for (const check of await store.listChecks()) checksThisMonth += spendOf(await store.records(check), since).total;
+  for (const check of await store.listChecks()) checksThisMonth += spendOf(await store.light(check), since).total;
   const loggedBefore = loggedSpend(workspace, since);
   const cap = () => {
     const thisRun = loggedSpend(workspace, since) - loggedBefore;

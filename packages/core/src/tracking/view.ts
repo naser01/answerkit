@@ -124,7 +124,9 @@ function latestCrawlers(workspace: string): CrawlerReport | null {
 export async function loadView(store: FileCheckStore, id: string, now = new Date(), options: ReportOptions = {}): Promise<ReportView | null> {
   const run = await store.loadCheck(id);
   if (!run) return null;
-  const records = await store.records(id);
+  const inputs = workspaceInputs(store.workspace, now);
+  // Compact rows: an answer's text is read only where it's shown.
+  const records = await store.light(id, inputs.brands);
   const report = buildReport(run, records, options.mode ? { mode: options.mode } : {});
   // Everything it's compared with counts the same way of asking.
   const mode = options.mode ?? reportMode(report);
@@ -141,7 +143,7 @@ export async function loadView(store: FileCheckStore, id: string, now = new Date
   for (const other of ids) {
     const otherRun = other === id ? run : await store.loadCheck(other);
     if (!otherRun) continue;
-    const otherRecords = other === id ? records : await store.records(other);
+    const otherRecords = other === id ? records : await store.light(other, inputs.brands);
     const point = trendPoint(otherRun, otherRecords, { mode });
     if (point) trend.push(point);
     const inPeriod = Date.parse(otherRun.createdAt) > periodStart;
@@ -172,7 +174,7 @@ export async function loadView(store: FileCheckStore, id: string, now = new Date
     language: options.language ?? null,
     mode: options.mode ?? null,
     now,
-    ...workspaceInputs(workspace, now),
+    ...inputs,
     commands: options.commands !== false,
     plan: attempt(() => loadPlan(workspace), null),
     fixes: fixes.fixes,
@@ -203,13 +205,13 @@ export async function loadView(store: FileCheckStore, id: string, now = new Date
 
 /** Every answer in the report's period, one row each (for the CSV). */
 export async function loadAnswerRows(store: FileCheckStore, id: string, options: ReportOptions = {}): Promise<AnswerRow[]> {
+  const { questionTags, brands } = workspaceInputs(store.workspace, new Date());
   const checks: DashboardCheck[] = [];
   for (const other of await store.listChecks()) {
     const run = await store.loadCheck(other);
-    if (run) checks.push({ run, records: await store.records(other), statements: null });
+    if (run) checks.push({ run, records: await store.light(other, brands), statements: null });
     if (other === id) break;
   }
   if (!checks.some((check) => check.run.id === id)) return [];
-  const tags = workspaceInputs(store.workspace, new Date()).questionTags;
-  return answerRows({ id, checks, days: options.days, assistant: options.assistant ?? null, intent: options.intent ?? null, topic: options.topic ?? null, tag: options.tag ?? null, country: options.country ?? null, language: options.language ?? null, questionTags: tags, now: new Date() });
+  return answerRows({ id, checks, days: options.days, assistant: options.assistant ?? null, intent: options.intent ?? null, topic: options.topic ?? null, tag: options.tag ?? null, country: options.country ?? null, language: options.language ?? null, questionTags, now: new Date() });
 }

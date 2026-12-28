@@ -42,6 +42,7 @@ answers_per_question: 2
 caps:
   per_run_usd: 2
   per_month_usd: 10
+  # answers_per_month: 1000    # and no more answers than this in a month, whatever they cost
 
 # Optional: where the questions are asked from, so answers are the ones a
 # buyer there would get. ChatGPT, Perplexity and Claude search as if from
@@ -135,6 +136,7 @@ content:
 # The only step it leaves to you is approving drafts.
 schedule:
   track: [monday]             # the AI visibility check; daily costs more: npx answerkit schedule --track daily
+  # times: ["07:00", "19:00"] # several checks on a tracking day, one at each time
   write: [monday, thursday]   # plan, research, write due pieces, send approved ones
   writer_model: gpt-5.6-terra # writes when no agent is present; none leaves writing to your agent
   publish: [document]         # where approved pieces go as drafts: repo, wordpress, webflow, document

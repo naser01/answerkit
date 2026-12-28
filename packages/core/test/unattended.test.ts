@@ -404,6 +404,33 @@ describe("the schedule settings and the schedulers", () => {
     assert.match(linux.remove[0][2], /grep -v '# answerkit:answerkit-site-[0-9a-f]{6}'/);
   });
 
+  test("several times of day: a start at each, on every scheduler", () => {
+    const dir = "/home/owner/site/answerkit";
+    const command = { program: "/usr/bin/node", args: ["run"] };
+    const at = ["07:00", "19:30"];
+    assert.equal(localSchedule(dir, command, at, "windows").files[1].text.match(/<CalendarTrigger><StartBoundary>2026-01-01T(07:00|19:30):00</g)!.length, 2);
+    assert.match(localSchedule(dir, command, at, "macos").files[0].text, /<key>StartCalendarInterval<\/key><array><dict>.*<integer>7<.*<\/dict><dict>.*<integer>19<.*<integer>30<.*<\/dict><\/array>/);
+    const lines = localSchedule(dir, command, at, "linux").install[0][2];
+    assert.match(lines, /echo "0 7 \* \* \* cd [^"]*"; echo "30 19 \* \* \* cd [^"]*"\) \| crontab -$/);
+    const workflow = githubWorkflow("answerkit", "1.0.0", at);
+    assert.match(workflow, /- cron: "0 7 \* \* \*".*\n\s+- cron: "30 19 \* \* \*"/);
+    assert.match(workflow, /DATAFORSEO_PASSWORD: \$\{\{ secrets\.DATAFORSEO_PASSWORD \}\}/);
+  });
+
+  test("times and the ceiling on answers in answerkit.yaml: read, or said to be wrong", () => {
+    const read = (text: string) => parseSettings(`format: 1\n${text}`);
+    assert.deepEqual(read('schedule:\n  times: ["19:00", 7:00, "07:00"]\n').value.schedule.times, ["07:00", "19:00"]);
+    assert.equal("times" in read("schedule:\n  track: daily\n").value.schedule, false);
+    const wrong = read('schedule:\n  times: ["25:00", noon]\n');
+    assert.equal(wrong.value.schedule.times, undefined);
+    assert.equal(wrong.issues.filter((issue) => /isn't a time of day/.test(issue.message)).length, 2);
+    assert.equal(read("caps:\n  answers_per_month: 1000\n").value.caps.answersPerMonth, 1000);
+    assert.equal("answersPerMonth" in read("caps:\n  per_run_usd: 1\n").value.caps, false);
+    const unclear = read("caps:\n  answers_per_month: lots\n");
+    assert.equal(unclear.value.caps.answersPerMonth, 0, "a ceiling that can't be read stops rather than lifts");
+    assert.ok(unclear.issues.some((issue) => issue.level === "problem"));
+  });
+
   test("the command: npx with a pinned version from the npx cache, otherwise this Node and script", () => {
     assert.deepEqual(runCommand("/w", "0.8.0", "/home/o/.npm/_npx/abc/node_modules/answerkit/dist/index.js", "/usr/bin/node").args.slice(0, 3), ["--yes", "answerkit@0.8.0", "run"]);
     assert.equal(runCommand("/w", "0.8.0", "/usr/lib/node_modules/answerkit/dist/index.js", "/usr/bin/node").program, "/usr/bin/node");

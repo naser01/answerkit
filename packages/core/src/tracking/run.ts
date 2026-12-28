@@ -3,7 +3,7 @@ import { checkingUsd, extractionUsd } from "../pricing.ts";
 import type { AskResult, Market } from "../providers/types.ts";
 import { NO_AI_OVERVIEW } from "../providers/dataforseo.ts";
 import type { GoogleLocale, PriceCeiling } from "../providers/types.ts";
-import { askedFrom, askOn, getSurface, surfaceOf, typicalFor, worstCaseFor, type Surface } from "../surfaces.ts";
+import { askedFrom, askOn, getSurface, NotSent, queueOf, surfaceOf, typicalFor, worstCaseFor, type AskedFrom, type Surface } from "../surfaces.ts";
 import type { Workspace } from "../workspace/load.ts";
 import { questionIdOf, seriesKey } from "../workspace/question-id.ts";
 
@@ -27,15 +27,19 @@ import { nameMatches } from "./names.ts";
 import {
   CHECK_FORMAT,
   jobKey,
+  outstanding,
   recordsByJob,
   spendOf,
   type CheckQuestion,
+  type CallRecord,
   type CheckRecords,
   type CheckRun,
   type CheckStore,
   type ExtractionRecord,
   type MentionRecord,
+  type Outstanding,
   type PlanItem,
+  type PostedRecord,
   type Stage,
 } from "./store.ts";
 
@@ -48,12 +52,20 @@ import {
    check can be cut off at any moment (a crash, Ctrl-C, the cap) and
    resumed without asking anything twice.
 
+   An assistant whose provider has a queue can be asked through it, for
+   less: its questions are posted first, the others asked meanwhile, and
+   the answers collected as they come, by this run or a later one.
+
    Rewritten from the Growth Avenue engine's run queue for the
    CheckStore interface.
    --------------------------------------------------------------- */
 
 /** Within this many days, `check` adds to the latest check instead of starting a new one. */
 export const REUSE_DAYS = 7;
+/** A posting nobody confirmed, not listed as ready this long after it, never arrived. */
+const LOST_MS = 3600_000;
+/** How often a waiting run looks for answers. */
+const POLL_MS = 30_000;
 /** Tries per job in one run of the queue (each provider call also retries on its own). */
 const MAX_TRIES = 3;
 
@@ -196,7 +208,14 @@ export const changedSince = (run: Pick<CheckRun, "questions">, planned: { questi
   planned.questions.filter((question) => run.questions.some((known) => known.id === question.id && seriesKey(known) !== seriesKey(question)));
 
 export type Job = { job: string; question: CheckQuestion; surface: string; attempt: number; ceiling?: PriceCeiling };
-export type JobState = Job & { state: "todo" | "parse" | "done" };
+/**
+ * todo: to ask. posted: in a provider's queue, its answer still to come.
+ * parse: answered, its brands still to be found. done: both. failed: the
+ * answer never came and isn't asked for again.
+ */
+export type JobState = Job & { state: "todo" | "posted" | "parse" | "done" | "failed" };
+/** Nothing is left to do for it. */
+export const settledJob = (job: Pick<JobState, "state">) => job.state === "done" || job.state === "failed";
 
 /** Every job in the plan, attempt by attempt (so a check cut short covers every question once first). */
 export function jobsOf(run: CheckRun): Job[] {
@@ -214,12 +233,14 @@ export function jobsOf(run: CheckRun): Job[] {
   return jobs;
 }
 
-/** Where each job stands: still to ask, asked but not yet parsed, or done. */
+/** Where each job stands. */
 export function jobStates(run: CheckRun, records: CheckRecords): JobState[] {
   const { answers, extractions } = recordsByJob(records);
+  const waiting = outstanding(records);
+  const never = new Set(records.failures.filter((failure) => failure.final).map((failure) => failure.job));
   return jobsOf(run).map((job) => ({
     ...job,
-    state: !answers.has(job.job) ? "todo" : extractions.has(job.job) ? "done" : "parse",
+    state: answers.has(job.job) ? (extractions.has(job.job) ? "done" : "parse") : waiting.has(job.job) ? "posted" : never.has(job.job) ? "failed" : "todo",
   }));
 }
 
@@ -255,15 +276,21 @@ export type Quote = {
   toAsk: number;
   /** Answers stored but not yet parsed. */
   toParse: number;
+  /** Questions already posted and paid for, whose answers are still to be collected; missing when there are none. */
+  toCollect?: number;
   /** About what the remaining work usually costs. */
   typicalUsd: number;
   /** The most it could cost, by the deliberately high per-call guesses the cap uses. */
   maxUsd: number;
-  perAssistant: { surface: string; assistant: string; toAsk: number; typicalUsd: number; maxUsd: number; measured: boolean }[];
+  perAssistant: { surface: string; assistant: string; toAsk: number; typicalUsd: number; maxUsd: number; measured: boolean; queued?: true }[];
 };
 
-/** Prices the work a check has left, from list prices or, better, what earlier answers cost. */
-export function quoteJobs(states: JobState[], extractModel: string, history: CostHistory = new Map()): Quote {
+/**
+ * Prices the work a check has left, from list prices or, better, what
+ * earlier answers cost. `queued`: assistants with a queue are asked
+ * through it, at its price.
+ */
+export function quoteJobs(states: JobState[], extractModel: string, history: CostHistory = new Map(), options: { queued?: boolean } = {}): Quote {
   const extractTypical = history.extractUsd ?? extractionUsd(extractModel, "typical");
   const extractMax = extractionUsd(extractModel, "worst");
   const perAssistant = new Map<string, Quote["perAssistant"][number]>();
@@ -271,19 +298,23 @@ export function quoteJobs(states: JobState[], extractModel: string, history: Cos
   let maxUsd = 0;
   let toAsk = 0;
   let toParse = 0;
+  let toCollect = 0;
   for (const job of states) {
-    if (job.state === "done") continue;
-    if (job.state === "parse") {
-      toParse += 1;
+    if (settledJob(job)) continue;
+    if (job.state === "parse" || job.state === "posted") {
+      if (job.state === "parse") toParse += 1;
+      else toCollect += 1;
       typicalUsd += extractTypical;
       maxUsd += extractMax;
       continue;
     }
     toAsk += 1;
     const surface = getSurface(job.surface);
-    const measured = history.get(job.surface);
-    const typical = (measured?.answers ? measured.totalUsd / measured.answers : typicalFor(surface, job.ceiling)) + extractTypical;
-    const most = worstCaseFor(surface, job.ceiling) + extractMax;
+    const queue = options.queued ? queueOf(surface) : null;
+    // A queue's price is a flat one, and earlier answers may have been asked at once, for more.
+    const measured = queue ? undefined : history.get(job.surface);
+    const typical = (queue ? queue.typicalUsd(surface) : measured?.answers ? measured.totalUsd / measured.answers : typicalFor(surface, job.ceiling)) + extractTypical;
+    const most = (queue ? queue.worstUsd(surface) : worstCaseFor(surface, job.ceiling)) + extractMax;
     typicalUsd += typical;
     maxUsd += most;
     const entry = perAssistant.get(job.surface) ?? {
@@ -293,6 +324,7 @@ export function quoteJobs(states: JobState[], extractModel: string, history: Cos
       typicalUsd: 0,
       maxUsd: 0,
       measured: Boolean(measured?.answers),
+      ...(queue ? { queued: true as const } : {}),
     };
     entry.toAsk += 1;
     entry.typicalUsd += typical;
@@ -304,10 +336,36 @@ export function quoteJobs(states: JobState[], extractModel: string, history: Cos
     done: states.filter((job) => job.state === "done").length,
     toAsk,
     toParse,
+    ...(toCollect ? { toCollect } : {}),
     typicalUsd,
     maxUsd,
     perAssistant: [...perAssistant.values()],
   };
+}
+
+/** The most the cheapest thing left to do could cost: with less than this to spend, there's no point in starting. */
+export function leastUsd(states: JobState[], extractModel: string, options: { queued?: boolean } = {}) {
+  const reading = extractionUsd(extractModel, "worst");
+  return Math.min(
+    ...states.filter((job) => !settledJob(job)).map((job) => {
+      if (job.state !== "todo") return reading;
+      const surface = getSurface(job.surface);
+      const queue = options.queued ? queueOf(surface) : null;
+      return (queue ? queue.worstUsd(surface) : worstCaseFor(surface, job.ceiling)) + reading;
+    }),
+  );
+}
+
+/** The checks with questions still out in a queue, oldest first: what a run collects before anything else. */
+export async function checksToCollect(store: CheckStore): Promise<{ run: CheckRun; states: JobState[] }[]> {
+  const found: { run: CheckRun; states: JobState[] }[] = [];
+  for (const id of await store.listChecks()) {
+    const run = await store.loadCheck(id);
+    if (!run || run.status === "done") continue;
+    const states = jobStates(run, await store.records(id));
+    if (states.some((job) => job.state === "posted")) found.push({ run, states });
+  }
+  return found;
 }
 
 /** The start of the calendar month (UTC) that `now` is in: the monthly cap resets then. */
@@ -322,11 +380,20 @@ export type Allowance = {
   month: { capUsd: number; spentUsd: number };
   /** Which cap is the tighter one. */
   limit: "check" | "month";
+  /** The month's ceiling on answers, when one is set: how many were asked, those still in a queue included. */
+  answers?: { cap: number; used: number; left: number };
 };
+
+/** Answers asked since a date: those stored, and paid calls for one that aren't settled (a queue's, or a run cut off). */
+export function answersSince(records: CheckRecords, since: Date) {
+  const settled = new Set([...records.answers, ...records.failures.filter((failure) => !failure.charged)].map((record) => record.call));
+  const from = since.getTime();
+  return records.answers.filter((answer) => Date.parse(answer.at) >= from).length + records.calls.filter((call) => call.stage === "answer" && !settled.has(call.call) && Date.parse(call.at) >= from).length;
+}
 
 /** How much a run may spend: the lower of what is left of the per-check cap and of the month's cap. */
 export function allowance(params: {
-  caps: { perRunUsd: number; perMonthUsd: number };
+  caps: { perRunUsd: number; perMonthUsd: number; answersPerMonth?: number };
   check: CheckRecords;
   all: CheckRecords[];
   now?: Date;
@@ -338,11 +405,14 @@ export function allowance(params: {
   const monthSpent = params.all.reduce((sum, records) => sum + spendOf(records, since).total, 0) + (params.otherMonthUsd ?? 0);
   const leftCheck = Math.max(0, params.caps.perRunUsd - checkSpent);
   const leftMonth = Math.max(0, params.caps.perMonthUsd - monthSpent);
+  const cap = params.caps.answersPerMonth;
+  const used = cap === undefined ? 0 : params.all.reduce((sum, records) => sum + answersSince(records, since), 0);
   return {
     usd: Math.min(leftCheck, leftMonth),
     check: { capUsd: params.caps.perRunUsd, spentUsd: checkSpent },
     month: { capUsd: params.caps.perMonthUsd, spentUsd: monthSpent },
     limit: leftCheck <= leftMonth ? "check" : "month",
+    ...(cap === undefined ? {} : { answers: { cap, used, left: Math.max(0, cap - used) } }),
   };
 }
 
@@ -468,6 +538,22 @@ export type ProcessOptions = {
   /** Only ask these assistants (surface keys); the others' jobs wait for a later run. */
   only?: string[];
   concurrency?: number;
+  /** How many more answers may be asked (allowance().answers.left); no limit when left out. */
+  answersLeft?: number;
+  /**
+   * Asks the assistants whose provider has a queue through it. The run then
+   * waits up to `waitMs` for the answers (default: none), looking every
+   * `pollMs`; what hasn't come by then, a later run collects. Left out,
+   * nothing is posted; answers posted before are still collected.
+   */
+  queue?: { waitMs?: number; pollMs?: number };
+  /**
+   * Only finishes what was already asked: collects what was posted, finds
+   * the brands in it, and asks nothing new. What can't be collected any
+   * more is a failure for good: asking it today would file today's answer
+   * under another day.
+   */
+  settle?: boolean;
   /** Stop starting new jobs when this fires; calls in progress finish and are stored. */
   signal?: AbortSignal;
   /** Stop starting new jobs after this many milliseconds. */
@@ -493,6 +579,8 @@ export type ProcessResult = {
   /** Spent in this run, including calls whose cost wasn't recorded. */
   spentUsd: number;
   remaining: number;
+  /** Of those remaining, questions posted to a queue whose answers a later run collects; missing when there are none. */
+  posted?: number;
 };
 
 const callId = () => randomBytes(6).toString("hex");
@@ -529,16 +617,35 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
   // Parse what was asked but not parsed first, then ask the rest.
   const states = jobStates(run, startRecords);
   const allowed = (job: JobState) => job.state === "parse" || !options.only || options.only.includes(job.surface);
-  const queue: (JobState & { tries: number })[] = [
-    ...states.filter((job) => job.state === "parse"),
-    ...states.filter((job) => job.state === "todo" && allowed(job)),
-  ].map((job) => ({ ...job, tries: 0 }));
-  const waiting = new Set(states.filter((job) => !allowed(job)).map((job) => job.surface));
+  type Work = JobState & { tries: number };
+  const queueFor = (job: Job) => {
+    const surface = surfaceOf(job.surface);
+    return surface && store.addPosted ? queueOf(surface) : null;
+  };
+  const toAsk = options.settle ? [] : states.filter((job) => job.state === "todo" && allowed(job)).map((job): Work => ({ ...job, tries: 0 }));
+  const posting = (job: Job) => Boolean(options.queue && !options.ask && queueFor(job));
+  const queue: Work[] = [...states.filter((job) => job.state === "parse").map((job) => ({ ...job, tries: 0 })), ...toAsk.filter((job) => !posting(job))];
+  // Asked through a provider's queue: to post, and posted but not answered (by this run or one before).
+  const toPost = toAsk.filter(posting);
+  type Out = Outstanding & { job: Work; held: number; earlier: boolean; looked: boolean };
+  const out = new Map<string, Out>();
+  const startWaiting = outstanding(startRecords);
+  for (const job of states) {
+    const known = job.state === "posted" && startWaiting.get(job.job);
+    if (known) out.set(known.call.call, { ...known, job: { ...job, tries: 1 }, held: extractMax, earlier: true, looked: false });
+  }
+  const waiting = new Set(states.filter((job) => !settledJob(job) && job.state !== "posted" && !allowed(job)).map((job) => job.surface));
   let finished = states.filter((job) => job.state === "done").length;
   options.onProgress?.(finished, states.length);
 
   let spent = 0;
-  let reserved = 0;
+  // Answers collected for calls an earlier run made: their most is in the caps' sums already, and is given back once the real cost is known.
+  let credit = 0;
+  let reserved = [...out.values()].reduce((sum, item) => sum + item.held, 0);
+  // Something didn't fit the budget, but may once what's out in a queue has settled.
+  let blocked = false;
+  let answersLeft = options.answersLeft ?? Infinity;
+  let answersStop = false;
   // Jobs being worked on right now (their cost is held in `reserved`).
   let inFlight = 0;
   let asked = 0;
@@ -550,6 +657,8 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
   // Finding brands is out of credit: nothing can be finished.
   let extractionOut = false;
   const exhausted = new Set<string>();
+  // Not asked, for the ceiling on answers.
+  const dropped: Work[] = [];
 
   const estimate = (job: JobState) => (job.state === "todo" ? worstCaseFor(getSurface(job.surface), job.ceiling) : 0) + extractMax;
   // Workers waiting for a job in progress to settle, so they can check the cap again.
@@ -572,6 +681,182 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
       throw Object.assign(error instanceof Error ? error : new Error(String(error)), { stage });
     }
   }
+
+  const fits = (held: number) => spent - credit + reserved + held <= options.budgetUsd;
+
+  /** Posts what fits the budget, a batch an assistant at a time. Each question's paid call is written down first. */
+  async function post() {
+    while (toPost.length && !stopping()) {
+      const first = toPost.find((job) => !outOfCredit.has(surfaceOf(job.surface)!.provider));
+      if (!first) return;
+      const surface = getSurface(first.surface);
+      const provider = queueFor(first)!;
+      const most = provider.worstUsd(surface);
+      const batch: { job: Work; call: string; from: AskedFrom; at: string }[] = [];
+      for (const job of toPost.filter((item) => item.surface === first.surface).slice(0, provider.batch)) {
+        if (answersLeft < 1) {
+          answersStop = true;
+          break;
+        }
+        if (!fits(most + extractMax)) {
+          blocked = true;
+          break;
+        }
+        reserved += most + extractMax;
+        answersLeft -= 1;
+        job.tries += 1;
+        toPost.splice(toPost.indexOf(job), 1);
+        batch.push({ job, call: callId(), from: askedFrom(surface, { locale: run.locale, market: run.market, own: job.question.market, language: job.question.language }), at: now().toISOString() });
+      }
+      if (!batch.length) return;
+      for (const { job, call, at } of batch) {
+        const record: CallRecord = { call, job: job.job, stage: "answer", at, maxUsd: most, queued: true };
+        await store.addCall(id, record);
+        out.set(call, { call: record, posted: null, job: { ...job, state: "posted" }, held: most + extractMax, earlier: false, looked: false });
+      }
+      const refused = async (call: string, error: string, stay = false) => {
+        const item = out.get(call)!;
+        await store.addFailure(id, { call, job: item.job.job, stage: "answer", at: now().toISOString(), error: error.slice(0, 1000) });
+        out.delete(call);
+        reserved -= item.held;
+        answersLeft += 1;
+        if (stay || item.job.tries < MAX_TRIES) toPost.push({ ...item.job, state: "todo" });
+        else giveUp(item.job, error);
+      };
+      try {
+        const results = await provider.post(surface, batch.map(({ job, call, from }) => ({ ref: call, question: job.question.text, locale: from.locale, market: from.market })));
+        let taken = 0;
+        for (const result of results) {
+          const item = batch.find(({ call }) => call === result.ref);
+          if (!item) continue;
+          if ("error" in result) await refused(item.call, result.error);
+          else {
+            out.get(item.call)!.posted = await keep(item.call, item.job.job, item.at, result.task, item.from, result.costUsd);
+            taken += 1;
+          }
+        }
+        log(`posted  ${surface.assistant}: ${taken} question${taken === 1 ? "" : "s"}, answers to follow`);
+      } catch (error) {
+        const message = errorText(error);
+        if (error instanceof NotSent) {
+          const credits = (error as { code?: string }).code === "NO_CREDITS";
+          log(`${credits ? "STOPPED" : "retry  "} ${surface.assistant}: ${message.slice(0, 160)}`);
+          if (credits) outOfCredit.add(surface.provider);
+          for (const { call } of batch) await refused(call, message, credits);
+        } else {
+          // It may have arrived: nothing is posted again until the queue has had time to answer.
+          log(`unsure  ${surface.assistant}: ${batch.length} posted, no confirmation (${message.slice(0, 120)}); looked for before any is posted again`);
+        }
+      }
+    }
+  }
+
+  /** Writes down the queue's number for a question. */
+  async function keep(call: string, job: string, at: string, task: string, from: AskedFrom, costUsd?: number): Promise<PostedRecord> {
+    const record: PostedRecord = { call, job, at, task, ...(costUsd === undefined ? {} : { costUsd }), ...(from.locale ? { locale: from.locale } : {}), ...(from.market ? { market: from.market } : {}), ...(from.use ? { marketUse: from.use } : {}) };
+    await store.addPosted!(id, record);
+    return record;
+  }
+
+  function giveUp(job: Work, message: string) {
+    failed += 1;
+    exhausted.add(job.job);
+    log(`FAILED  ${surfaceOf(job.surface)?.assistant ?? job.surface} #${job.attempt} "${job.question.text.slice(0, 48)}": ${message.slice(0, 200)}`);
+  }
+
+  /** Stores the answers that are ready, for their brands to be found; what will never be answered becomes a failure. */
+  async function collect() {
+    const bySurface = new Map<string, Out[]>();
+    for (const item of out.values()) bySurface.set(item.job.surface, [...(bySurface.get(item.job.surface) ?? []), item]);
+    for (const [key, items] of bySurface) {
+      const surface = surfaceOf(key);
+      const provider = queueFor(items[0].job);
+      if (!surface || !provider || (options.only && !options.only.includes(key))) continue;
+      const age = (item: Out) => now().getTime() - Date.parse(item.call.at);
+      const fromOf = (item: Out): AskedFrom =>
+        item.posted ? { market: item.posted.market ?? null, locale: item.posted.locale, use: item.posted.marketUse ?? null } : askedFrom(surface, { locale: run.locale, market: run.market, own: item.job.question.market, language: item.job.question.language });
+      // Asked for by number when it isn't sure to be listed: posted by another run (which may have been cut off while collecting), or long ago.
+      const look = (item: Out) => (item.earlier && !item.looked) || age(item) > LOST_MS;
+      let results;
+      try {
+        results = await provider.collect(surface, items.map((item) => ({ ref: item.call.call, task: item.posted?.task ?? null, question: item.job.question.text, locale: fromOf(item).locale, ...(item.posted?.costUsd === undefined ? {} : { costUsd: item.posted.costUsd }), look: look(item) })));
+      } catch (error) {
+        log(`waiting ${surface.assistant}: ${errorText(error).slice(0, 160)}`);
+        continue;
+      }
+      const settle = (item: Out) => {
+        out.delete(item.call.call);
+        reserved -= item.held;
+        if (item.earlier) credit += item.call.maxUsd;
+      };
+      const failure = async (item: Out, error: string, final: boolean) => {
+        const last = final || Boolean(options.settle);
+        await store.addFailure(id, { call: item.call.call, job: item.job.job, stage: "answer", at: now().toISOString(), error: error.slice(0, 1000), charged: true, ...(last ? { final: true as const } : {}) });
+        out.delete(item.call.call);
+        // It stays counted at its most: the reading that won't happen is all that's freed.
+        reserved -= item.held;
+        if (!item.earlier) credit -= item.call.maxUsd;
+        if (!last && item.job.tries < MAX_TRIES && allowed(item.job)) (posting(item.job) ? toPost : queue).push({ ...item.job, state: "todo" });
+        else giveUp(item.job, error);
+      };
+      for (const result of results) {
+        const item = out.get(result.ref);
+        if (!item) continue;
+        const from = fromOf(item);
+        item.posted ??= await keep(item.call.call, item.job.job, item.call.at, result.task, from);
+        if ("error" in result) {
+          await failure(item, result.error, false);
+          continue;
+        }
+        const { answer } = result;
+        const use = from.use === "taken" && answer.marketIgnored ? "ignored" : from.use;
+        await store.addAnswer(id, {
+          call: item.call.call,
+          job: item.job.job,
+          question: item.job.question.id,
+          surface: key,
+          attempt: item.job.attempt,
+          // When it was asked: the day, and the month, it belongs to.
+          at: item.call.at,
+          model: answer.model,
+          text: answer.text,
+          citations: answer.citations,
+          usage: answer.usage,
+          searchCalls: answer.searchCalls,
+          costUsd: answer.costUsd,
+          costSource: answer.costSource,
+          latencyMs: answer.latencyMs,
+          raw: answer.raw,
+          ...(from.market && use !== "ignored" ? { market: from.market } : {}),
+          ...(use ? { marketUse: use } : {}),
+        });
+        settle(item);
+        spent += answer.costUsd;
+        asked += 1;
+        answerText.set(item.job.job, answer.text);
+        queue.unshift({ ...item.job, state: "parse", tries: 0 });
+        log(`came in ${surface.assistant} #${item.job.attempt} "${item.job.question.text.slice(0, 48)}" $${answer.costUsd.toFixed(4)}, ${answer.citations.length} page(s) cited`);
+      }
+      for (const item of items) {
+        if (!out.has(item.call.call)) continue;
+        item.looked = true;
+        if (!item.posted && age(item) > LOST_MS) await failure(item, "The queue never listed it: it isn't known whether it was posted.", false);
+        else if (item.posted && age(item) > provider.neverMs) await failure(item, `No answer came within ${Math.round(provider.neverMs / 3600_000)} hours.`, true);
+      }
+    }
+  }
+
+  /** Waits, unless the run is told to stop. */
+  const pause = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      options.signal?.addEventListener("abort", done);
+    });
 
   async function parse(job: JobState, text: string) {
     const extraction = await call(job, "extract", extractMax - checkingUsd(extractModel), async (callRef) => {
@@ -606,7 +891,14 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
       }
       // Hold back the most this job could cost; release each part as its real cost is known.
       let held = estimate(job);
-      if (spent + reserved + held > options.budgetUsd) {
+      if (job.state === "todo" && answersLeft < 1) {
+        // What was already asked is still read.
+        answersStop = true;
+        dropped.push(job, ...queue.filter((item) => item.state === "todo"));
+        queue.splice(0, queue.length, ...queue.filter((item) => item.state !== "todo"));
+        continue;
+      }
+      if (!fits(held)) {
         queue.unshift(job);
         // Calls in progress are held at their most; once they settle at their
         // real cost there may be room after all. Only stop when there isn't.
@@ -614,9 +906,12 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
           await nextRelease();
           continue;
         }
-        budgetStop = true;
+        // So may what's still out in a provider's queue.
+        if (out.size) blocked = true;
+        else budgetStop = true;
         return;
       }
+      if (job.state === "todo") answersLeft -= 1;
       reserved += held;
       inFlight += 1;
       job.tries += 1;
@@ -667,6 +962,7 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
       } catch (error) {
         const message = errorText(error);
         const stage = (error as { stage?: Stage }).stage;
+        if (stage === "answer") answersLeft += 1;
         if ((error as { code?: string }).code === "NO_CREDITS") {
           if (stage === "extract") {
             if (!extractionOut) log(`STOPPED finding brands: ${message.slice(0, 160)}`);
@@ -692,16 +988,44 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
     }
   }
 
-  await Promise.all(Array.from({ length: Math.max(1, options.concurrency ?? 4) }, worker));
+  const work = () => Promise.all(Array.from({ length: Math.max(1, options.concurrency ?? 4) }, worker));
+  // What an earlier run posted comes first, then this run's questions; the assistants without a queue are asked while those wait.
+  if (out.size) await collect();
+  await post();
+  await work();
+  const waitUntil = Date.now() + (options.queue?.waitMs ?? 0);
+  if (out.size && Date.now() < waitUntil) log(`waiting ${out.size} answer(s) to come from the queue, usually within a quarter of an hour`);
+  while (out.size && !stopping() && Date.now() < waitUntil) {
+    await pause(Math.max(0, Math.min(options.queue?.pollMs ?? POLL_MS, waitUntil - Date.now())));
+    if (stopping()) break;
+    const before = out.size;
+    await collect();
+    await post();
+    await work();
+    if (out.size && out.size !== before) log(`waiting ${out.size} answer(s) still to come`);
+  }
+  if (!out.size && !stopping()) {
+    // Nothing is held for the queue any more: what still doesn't fit, doesn't.
+    await post();
+    await work();
+  }
+  if (blocked && (toPost.length || queue.length)) budgetStop = true;
 
   const finalRecords = await store.records(id);
-  const left = jobStates(run, finalRecords).filter((job) => job.state !== "done");
+  const finalStates = jobStates(run, finalRecords);
+  const left = finalStates.filter((job) => !settledJob(job));
+  const never = finalStates.filter((job) => job.state === "failed").length;
   const remaining = left.length;
+  const posted = left.filter((job) => job.state === "posted").length;
   const interrupted = Boolean(options.signal?.aborted);
   const status: ProcessResult["status"] =
     remaining === 0
       ? "done"
-      : budgetStop || outOfCredit.size || extractionOut || interrupted || left.some((job) => waiting.has(job.surface) && job.state === "todo")
+      : posted === remaining
+        ? "running"
+      : options.settle && left.every((job) => job.state === "todo" || job.state === "posted")
+        ? posted ? "running" : "stopped"
+      : budgetStop || answersStop || outOfCredit.size || extractionOut || interrupted || left.some((job) => waiting.has(job.surface) && job.state === "todo")
         ? "stopped"
         : left.every((job) => exhausted.has(job.job))
           ? "failed"
@@ -709,10 +1033,16 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
   const reason =
     status === "done"
       ? null
+      : posted === remaining
+        ? `${posted} answer(s) are still to come from the queue; the next run collects them.`
+      : options.settle && !budgetStop && !extractionOut
+        ? `${remaining - posted} answer(s) were never asked${posted ? `; ${posted} are still to come from the queue` : ""}.`
       : interrupted
         ? `Interrupted; ${remaining} answer(s) left.`
         : outOfCredit.size || extractionOut
           ? `${[...outOfCredit, ...(extractionOut ? ["Finding brands"] : [])].join(", ")} has no credit left; ${remaining} answer(s) left.`
+          : answersStop
+            ? `Stopped at this month's ceiling on answers (answers_per_month); ${remaining} answer(s) left.`
           : budgetStop
             ? `Stopped before going over the spending cap; ${remaining} answer(s) left.`
             : status === "stopped"
@@ -724,8 +1054,8 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
   await store.saveCheck({
     ...run,
     status,
-    notes: reason,
+    notes: reason ?? (never ? `${never} answer(s) never came, and are left out.` : null),
     finishedAt: status === "running" ? null : now().toISOString(),
   });
-  return { status, reason, asked, parsed, failed, spentUsd: spent + spendOf(finalRecords).unrecorded - spendOf(startRecords).unrecorded, remaining };
+  return { status, reason, asked, parsed, failed, spentUsd: Math.max(0, spent + spendOf(finalRecords).unrecorded - spendOf(startRecords).unrecorded), remaining, ...(posted ? { posted } : {}) };
 }

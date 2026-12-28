@@ -40,7 +40,7 @@ Run it again at any time: it adds missing files and never overwrites.
 | `content/<piece>/publish.json` | Where a piece was sent (and each image's id on the site, so sending again doesn't upload it twice), when it went live, its re-checks with the before and after numbers | `answerkit publish`, `published` |
 | `content/<piece>/<slug>.docx` | The piece as a Word document, with its images (made again whenever wanted, so `pack` leaves it out) | `answerkit publish --to document` |
 | `sources/research/` | Copies of the pages AI cites, for research packs (git-ignored) | `answerkit research` |
-| `cache/` | Locks; on this computer, the scheduled run's script and its output, `run.log` (git-ignored) | The command |
+| `cache/` | Locks; `rows/`, a compact copy of each finished check that reports read (made again whenever it's missing); on this computer, the scheduled run's script and its output, `run.log` (git-ignored) | The command |
 | `keywords/keywords.json`, `keywords.md` | Keyword data: monthly searches, cost per click, difficulty, top results | `answerkit keywords` |
 | `crawlers/<date>.md`, `.json` | An AI crawler report from access logs | `answerkit crawlers` |
 | `llms/llms.txt`, `llms-full.txt`, `robots.txt` | The site's llms.txt, its key pages in one file, and robots.txt with the owner's choice for AI crawlers; `sources.json` and `report.md` say where each line comes from and where the files go | `answerkit llms`, and the daily run after each crawl or a piece going live; `--send` puts them in the site's repository, or on WordPress gives the kit's part to the Answerkit llms.txt plugin |
@@ -68,6 +68,7 @@ answers_per_question: 2       # 1 to 10; answers vary, so ask more than once
 caps:
   per_run_usd: 2              # one check never spends more than this
   per_month_usd: 10           # nor do all checks in a calendar month (UTC)
+  answers_per_month: 1000     # optional; nor ask for more answers than this in that month
 market:                       # optional; where questions are asked from (ChatGPT, Perplexity, Claude, Grok)
   country: GB                 # two letters; region, city and language if wanted
 search_console: sc-domain:example.com   # optional; Google Search data in each check
@@ -76,6 +77,7 @@ content:
   days: [monday, thursday]    # the days they're planned for
 schedule:                     # what `answerkit run` does on which days
   track: [monday]             # the AI visibility check; daily costs more: npx answerkit schedule --track daily
+  times: ["07:00", "19:00"]   # optional; several checks on a tracking day, one at each time
   write: [monday, thursday]   # plan, research, write due pieces, send approved ones
   writer_model: gpt-5.6-terra # writes when no agent is present; none leaves it to the agent
   publish: [document]         # where approved pieces go as drafts
@@ -106,7 +108,7 @@ Assistant keys: `openai-luna-web`, `openai-terra-web`, `openai-luna-memory`
 `or-claude-web`, `or-grok-web` (need `OPENROUTER_API_KEY`; `or-gemini-web`
 is Google's Gemini answering from Google Search). Optional, for owners
 with a DataForSEO account: `chatgpt-app` and `gemini-app` (the apps as
-people see them; about $0.004 an answer), `google-ai-overview` (Google's AI Overviews,
+people see them; about $0.0012 an answer through DataForSEO's queue, $0.004 asked at once), `google-ai-overview` (Google's AI Overviews,
 counted as not naming anyone when Google shows none) and `google-ai-mode`
 (need `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD`). Where Google is searched from comes from
 `keywords: location` and `language`.
@@ -235,6 +237,7 @@ latest check instead of starting a new one.
 | `answers.jsonl` | One line per answer: the job id (`<assistant>/<question id>/<attempt>`), the full text, the pages cited, tokens and cost |
 | `mentions.jsonl` | One line per parsed answer: the brands named, in order, whether each is recommended and which tracked brand it is; whether you are named, and where; and how each tracked brand was `found`: `listed` by the reading, `checked` in its passage, or `unsure` or `rejected` (neither counts) |
 | `calls.jsonl` | Every paid call as it starts, with the most it could cost |
+| `posted.jsonl` | Questions a provider's queue has taken, with its number for each: how a later run collects the answers |
 | `failures.jsonl` | Calls that failed |
 | `statements.yaml` | Wrong statements about you, written by the agent |
 | `search-console.json` | Google Search clicks, impressions and position (optional) |

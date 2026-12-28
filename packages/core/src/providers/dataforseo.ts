@@ -1,7 +1,7 @@
 import { loadEnv } from "../env.ts";
 import { checkDataForSeo } from "../access.ts";
 import { countryName, countryOf, googleLocationCode } from "../locations.ts";
-import { cleanUrl, dedupeCitations, domainOf, sleep, type AskResult, type GoogleLocale, type Provider } from "./types.ts";
+import { cleanUrl, dedupeCitations, domainOf, NotSent, sleep, type AskResult, type Collected, type GoogleLocale, type Posted, type Provider, type QueueAsk, type Waiting } from "./types.ts";
 
 /**
  * AI answers as people see them, through DataForSEO (the owner's account).
@@ -17,6 +17,9 @@ import { cleanUrl, dedupeCitations, domainOf, sleep, type AskResult, type Google
  * Each answer comes back as text with its references, like the other
  * assistants'. When Google shows no AI Overview, the answer says so and
  * names nobody: that's what a person searching would have seen.
+ *
+ * Every one of them can also be queued: posted now for less, charged then,
+ * and collected for nothing some minutes later (the end of this file).
  */
 
 const API = "https://api.dataforseo.com/v3";
@@ -65,31 +68,35 @@ function answerText(item: Item) {
   return parts.join("\n\n").trim();
 }
 
-type Reply = { status_code?: number; status_message?: string; cost?: number; tasks?: { status_code?: number; status_message?: string; cost?: number; result?: Item[] | null }[] };
+type Task = { id?: string; status_code?: number; status_message?: string; cost?: number; data?: Item; result?: Item[] | null };
+type Reply = { status_code?: number; status_message?: string; cost?: number; tasks?: Task[] };
 type Access = { login?: string; password?: string; fetcher?: typeof fetch };
 
 const NEVER_SENT = new Set(["UND_ERR_CONNECT_TIMEOUT", "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
 
-/** Sends one live task and returns its result, what it cost and how long it took. */
-async function live(endpoint: string, task: Item, options: Access, needs: string) {
+/**
+ * One request: tasks to send, or null to read. Throws NotSent when nothing
+ * can have been charged: no connection opened, or the account was refused.
+ */
+async function request(endpoint: string, tasks: Item[] | null, options: Access, needs: string): Promise<{ ok: boolean; status: number; body: Reply }> {
   loadEnv();
   const login = options.login ?? process.env.DATAFORSEO_LOGIN;
   const password = options.password ?? process.env.DATAFORSEO_PASSWORD;
   if (!login || !password) throw new Error(`${needs} DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in .env.`);
-  const started = Date.now();
   let response: Response;
   for (let attempt = 1; ; attempt++) {
     try {
       response = await (options.fetcher ?? fetch)(`${API}/${endpoint}`, {
-        method: "POST",
+        method: tasks ? "POST" : "GET",
         headers: { Authorization: `Basic ${Buffer.from(`${login}:${password}`).toString("base64")}`, "Content-Type": "application/json" },
-        body: JSON.stringify([task]),
+        ...(tasks ? { body: JSON.stringify(tasks) } : {}),
         signal: AbortSignal.timeout(180_000),
       });
       break;
     } catch (error) {
       // Only when no connection opened: nothing was sent, so nothing is paid twice.
-      if (attempt >= 4 || !NEVER_SENT.has((error as { cause?: { code?: string } }).cause?.code ?? "")) throw error;
+      if (!NEVER_SENT.has((error as { cause?: { code?: string } }).cause?.code ?? "")) throw error;
+      if (attempt >= 4) throw Object.assign(new NotSent((error as Error).message), { cause: (error as Error).cause });
       await sleep(500 * attempt);
     }
   }
@@ -97,26 +104,46 @@ async function live(endpoint: string, task: Item, options: Access, needs: string
   try {
     body = (await response.json()) as Reply;
   } catch {}
-  if (response.status === 401 || body.status_code === 40100) throw new Error("DataForSEO refused the login (check DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD).");
-  if (body.status_code === 40104) throw new Error("DataForSEO: the account has to be verified at app.dataforseo.com before it can be used.");
-  if (response.status === 402 || body.status_code === 40200 || body.status_code === 40210) throw new Error("DataForSEO: not enough money in the account.");
+  if (response.status === 401 || body.status_code === 40100) throw new NotSent("DataForSEO refused the login (check DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD).");
+  if (body.status_code === 40104) throw new NotSent("DataForSEO: the account has to be verified at app.dataforseo.com before it can be used.");
+  if (response.status === 402 || body.status_code === 40200 || body.status_code === 40210) throw Object.assign(new NotSent("DataForSEO: not enough money in the account."), { code: "NO_CREDITS" });
+  return { ok: response.ok, status: response.status, body };
+}
+
+/** Sends one live task and returns its result, what it cost and how long it took. */
+async function live(endpoint: string, task: Item, options: Access, needs: string) {
+  const started = Date.now();
+  const { ok, status, body } = await request(endpoint, [task], options, needs);
   const result = body.tasks?.[0];
-  if (!response.ok || body.status_code !== 20000 || !result || result.status_code !== 20000) throw new Error(`DataForSEO: ${result?.status_message ?? body.status_message ?? `HTTP ${response.status}`}`);
+  if (!ok || body.status_code !== 20000 || !result || result.status_code !== 20000) throw new Error(`DataForSEO: ${result?.status_message ?? body.status_message ?? `HTTP ${status}`}`);
   return { result: result.result?.[0] ?? {}, cost: result.cost ?? body.cost, latencyMs: Date.now() - started };
 }
 
 const NO_TOKENS = { inputTokens: 0, cachedTokens: 0, outputTokens: 0, reasoningTokens: 0 };
 
-export async function askGoogle(
-  kind: "google-ai-overview" | "google-ai-mode",
-  question: string,
-  options: { locale?: GoogleLocale } & Access = {},
-): Promise<AskResult> {
-  const locale = options.locale ?? { location: "United States", language: "en" };
-  const endpoint = kind === "google-ai-mode" ? "serp/google/ai_mode/live/advanced" : "serp/google/organic/live/advanced";
-  const task: Item = { keyword: question.slice(0, 700), ...(locale.code ? { location_code: locale.code } : { location_name: locale.location }), language_code: locale.language, device: "desktop" };
-  if (kind === "google-ai-overview") Object.assign(task, { load_async_ai_overview: true, depth: 10 });
-  const { result, cost, latencyMs } = await live(endpoint, task, options, "Google's AI answers need");
+/** A finished task, live or collected from the queue. */
+type Done = { result: Item; cost: number | undefined; latencyMs: number };
+type GoogleKind = "google-ai-overview" | "google-ai-mode";
+const UNITED_STATES: GoogleLocale = { location: "United States", language: "en" };
+const place = (locale: GoogleLocale) => ({ ...(locale.code ? { location_code: locale.code } : { location_name: locale.location }), language_code: locale.language });
+
+/** DataForSEO decodes %XX and reads + as a space, so both are sent encoded. */
+const keyword = (question: string, longest: number) => question.slice(0, longest).replace(/%/g, "%25").replace(/\+/g, "%2B");
+
+const googleTask = (kind: GoogleKind, question: string, locale: GoogleLocale): Item => ({
+  keyword: keyword(question, 700),
+  ...place(locale),
+  device: "desktop",
+  ...(kind === "google-ai-overview" ? { load_async_ai_overview: true, depth: 10 } : {}),
+});
+
+export async function askGoogle(kind: GoogleKind, question: string, options: { locale?: GoogleLocale } & Access = {}): Promise<AskResult> {
+  const locale = options.locale ?? UNITED_STATES;
+  const endpoint = `${PATHS[kind]}/live/advanced`;
+  return googleAnswer(kind, locale, endpoint, await live(endpoint, googleTask(kind, question, locale), options, NEEDS[kind]));
+}
+
+function googleAnswer(kind: GoogleKind, locale: GoogleLocale, endpoint: string, { result, cost, latencyMs }: Done): AskResult {
   const items = (result.items as Item[] | null | undefined) ?? [];
   const from = result.location_code;
   const answer = items.find((item) => item.type === "ai_overview") ?? null;
@@ -141,10 +168,16 @@ export async function askGoogle(
 /** DataForSEO's list price for one answer read from the ChatGPT or Gemini app (December 2026). Live calls. */
 export const APP_PRICE = 0.004;
 export type ChatApp = "chatgpt-app" | "gemini-app";
-const APP_PATH: Record<ChatApp, string> = { "chatgpt-app": "chat_gpt", "gemini-app": "gemini" };
-
-/** DataForSEO decodes %XX and reads + as a space, so both are sent encoded. */
-const keyword = (question: string) => question.slice(0, 1800).replace(/%/g, "%25").replace(/\+/g, "%2B");
+type Kind = GoogleKind | ChatApp;
+const PATHS: Record<Kind, string> = {
+  "chatgpt-app": "ai_optimization/chat_gpt/llm_scraper",
+  "gemini-app": "ai_optimization/gemini/llm_scraper",
+  "google-ai-overview": "serp/google/organic",
+  "google-ai-mode": "serp/google/ai_mode",
+};
+const APPS = "Answers from the ChatGPT and Gemini apps need";
+const GOOGLE = "Google's AI answers need";
+const NEEDS: Record<Kind, string> = { "chatgpt-app": APPS, "gemini-app": APPS, "google-ai-overview": GOOGLE, "google-ai-mode": GOOGLE };
 
 /** The answer without its pictures: their captions and addresses name brands the answer itself doesn't. */
 const withoutImages = (markdown: string) => markdown.replace(/\[?!\[[^\]]*\]\([^)\s]*(?:\s+"[^"]*")?\)(?:\]\([^)\s]*\))?/g, "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
@@ -175,10 +208,14 @@ const linksIn = (list: unknown) => (Array.isArray(list) ? (list as Item[]).filte
  * - `model`: the app's name for the model that answered.
  */
 export async function askApp(app: ChatApp, question: string, options: { locale?: GoogleLocale } & Access = {}): Promise<AskResult> {
-  const locale = options.locale ?? { location: "United States", language: "en" };
-  const endpoint = `ai_optimization/${APP_PATH[app]}/llm_scraper/live/advanced`;
-  const task: Item = { keyword: keyword(question), ...(locale.code ? { location_code: locale.code } : { location_name: locale.location }), language_code: locale.language };
-  const { result, cost, latencyMs } = await live(endpoint, task, options, "Answers from the ChatGPT and Gemini apps need");
+  const locale = options.locale ?? UNITED_STATES;
+  const endpoint = `${PATHS[app]}/live/advanced`;
+  return appAnswer(app, locale, endpoint, await live(endpoint, appTask(question, locale), options, NEEDS[app]));
+}
+
+const appTask = (question: string, locale: GoogleLocale): Item => ({ keyword: keyword(question, 1800), ...place(locale) });
+
+function appAnswer(app: ChatApp, locale: GoogleLocale, endpoint: string, { result, cost, latencyMs }: Done): AskResult {
   const items = (result.items as Item[] | null | undefined) ?? [];
   const text = withoutSourceMarks(withoutImages(typeof result.markdown === "string" ? result.markdown : items.map((item) => (typeof item.markdown === "string" ? item.markdown : "")).join("\n\n"))).trim();
   if (!text) throw new Error(`DataForSEO: ${app === "chatgpt-app" ? "ChatGPT" : "Gemini"} gave no answer for this question.`);
@@ -206,8 +243,86 @@ export async function askApp(app: ChatApp, question: string, options: { locale?:
   };
 }
 
-const isApp = (model: string): model is ChatApp => model in APP_PATH;
+const isApp = (model: string): model is ChatApp => model === "chatgpt-app" || model === "gemini-app";
 const priceOf = (model: string) => (isApp(model) ? APP_PRICE : GOOGLE_AI_PRICES[model as keyof typeof GOOGLE_AI_PRICES]);
+
+/* ---------- The queue ---------- */
+
+/** What a queued answer is charged, at posting: the apps' as measured in December 2026. */
+export const QUEUED_PRICES: Record<Kind, number> = { "chatgpt-app": 0.0012, "gemini-app": 0.0012, "google-ai-overview": 0.0012, "google-ai-mode": 0.0012 };
+/** Not done yet: created, handed over, or in the queue. */
+const IN_QUEUE = new Set([20100, 40601, 40602]);
+/** The queue promises an answer within 45 minutes. */
+const NEVER_MS = 12 * 3600_000;
+
+async function postTasks(kind: Kind, asks: QueueAsk[], options: Access = {}): Promise<Posted[]> {
+  const tasks = asks.map((ask) => ({ ...(isApp(kind) ? appTask(ask.question, ask.locale ?? UNITED_STATES) : googleTask(kind, ask.question, ask.locale ?? UNITED_STATES)), priority: 1, tag: ask.ref }));
+  const { ok, status, body } = await request(`${PATHS[kind]}/task_post`, tasks, options, NEEDS[kind]);
+  if (body.status_code !== 20000 || !body.tasks) {
+    const message = `DataForSEO: ${body.status_message ?? `HTTP ${status}`}`;
+    // A refusal charges nothing; a reply that can't be read, or a server's failure, says nothing either way.
+    const code = body.status_code ?? 0;
+    throw (code >= 40000 && code < 50000) || (!ok && status < 500) ? new NotSent(message) : new Error(message);
+  }
+  return body.tasks.flatMap((task, index): Posted[] => {
+    const ref = typeof task.data?.tag === "string" ? task.data.tag : body.tasks!.length === asks.length ? asks[index].ref : null;
+    if (!ref) return [];
+    if (task.status_code === 20100 && task.id) return [{ ref, task: task.id, ...(typeof task.cost === "number" ? { costUsd: task.cost } : {}) }];
+    return [{ ref, error: `DataForSEO: ${task.status_message ?? "the question was refused"}` }];
+  });
+}
+
+async function collectTasks(kind: Kind, waiting: Waiting[], options: Access = {}): Promise<Collected[]> {
+  // The list of what's ready holds each task until it's collected, with the tag it was posted with.
+  let ready: Item[] = [];
+  let unlisted: unknown = null;
+  try {
+    const { body } = await request(`${PATHS[kind]}/tasks_ready`, null, options, NEEDS[kind]);
+    if (body.status_code !== 20000) throw new Error(`DataForSEO: ${body.status_message ?? "no list of what's ready"}`);
+    ready = (body.tasks ?? []).flatMap((task) => task.result ?? []);
+  } catch (error) {
+    unlisted = error;
+  }
+  const byId = new Set(ready.map((item) => item.id));
+  const byTag = new Map(ready.map((item) => [item.tag, item.id]));
+  const wanted = waiting.flatMap((item) => {
+    const listed = item.task && byId.has(item.task) ? item.task : byTag.get(item.ref);
+    const task = listed ?? (item.look ? item.task : null);
+    return typeof task === "string" ? [{ ...item, task }] : [];
+  });
+  if (unlisted && !wanted.length) throw unlisted;
+  const out: Collected[] = [];
+  const endpoint = `${PATHS[kind]}/task_get/advanced`;
+  const worker = async () => {
+    for (let item = wanted.shift(); item; item = wanted.shift()) {
+      let task: Task | undefined;
+      try {
+        const { body } = await request(`${endpoint}/${item.task}`, null, options, NEEDS[kind]);
+        task = body.tasks?.[0];
+        // No word on this task (a server's failure, say): it's asked for again later.
+        if (!task || (body.status_code !== 20000 && !task.status_code)) continue;
+      } catch {
+        continue;
+      }
+      if (IN_QUEUE.has(task.status_code ?? 0)) continue;
+      const { ref } = item;
+      if (task.status_code !== 20000 || !task.result?.[0]) {
+        out.push({ ref, task: item.task, error: `DataForSEO: ${task.status_message ?? "no result"}` });
+        continue;
+      }
+      try {
+        const done: Done = { result: task.result[0], cost: item.costUsd, latencyMs: 0 }; // How long it took isn't said.
+        const locale = item.locale ?? UNITED_STATES;
+        const answer = isApp(kind) ? appAnswer(kind, locale, endpoint, done) : googleAnswer(kind, locale, endpoint, done);
+        out.push({ ref, task: item.task, answer: item.costUsd === undefined ? { ...answer, costUsd: QUEUED_PRICES[kind] } : answer });
+      } catch (error) {
+        out.push({ ref, task: item.task, error: (error as Error).message });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, worker));
+  return out;
+}
 
 /** AI answers as people see them: Google's, and the ChatGPT and Gemini apps'. */
 export const dataforseo: Provider = {
@@ -279,5 +394,14 @@ export const dataforseo: Provider = {
   typicalUsd: (surface) => priceOf(surface.model),
   // Priced per question; half again on top for a retry's headroom.
   worstUsd: (surface) => priceOf(surface.model) * 1.5,
+  queue: {
+    takes: () => true,
+    batch: 100,
+    typicalUsd: (surface) => QUEUED_PRICES[surface.model as Kind],
+    worstUsd: (surface) => QUEUED_PRICES[surface.model as Kind] * 1.5,
+    post: (surface, asks) => postTasks(surface.model as Kind, asks),
+    collect: (surface, waiting) => collectTasks(surface.model as Kind, waiting),
+    neverMs: NEVER_MS,
+  },
   check: () => checkDataForSeo(process.env.DATAFORSEO_LOGIN ?? "", process.env.DATAFORSEO_PASSWORD ?? ""),
 };

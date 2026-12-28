@@ -15,6 +15,8 @@ export const CHECKS_A_MONTH_PER_DAY = 52 / 12;
 export type PaceQuote = {
   /** The weekdays a check runs on. */
   days: string[];
+  /** Checks on each of them: one, or as many as `times:` has. */
+  perDay: number;
   checksPerMonth: number;
   perCheck: { answers: number; typicalUsd: number; maxUsd: number; measured: boolean };
   perMonth: { typicalUsd: number; maxUsd: number };
@@ -46,17 +48,33 @@ export function trackingGap(track: string[]) {
   return gap;
 }
 
-/** What tracking costs a month on these weekdays (default: the schedule's), each check quoted from the workspace. */
-export function quotePace(workspace: Workspace, history: CheckRecords[], track: string[] = workspace.settings.schedule.track): PaceQuote {
+/**
+ * The time of day a run started now belongs to: the latest of `times`
+ * that has come (null before the first). Each is one check.
+ */
+export function trackingWindow(times: string[], now: Date): { time: string; start: Date } | null {
+  let window: { time: string; start: Date } | null = null;
+  for (const time of times) {
+    const [hour, minute] = time.split(":").map(Number);
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute);
+    if (start <= now) window = { time, start };
+  }
+  return window;
+}
+
+/** What tracking costs a month on these weekdays and times (default: the schedule's), each check quoted from the workspace. */
+export function quotePace(workspace: Workspace, history: CheckRecords[], track: string[] = workspace.settings.schedule.track, times: string[] = workspace.settings.schedule.times ?? []): PaceQuote {
   const planned = planFromWorkspace(workspace);
   const run = createRun({ id: "quote", ...planned });
   const states = jobStates(run, { calls: [], answers: [], extractions: [], failures: [], damaged: 0 });
-  const quote = quoteJobs(states, run.extractModel, costHistory(history));
+  const quote = quoteJobs(states, run.extractModel, costHistory(history), { queued: true });
   const days = trackingDays(track);
-  const checksPerMonth = days.length * CHECKS_A_MONTH_PER_DAY;
+  const perDay = Math.max(1, times.length);
+  const checksPerMonth = days.length * perDay * CHECKS_A_MONTH_PER_DAY;
   const capUsd = workspace.settings.caps.perMonthUsd;
   return {
     days,
+    perDay,
     checksPerMonth,
     perCheck: { answers: quote.toAsk, typicalUsd: quote.typicalUsd, maxUsd: quote.maxUsd, measured: quote.perAssistant.some((item) => item.measured) },
     perMonth: { typicalUsd: checksPerMonth * quote.typicalUsd, maxUsd: checksPerMonth * quote.maxUsd },

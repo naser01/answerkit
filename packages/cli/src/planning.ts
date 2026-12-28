@@ -162,7 +162,7 @@ export async function research(ids: string[], options: { dir?: string; next?: st
   if (current.basedOn.check) {
     const store = new FileCheckStore(workspace);
     const run = await store.loadCheck(current.basedOn.check).catch(() => null);
-    if (run) report = buildReport(run, await store.records(run.id));
+    if (run) report = buildReport(run, await store.light(run.id));
   }
   const pages = sitePages(workspace);
   if (!pages.length) console.log(style.dim("Your site hasn't been read (npx answerkit audit or learn), so research packs can't check for pages you already have."));

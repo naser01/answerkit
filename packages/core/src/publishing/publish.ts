@@ -5,6 +5,7 @@ import { planMarkdown } from "../planning/make.ts";
 import { loadPlan, savePlan, weekOf, type Piece, type Plan } from "../planning/plan.ts";
 import { keywords } from "../planning/research.ts";
 import { FileCheckStore } from "../tracking/file-store.ts";
+import { stillWaiting } from "../tracking/store.ts";
 import { textNames } from "../tracking/mentions.ts";
 import type { Mode } from "../surfaces.ts";
 import { buildReport, reportMode, seriesOf } from "../tracking/report.ts";
@@ -174,7 +175,9 @@ async function baselineFor(workspace: string, piece: Piece): Promise<PublishReco
   for (const id of [...ids].reverse()) {
     const run = await store.loadCheck(id);
     if (!run) continue;
-    const report = buildReport(run, await store.records(id));
+    const records = await store.light(id);
+    if (stillWaiting(run, records)) continue;
+    const report = buildReport(run, records);
     if (!report.totals.answers) continue;
     return piece.targetQuestions.map((question) => {
       const found = report.questions.find((item) => question.id && item.id === question.id) ?? report.questions.find((item) => item.text === question.text);
@@ -504,12 +507,15 @@ export async function recheckStatus(workspace: string, now = new Date()): Promis
     let changed = false;
     // Counted as the baseline was: an assistant asked another way since isn't a change.
     const from = runs.find(({ run }) => run.id === record.baseline.find((item) => item.check)?.check)?.run;
-    const mode: Mode | undefined = from && record.rechecks.some((recheck) => !recheck.check) ? reportMode(buildReport(from, await store.records(from.id))) : undefined;
+    const mode: Mode | undefined = from && record.rechecks.some((recheck) => !recheck.check) ? reportMode(buildReport(from, await store.light(from.id))) : undefined;
     for (const recheck of record.rechecks) {
       if (!recheck.check) {
         for (const { run, day } of runs) {
           if (day < recheck.due) continue;
-          const report = buildReport(run, await store.records(run.id), { mode });
+          const records = await store.light(run.id);
+          // The first check that asked them; its answers may still be on their way.
+          if (stillWaiting(run, records)) break;
+          const report = buildReport(run, records, { mode });
           const results: NonNullable<Recheck["results"]> = [];
           const reworded: string[] = [];
           // The same words asked from two countries: told apart by their ids.

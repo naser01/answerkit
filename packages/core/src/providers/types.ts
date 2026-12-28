@@ -140,6 +140,48 @@ export type AccessResult = {
   account?: string;
 };
 
+/** One question for a provider's queue. `ref` is the paid call's own id: the queue hands it back, so a posting cut off half way is found again. */
+export type QueueAsk = { ref: string; question: string; locale?: GoogleLocale; market: Market | null };
+/** What became of a question that was posted: the queue's number for it and what it charged, or why it was refused (and not charged). */
+export type Posted = { ref: string; task: string; costUsd?: number } | { ref: string; error: string };
+/** A question whose answer is still to come. `task` is null when it isn't known whether the posting arrived. */
+export type Waiting = {
+  ref: string;
+  task: string | null;
+  question: string;
+  locale?: GoogleLocale;
+  /** What it was charged, when the queue said. */
+  costUsd?: number;
+  /** Ask for this one by its number even when the queue doesn't list it as ready. */
+  look: boolean;
+};
+export type Collected = { ref: string; task: string } & ({ answer: AskResult } | { error: string });
+
+/**
+ * A provider's cheaper way in: questions are posted, and their answers
+ * collected some minutes later, perhaps by another run.
+ */
+export type AnswerQueue = {
+  takes(surface: Surface): boolean;
+  /** The most questions one posting holds. */
+  batch: number;
+  typicalUsd(surface: Surface): number;
+  worstUsd(surface: Surface): number;
+  /**
+   * Posts them, once: nothing here is tried again after it may have
+   * arrived. Throws NotSent when it surely didn't; any other error, or a
+   * question missing from the reply, means nobody knows.
+   */
+  post(surface: Surface, asks: QueueAsk[]): Promise<Posted[]>;
+  /** The answers that are ready (free). The questions it says nothing of are still waiting. */
+  collect(surface: Surface, waiting: Waiting[]): Promise<Collected[]>;
+  /** A question still waiting this long after it was posted is never going to be answered. */
+  neverMs: number;
+};
+
+/** The posting surely didn't arrive, or was refused whole: nothing was charged. */
+export class NotSent extends Error {}
+
 /**
  * Everything the kit needs to know about a place answers come from. One
  * file holds one provider: its assistants, its keys, how to ask, what it
@@ -171,6 +213,8 @@ export type Provider = {
   /** What one answer usually costs, and the most the spending caps hold for it. */
   typicalUsd(surface: Surface, ceiling?: PriceCeiling): number;
   worstUsd(surface: Surface, ceiling?: PriceCeiling): number;
+  /** For a provider that also answers later, for less. */
+  queue?: AnswerQueue;
   /** Tests the key or login without spending anything. */
   check(): Promise<AccessResult>;
   /** The balance alone, before a run, for a provider with `minBalance`. */

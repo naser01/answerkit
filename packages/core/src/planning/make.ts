@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { loadTopics } from "./topics.ts";
 import { BRAND } from "../brand.ts";
 import { CHECK_FILES, FileCheckStore } from "../tracking/file-store.ts";
+import { stillWaiting } from "../tracking/store.ts";
 import { buildReport, countedRows, type Report } from "../tracking/report.ts";
 import type { SearchConsoleData } from "../tracking/search-console.ts";
 import { loadWorkspace } from "../workspace/load.ts";
@@ -30,8 +31,8 @@ export async function latestEvidence(workspace: string) {
   for (const id of [...ids].reverse()) {
     const run = await store.loadCheck(id);
     if (!run) continue;
-    const records = await store.records(id);
-    if (!report && countedRows(run, records).length) report = buildReport(run, records);
+    const records = await store.light(id);
+    if (!report && countedRows(run, records).length && !stillWaiting(run, records)) report = buildReport(run, records);
     try {
       search.push(JSON.parse(fs.readFileSync(store.file(id, CHECK_FILES.searchConsole), "utf8")) as SearchConsoleData);
     } catch {

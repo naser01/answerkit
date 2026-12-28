@@ -1,4 +1,4 @@
-import type { Citation, Market, MarketUse, PriceCeiling, Usage } from "../providers/types.ts";
+import type { Citation, GoogleLocale, Market, MarketUse, PriceCeiling, Usage } from "../providers/types.ts";
 import type { BrandRole, Found, MentionKind, Point, Tone, TrackedBrand } from "./mentions.ts";
 
 /**
@@ -59,7 +59,30 @@ export function jobKey(surface: string, questionId: string, attempt: number) {
 export type Stage = "answer" | "extract";
 
 /** Written just before a paid call, with the most it could cost. */
-export type CallRecord = { call: string; job: string; stage: Stage; at: string; maxUsd: number };
+export type CallRecord = {
+  call: string;
+  job: string;
+  stage: Stage;
+  at: string;
+  maxUsd: number;
+  /** It posts the question to a provider's queue: the answer comes later, maybe to another run. */
+  queued?: true;
+};
+
+/** Written when a queue has taken a question: its number there, which is all a later run needs to collect the answer. */
+export type PostedRecord = {
+  /** The paid call that posted it (CallRecord). */
+  call: string;
+  job: string;
+  at: string;
+  task: string;
+  /** What posting it was charged, when the queue said. */
+  costUsd?: number;
+  /** Where it was asked from, as the answer will say. */
+  locale?: GoogleLocale;
+  market?: Market;
+  marketUse?: MarketUse;
+};
 
 export type AnswerRecord = {
   call: string;
@@ -125,13 +148,25 @@ export type ExtractionRecord = {
   unchecked?: true;
 };
 
-export type FailureRecord = { call: string; job: string; stage: Stage; at: string; error: string };
+export type FailureRecord = {
+  call: string;
+  job: string;
+  stage: Stage;
+  at: string;
+  error: string;
+  /** It was, or may have been, charged all the same: it stays counted at the most it could have cost. */
+  charged?: true;
+  /** The answer never came and isn't asked for again: a failure, never an answer that names nobody. */
+  final?: true;
+};
 
 export type CheckRecords = {
   calls: CallRecord[];
   answers: AnswerRecord[];
   extractions: ExtractionRecord[];
   failures: FailureRecord[];
+  /** Questions a queue took; missing where nothing was ever queued. */
+  posted?: PostedRecord[];
   /** Lines that couldn't be read (a write cut off by a crash). */
   damaged: number;
 };
@@ -147,6 +182,14 @@ export interface CheckStore {
   addAnswer(id: string, record: AnswerRecord): Promise<void>;
   addExtraction(id: string, record: ExtractionRecord): Promise<void>;
   addFailure(id: string, record: FailureRecord): Promise<void>;
+  /** Without it, nothing is queued: every question is asked and answered at once. */
+  addPosted?(id: string, record: PostedRecord): Promise<void>;
+  /**
+   * The same records, for reading: an answer's text comes from the store
+   * only when it's looked at, and calls that were settled are left out.
+   * `brands` are the ones whose names will be looked for in the answers.
+   */
+  light?(id: string, brands?: { name: string; aliases: string[]; domains?: string[] }[]): Promise<CheckRecords>;
   /**
    * Claims the check for this process, so two runs can't work on it at
    * once. Returns the release function, or throws CheckBusy.
@@ -154,7 +197,36 @@ export interface CheckStore {
   lock(id: string): Promise<() => Promise<void>>;
 }
 
+/** A check's records for reading (CheckStore.light), or whole from a store that has no such thing. */
+export const lightRecords: (store: Pick<CheckStore, "light" | "records">, id: string, brands?: { name: string; aliases: string[]; domains?: string[] }[]) => Promise<CheckRecords> = (store, id, brands) =>
+  store.light ? store.light(id, brands) : store.records(id);
+
 export class CheckBusy extends Error {}
+
+/** A question posted to a queue whose answer hasn't come: the call that posted it, and what's known of it since. */
+export type Outstanding = { call: CallRecord; posted: PostedRecord | null };
+
+/** Every question still out in a queue, by job: posted (or about to be, when the run was cut off), with no answer and no failure. */
+export function outstanding(records: CheckRecords): Map<string, Outstanding> {
+  const out = new Map<string, Outstanding>();
+  if (!records.calls.some((call) => call.queued)) return out;
+  const settled = new Set([...records.answers, ...records.failures].map((record) => record.call));
+  const answered = new Set(records.answers.map((answer) => answer.job));
+  const posted = new Map((records.posted ?? []).map((record) => [record.call, record]));
+  for (const call of records.calls) {
+    if (call.queued && !settled.has(call.call) && !answered.has(call.job)) out.set(call.job, { call, posted: posted.get(call.call) ?? null });
+  }
+  return out;
+}
+
+/**
+ * Whether some of the check's answers are still to come from a queue. Until
+ * they're in it has a part of its assistants only, so it's nobody's latest
+ * check: not in the trend, a plan, a before and after or a proof.
+ */
+export function stillWaiting(run: Pick<CheckRun, "status">, records: CheckRecords) {
+  return run.status !== "done" && outstanding(records).size > 0;
+}
 
 /**
  * The first answer stored for each job (later duplicates are ignored), and
@@ -194,7 +266,7 @@ export function spendOf(records: CheckRecords, since?: Date): Spend {
     if (record.checkCall) settled.add(record.checkCall);
     if (inRange(record.at)) extraction += record.costUsd;
   }
-  for (const record of records.failures) settled.add(record.call);
+  for (const record of records.failures) if (!record.charged) settled.add(record.call);
   let unrecorded = 0;
   for (const call of records.calls) {
     if (!settled.has(call.call) && inRange(call.at)) unrecorded += call.maxUsd;

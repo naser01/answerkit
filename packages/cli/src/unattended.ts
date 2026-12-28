@@ -85,21 +85,21 @@ function gitRoot(dir: string) {
   return result.status === 0 ? path.resolve(result.stdout.trim()) : null;
 }
 
-export type ScheduleOptions = { dir?: string; install?: string; remove?: boolean; time?: string; track?: string; yes?: boolean; json?: boolean };
+export type ScheduleOptions = { dir?: string; install?: string; remove?: boolean; time?: string; times?: string; track?: string; yes?: boolean; json?: boolean };
 
 const checks = (value: number) => (Math.round(value * 10) / 10).toString();
 
 async function allRecords(workspace: string) {
   const store = new FileCheckStore(workspace);
   const out: CheckRecords[] = [];
-  for (const id of await store.listChecks()) out.push(await store.records(id));
+  for (const id of await store.listChecks()) out.push(await store.light(id));
   return out;
 }
 
 /** One line on what a pace costs a month. */
 function paceLine(quote: PaceQuote) {
   if (!quote.days.length) return "no tracking day, so nothing a month (re-checks aside)";
-  return `about ${checks(quote.checksPerMonth)} checks a month of ${quote.perCheck.answers} answers, usually about ${usd(quote.perMonth.typicalUsd)} a month (about ${usd(quote.perCheck.typicalUsd)} a check${quote.perCheck.measured ? ", from what your answers cost" : ", from list prices"})`;
+  return `about ${checks(quote.checksPerMonth)} checks a month${quote.perDay > 1 ? ` (${quote.perDay} a day)` : ""} of ${quote.perCheck.answers} answers, usually about ${usd(quote.perMonth.typicalUsd)} a month (about ${usd(quote.perCheck.typicalUsd)} a check${quote.perCheck.measured ? ", from what your answers cost" : ", from list prices"})`;
 }
 
 /** The days given to --track: daily, or weekdays (and rechecks), comma-separated. */
@@ -134,6 +134,28 @@ export function setTrackText(text: string, value: string | string[]) {
   return result;
 }
 
+/** The times given to --times, in order; none for one check a day. */
+function timesValue(value: string): string[] {
+  const parts = value.toLowerCase().split(/[\s,]+/).filter(Boolean);
+  if (parts.length === 1 && parts[0] === "none") return [];
+  const wrong = parts.find((part) => !TIME.test(part));
+  if (!parts.length || wrong) throw new CliError(`--times takes times of day such as 07:00,19:00 (24-hour), or none${wrong ? `; "${wrong}" isn't one` : ""}.`, 2);
+  return [...new Set(parts)].sort();
+}
+
+/** Sets schedule: times: in answerkit.yaml, and nothing else in it. */
+export function setTimesText(text: string, times: string[]) {
+  let result: string;
+  try {
+    result = setSettingText(text, "schedule", "times", times);
+  } catch (error) {
+    if (error instanceof SettingsTextError) throw new CliError(error.message);
+    throw error;
+  }
+  if ((parseSettings(result).value.schedule.times ?? []).join() !== times.join()) throw new CliError(`Couldn't set times: in answerkit.yaml on its own; set it by hand to [${times.join(", ")}].`);
+  return result;
+}
+
 function setTrack(workspace: string, value: string | string[]) {
   const file = path.join(workspace, FILES.settings);
   fs.writeFileSync(file, setTrackText(fs.readFileSync(file, "utf8"), value));
@@ -144,6 +166,27 @@ export async function schedule(options: ScheduleOptions, version: string, style:
   const workspace = workspaceFrom(options.dir);
   const loaded = loadWorkspace(workspace);
   const settings = loaded.settings.schedule;
+
+  if (options.times && (options.track || options.install)) throw new CliError("Set --times on its own first, then --track or --install.", 2);
+  if (options.times) {
+    const times = timesValue(options.times);
+    const history = await allRecords(workspace);
+    const wanted = quotePace(loaded, history, settings.track, times);
+    console.log(`Checks now (${settings.times ? settings.times.join(", ") : "one a day"}): ${paceLine(quotePace(loaded, history))}.`);
+    console.log(`Checks at ${times.join(", ") || "one time a day"}: ${paceLine(wanted)}; at most about ${usd(wanted.perMonth.maxUsd)}.`);
+    if (wanted.days.length && !wanted.fits) {
+      console.log(style.bold(`That's over your monthly cap of ${usd(wanted.capUsd)}: it pays for about ${wanted.checksWithinCap} checks a month, so checks would stop at the cap. Raise caps: per_month_usd in answerkit.yaml, or check less often.`));
+    }
+    if (times.length > 1) console.log(style.dim("Several checks a day narrow the margins a little and cost as many times more: a day's answers are much alike. One a day is enough for most."));
+    if (!options.yes) {
+      console.log(style.bold(`Nothing changed yet. To set it: npx answerkit schedule --times ${options.times} --yes`));
+      return 0;
+    }
+    const file = path.join(workspace, FILES.settings);
+    fs.writeFileSync(file, setTimesText(fs.readFileSync(file, "utf8"), times));
+    console.log(`${style.highlight("Set")} schedule: times: [${times.join(", ")}] in answerkit.yaml. The run has to be started at ${times.length > 1 ? "those times" : "that time"}: npx answerkit schedule --install local (or github) again.`);
+    return 0;
+  }
 
   if (options.track) {
     const value = trackValue(options.track);
@@ -173,7 +216,8 @@ export async function schedule(options: ScheduleOptions, version: string, style:
   // Installed through npx: pin this version, from npm or (before it's there) the GitHub release.
   const published = options.install ? await onNpm(version) : true;
   const daily = runCommand(workspace, version, undefined, undefined, published);
-  const local = localSchedule(workspace, daily, options.time ?? "07:00");
+  if (options.time && settings.times) throw new CliError(`answerkit.yaml has times: [${settings.times.join(", ")}], which the run is started at. Change them with --times instead.`, 2);
+  const local = localSchedule(workspace, daily, options.time ?? settings.times ?? "07:00");
 
   if (options.remove) {
     if (!localInstalled(local)) {
@@ -208,7 +252,7 @@ export async function schedule(options: ScheduleOptions, version: string, style:
     if (!root) throw new CliError("GitHub Actions runs the workspace from the site's repository, and this workspace isn't in a git repository. Move it into the repository, or use --install local.", 1);
     const inRepo = path.relative(root, fs.realpathSync.native(workspace));
     const file = path.join(root, ".github", "workflows", "answerkit.yml");
-    const text = githubWorkflow(inRepo, version, options.time ?? "06:00", published);
+    const text = githubWorkflow(inRepo, version, options.time ?? settings.times ?? "06:00", published);
     if (!options.yes) {
       console.log(`This writes ${shown(file)}:\n`);
       console.log(text);
@@ -234,7 +278,7 @@ export async function schedule(options: ScheduleOptions, version: string, style:
     console.log(JSON.stringify({ ...settings, local: installed ? local.name : null, github: workflow ? path.join(root!, ".github", "workflows", "answerkit.yml") : null, pace: quotePace(loaded, history), daily: quotePace(loaded, history, WEEKDAYS) }, null, 2));
     return 0;
   }
-  console.log(`Tracking: ${daysText(settings.track)} · writing: ${daysText(settings.write)} (${settings.writerModel} when no agent is present) · approved pieces go to: ${settings.publish.join(", ") || "nowhere"}`);
+  console.log(`Tracking: ${daysText(settings.track)}${settings.times ? ` at ${settings.times.join(", ")}` : ""} · writing: ${daysText(settings.write)} (${settings.writerModel} when no agent is present) · approved pieces go to: ${settings.publish.join(", ") || "nowhere"}`);
   const history = await allRecords(workspace);
   const pace = quotePace(loaded, history);
   const dailyQuote = quotePace(loaded, history, WEEKDAYS);

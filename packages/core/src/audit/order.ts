@@ -377,7 +377,7 @@ export async function aiCitations(workspace: string, site: string): Promise<Map<
   };
   const own = host(site);
   for (const id of (await store.listChecks()).reverse()) {
-    const records = await store.records(id).catch(() => null);
+    const records = await store.light(id).catch(() => null);
     if (!records?.answers.length) continue;
     for (const answer of records.answers) {
       for (const citation of answer.citations ?? []) {

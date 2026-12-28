@@ -7,7 +7,7 @@ import { allPublished, recheckStatus, resultOf } from "../publishing/publish.ts"
 import { FileCheckStore } from "../tracking/file-store.ts";
 import type { Mode } from "../surfaces.ts";
 import { buildReport, compareChecks, questionsChange, rateChange, reportMode, type CheckToCompare, type Report } from "../tracking/report.ts";
-import { spendOf } from "../tracking/store.ts";
+import { spendOf, stillWaiting } from "../tracking/store.ts";
 import { loadStatements } from "../tracking/statements.ts";
 import { FILES } from "../workspace/files.ts";
 import { parseLog } from "../workspace/formats.ts";
@@ -82,8 +82,9 @@ export async function buildProof(workspace: string, now = new Date()): Promise<P
   for (const id of await store.listChecks()) {
     const run = await store.loadCheck(id);
     if (!run) continue;
-    const records = await store.records(id);
+    const records = await store.light(id);
     checksSpend += spendOf(records).total;
+    if (stillWaiting(run, records)) continue;
     const report = buildReport(run, records, { mode });
     if (report.totals.answers) mode ??= reportMode(report);
     if (report.totals.answers) reports.push({ report, date: run.createdAt.slice(0, 10), run, records });

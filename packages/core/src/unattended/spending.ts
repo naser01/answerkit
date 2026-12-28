@@ -33,7 +33,7 @@ export async function monthSpending(workspace: string, now = new Date()) {
   const since = monthStart(now);
   const store = new FileCheckStore(workspace);
   let checks = 0;
-  for (const id of await store.listChecks()) checks += spendOf(await store.records(id), since).total;
+  for (const id of await store.listChecks()) checks += spendOf(await store.light(id), since).total;
   const writing = loggedSpend(workspace, since, ["write", "fix", "llms"]);
   const keywords = loggedSpend(workspace, since, ["keywords"]);
   return { checks, writing, keywords, total: checks + writing + keywords };

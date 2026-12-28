@@ -11,6 +11,7 @@ import {
   costHistory,
   changedSince,
   countryName,
+  checksToCollect,
   createRun,
   extractRoute,
   fetchExtras,
@@ -46,8 +47,9 @@ import {
   runnableSurfaces,
   getSurface, openRouterKey, SURFACES, surfaceOf,
   useEnvFile,
-  worstCaseFor,
-  extractionUsd,
+  leastUsd,
+  settledJob,
+  stillWaiting,
   type CheckRecords,
   type CheckRun,
   type ReportView,
@@ -99,7 +101,7 @@ function prepare(dir: string | undefined) {
 
 async function allRecords(store: FileCheckStore, ids: string[]) {
   const all = new Map<string, CheckRecords>();
-  for (const id of ids) all.set(id, await store.records(id));
+  for (const id of ids) all.set(id, await store.light(id));
   return all;
 }
 
@@ -169,6 +171,7 @@ export type CheckOptions = {
   answers?: string;
   assistants?: string;
   concurrency?: string;
+  live?: boolean;
   json?: boolean;
 };
 
@@ -200,6 +203,7 @@ export async function check(options: CheckOptions, style: Style) {
   const latest = latestId ? await store.loadCheck(latestId) : null;
   const continuing = Boolean(latest && !options.new && ageInDays(latest) < REUSE_DAYS);
   const all = await allRecords(store, ids);
+  const queued = !options.live;
   const run: CheckRun = continuing ? mergeRun(latest!, planned, all.get(latest!.id)) : createRun({ id: newCheckId(ids), ...planned });
 
   const records: CheckRecords = all.get(run.id) ?? { calls: [], answers: [], extractions: [], failures: [], damaged: 0 };
@@ -209,12 +213,10 @@ export async function check(options: CheckOptions, style: Style) {
   const { surfaces: runnable, skipped } = await runnableSurfaces(inPlan);
   const route = extractRoute(run.extractModel);
   const states = jobStates(run, records);
-  const open = states.filter((job) => job.state === "parse" || (job.state === "todo" && runnable.some((surface) => surface.key === job.surface)));
-  const quote = quoteJobs(open, run.extractModel, costHistory([...all.values()]));
+  const open = states.filter((job) => job.state === "parse" || ((job.state === "todo" || job.state === "posted") && runnable.some((surface) => surface.key === job.surface)));
+  const quote = quoteJobs(open, run.extractModel, costHistory([...all.values()]), { queued });
   const budget = allowance({ caps: loaded.settings.caps, check: records, all: [...all.values()], otherMonthUsd: loggedSpend(workspace, monthStart(new Date())) });
-  const cheapest = Math.min(
-    ...open.map((job) => (job.state === "todo" ? worstCaseFor(getSurface(job.surface), job.ceiling) : 0) + extractionUsd(run.extractModel, "worst")),
-  );
+  const cheapest = leastUsd(open, run.extractModel, { queued });
 
   if (options.json && !options.yes) {
     console.log(JSON.stringify({ check: run.id, continuing, quote, allowance: budget, skipped, extraction: route }, null, 2));
@@ -241,10 +243,11 @@ export async function check(options: CheckOptions, style: Style) {
     throw new CliError("Finding brands in answers needs OPENAI_API_KEY or OPENROUTER_API_KEY in the workspace's .env file. Add one yourself; never paste keys into a chat.");
   }
   if (!open.length) {
-    if (!states.every((job) => job.state === "done")) {
+    if (!states.every(settledJob)) {
       throw new CliError("No assistant in this check can be asked right now. Run `npx answerkit doctor` to see which keys are missing.");
     }
-    console.log(style.highlight("Every answer in this check is stored and parsed.") + " Nothing to spend.");
+    const never = states.filter((job) => job.state === "failed").length;
+    console.log(style.highlight("Every answer in this check is stored and parsed.") + `${never ? ` ${plural(never, "answer")} never came and ${never === 1 ? "is" : "are"} left out.` : ""} Nothing to spend.`);
     if (!options.yes || !continuing) {
       console.log("See the report: npx answerkit report");
       return 0;
@@ -265,13 +268,23 @@ export async function check(options: CheckOptions, style: Style) {
           (item.measured ? style.dim("  (from your earlier answers)") : ""),
       );
     }
+    if (quote.toCollect) console.log(`  ${plural(quote.toCollect, "answer")} posted and paid for, still to be collected`);
     if (quote.toParse) console.log(`  ${plural(quote.toParse, "answer")} stored but not yet parsed`);
+    const later = [...new Set(quote.perAssistant.filter((item) => item.queued).map((item) => item.assistant))];
+    if (later.length) console.log(style.dim(`  ${later.join(", ")}: through DataForSEO's queue, usually within a quarter of an hour. --live asks at once, for about three times the price.`));
     console.log(`Cost: usually about ${usd(quote.typicalUsd)}; at most ${usd(quote.maxUsd)}.`);
     console.log(
       `Caps: ${usd(budget.check.capUsd)} per check (${usd(budget.check.spentUsd)} spent on this one), ` +
         `${usd(budget.month.capUsd)} per month (${usd(budget.month.spentUsd)} spent this month). This run can spend up to ${usd(budget.usd)}.`,
     );
-    if (budget.usd < cheapest) {
+    if (budget.answers) {
+      console.log(`Answers this month: ${budget.answers.used} of ${budget.answers.cap} (answers_per_month).`);
+      if (budget.answers.left < 1 && open.every((job) => job.state === "todo")) {
+        throw new CliError(`This month's ceiling on answers (answers_per_month) in answerkit.yaml is reached: ${budget.answers.used} of ${budget.answers.cap}. Raise it there to go on, or wait for next month. Nothing was asked.`);
+      }
+      if (quote.toAsk > budget.answers.left) console.log(style.dim(`That's ${plural(budget.answers.left, "answer")} short of this check's ${quote.toAsk}: it stops at the ceiling. Nothing is asked twice when it goes on.`));
+    }
+    if (budget.usd < cheapest && !quote.toCollect) {
       const which = budget.limit === "check" ? "This check has reached its cap (per_run_usd)" : "This month's cap (per_month_usd) is used up";
       throw new CliError(`${which} in answerkit.yaml. Raise it there to go on, or wait${budget.limit === "month" ? " for next month" : ""}. Nothing was spent.`);
     }
@@ -286,7 +299,24 @@ export async function check(options: CheckOptions, style: Style) {
     return 0;
   }
 
-  // Go.
+  // Go. First, answers an earlier check left in a queue: paid for already.
+  for (const earlier of await checksToCollect(store)) {
+    if (earlier.run.id === run.id) continue;
+    let done: () => Promise<void>;
+    try {
+      done = await store.lock(earlier.run.id);
+    } catch (error) {
+      if (error instanceof CheckBusy) continue;
+      throw error;
+    }
+    try {
+      const late = await processCheck(store, earlier.run.id, { budgetUsd: budget.usd, settle: true });
+      console.log(`Check ${earlier.run.id}: ${plural(late.asked, "answer")} collected from the queue.${late.reason ? ` ${late.reason}` : ""}`);
+      budget.usd = Math.max(0, budget.usd - late.spentUsd);
+    } finally {
+      await done();
+    }
+  }
   await store.saveCheck(run);
   let release: () => Promise<void>;
   try {
@@ -300,7 +330,7 @@ export async function check(options: CheckOptions, style: Style) {
   const onInterrupt = () => {
     presses += 1;
     if (presses === 1) {
-      console.error("\nStopping after the answers in progress are stored (Ctrl-C again to stop now; run `npx answerkit check --yes` later to finish)...");
+      console.error(quote.toCollect || queued ? "\nStopping. Answers still in a queue are kept for you: the next check or run collects them. Others in progress are stored first (Ctrl-C again to stop now)..." : "\nStopping after the answers in progress are stored (Ctrl-C again to stop now; run `npx answerkit check --yes` later to finish)...");
       controller.abort();
     } else {
       console.error("Stopped. Answers in progress were not stored; their cost counts against the cap at the most it could be.");
@@ -316,6 +346,8 @@ export async function check(options: CheckOptions, style: Style) {
       budgetUsd: budget.usd,
       only: runnable.map((surface) => surface.key),
       concurrency,
+      ...(budget.answers ? { answersLeft: budget.answers.left } : {}),
+      ...(queued ? { queue: { waitMs: 45 * 60_000 } } : {}),
       signal: controller.signal,
       log: (line) => console.log(`  ${line}`),
     });
@@ -374,6 +406,11 @@ export async function pickCheck(store: FileCheckStore, wanted: string | undefine
   }
   const latest = ids.at(-1);
   if (!latest) throw new CliError("There are no checks yet. See what one would cost: npx answerkit check");
+  // One with answers still to come isn't the latest yet, unless it's the only one.
+  for (const id of [...ids].reverse()) {
+    const run = await store.loadCheck(id);
+    if (run && !stillWaiting(run, await store.light(id))) return id;
+  }
   return latest;
 }
 

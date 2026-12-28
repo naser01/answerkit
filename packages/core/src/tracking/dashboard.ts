@@ -16,7 +16,8 @@ import type { CitedPageRecord } from "./cited-pages.ts";
 import { claimsOf, indexFacts, type ProposedStatement } from "./claims.ts";
 import { NO_DECISIONS, type TrackingDecisions } from "./decisions.ts";
 import { addressKey, hostOf, kindReader, moveFor, placeable, SITE_KIND_LABELS, type SourcePageKind, type SiteKind } from "./kinds.ts";
-import { findCandidates, matchBrand, nameKey, textNames, type Point, type Tone, type TrackedBrand } from "./mentions.ts";
+import { matchBrand, nameKey, textNames, type Point, type Tone, type TrackedBrand } from "./mentions.ts";
+import { answerNames, brandsInText, textIs } from "./light.ts";
 import { searchJoiner, searchWanted, type SearchState, type SitePageTitle } from "./search-states.ts";
 import { BLOCKS, widen, type Unit } from "./margins.ts";
 import { countedRows, isOwnDomain, mentionIdentity, rateChange } from "./report.ts";
@@ -700,11 +701,11 @@ function readFact(run: CheckRun, row: ReturnType<typeof countedRows>[number], tr
   // only when the check said so; a name nobody could tell, or never checked (tracked since), is only possible.
   const how = new Map((extraction.found ?? []).map((item) => [nameKey(item.brand), item.how]));
   const missed = tracked.filter((brand) => !names.has(brandKey(brand)));
-  const unchecked = extraction.found ? new Set(findCandidates(answer.text ?? "", missed.filter((brand) => !how.has(nameKey(brand.name)))).map(({ brand }) => brand.name)) : null;
+  const unchecked = extraction.found ? new Set(brandsInText(answer, missed.filter((brand) => !how.has(nameKey(brand.name)))).map((brand) => brand.name)) : null;
   const possible = unchecked ? missed.filter((brand) => how.get(nameKey(brand.name)) === "unsure" || unchecked.has(brand.name)) : [];
   for (const brand of missed) {
     if (brand.role === "self" || (extraction.found && how.get(nameKey(brand.name)) !== "checked")) continue;
-    if (extraction.found || textNames(answer.text ?? "", brand)) names.set(brandKey(brand), { key: brandKey(brand), name: brand.name, brand, self: false, recommended: false, rank: null, tone: null, points: [] });
+    if (extraction.found || answerNames(answer, brand)) names.set(brandKey(brand), { key: brandKey(brand), name: brand.name, brand, self: false, recommended: false, rank: null, tone: null, points: [] });
   }
   const seenUrls = new Set<string>();
   const cites: Fact["cites"] = [];
@@ -972,7 +973,9 @@ export function answerRows(input: DashboardInput): AnswerRow[] {
     recommended: fact.names.filter((name) => name.recommended).map((name) => name.name),
     cited: fact.cites.map((cite) => cite.url),
     searches: fact.searches,
-    text: fact.answer.text ?? "",
+    get text() {
+      return fact.answer.text ?? "";
+    },
     topic: fact.topic,
     tags: fact.tags,
     tone: fact.byKey.get(selfKey)?.tone ?? null,
@@ -1342,7 +1345,9 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
           named: fact.named,
           position: fact.byKey.get(self ? brandKey(self) : "")?.rank ?? null,
           brands: fact.names.map((name) => ({ name: name.name, recommended: name.recommended, you: name.self, tracked: Boolean(name.brand) })),
-          text: fact.answer.text ?? "",
+          get text() {
+            return fact.answer.text ?? "";
+          },
           cited: fact.cites.map((cite) => ({ url: cite.url, title: cite.title, own: isOwnDomain(cite.domain, ownDomains) })),
           searches: fact.searches,
           read: fact.read.length,
@@ -1559,7 +1564,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       const points = fact.byKey.get(brandKey(self))?.points ?? [];
       if (!points.length) continue;
       const found = claimsOf(
-        { check: fact.run.id, answer: fact.answer.job, assistant: fact.assistant, question: fact.question.text, day: fact.day, text: fact.answer.text ?? "", points, pages: fact.cites.map((cite) => cited?.get(cite.url) ?? null) },
+        { check: fact.run.id, answer: fact.answer.job, assistant: fact.assistant, question: fact.question.text, day: fact.day, get text() { return fact.answer.text ?? ""; }, points, pages: fact.cites.map((cite) => cited?.get(cite.url) ?? null) },
         self,
         index,
         rejected,
@@ -2104,7 +2109,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
 
   /* Google's AI Overviews: shown or not, and naming you both ways */
   const overviewFacts = allNow.filter((fact) => fact.surface === "google-ai-overview");
-  const shownFacts = overviewFacts.filter((fact) => fact.answer.text !== NO_AI_OVERVIEW);
+  const shownFacts = overviewFacts.filter((fact) => !textIs(fact.answer, NO_AI_OVERVIEW));
   const namedIn = (set: Fact[]) => set.filter((fact) => fact.named).length;
   const overviews: Overviews | null = overviewFacts.length
     ? { shown: { n: shownFacts.length, of: overviewFacts.length }, namedWhenShown: { n: namedIn(shownFacts), of: shownFacts.length }, named: { n: namedIn(shownFacts), of: overviewFacts.length } }
@@ -2126,7 +2131,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       const entry = row(job.surface);
       entry.expected += 1;
       if (job.state === "done") entry.collected += 1;
-      else if (failed.has(job.job)) entry.failed += 1;
+      else if (job.state !== "posted" && failed.has(job.job)) entry.failed += 1;
       else entry.waiting += 1;
     }
     for (const { answer } of counted) {

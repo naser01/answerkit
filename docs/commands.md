@@ -123,6 +123,11 @@ Commands:
       --answers <n>   Answers per question per assistant (default: answerkit.yaml)
       --assistants <keys>  Comma-separated assistant keys (default: answerkit.yaml)
       --concurrency <n>    Questions asked at once, 1 to 8 (default: 4)
+      --live          Ask the apps' assistants and Google at once, for about
+                      three times the price. Without it their questions are
+                      posted to DataForSEO's queue, usually answered within
+                      a quarter of an hour; Ctrl-C while waiting leaves the
+                      answers to be collected by the next check or run
       --json          Print the quote (or the result) as JSON
   report [check]  Write the report for a check (default: the latest) to
                   reports/ as Markdown and HTML. The HTML is a dashboard of
@@ -215,6 +220,10 @@ Commands:
       --track <days>    Change the tracking days: daily, or days such as
                         monday,thursday; quotes the month first and changes
                         answerkit.yaml only with --yes
+      --times <times>   Check at these times on each tracking day, such as
+                        07:00,19:00: each is a check of its own, done once.
+                        Quotes the month first, like --track; none goes back
+                        to one check a day
       --install local   Add it to this computer's scheduler
       --install github  Write a GitHub Actions workflow in the site's repository
       --time <HH:MM>    When it starts (default 07:00 local; 06:00 UTC on GitHub)

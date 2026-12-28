@@ -28,7 +28,12 @@ export type Settings = {
   priceCeilings?: Record<string, PriceCeiling>;
   /** How many times each question is asked on each assistant per check. */
   answersPerQuestion: number;
-  caps: { perRunUsd: number; perMonthUsd: number };
+  caps: {
+    perRunUsd: number;
+    perMonthUsd: number;
+    /** The most answers asked in a calendar month (UTC), whatever they cost; missing when there's no such ceiling. */
+    answersPerMonth?: number;
+  };
   /** Google Search Console property, such as sc-domain:example.com (optional). */
   searchConsole: string | null;
   /** The content plan's pace: pieces of writing a week, and the days they're planned for. */
@@ -43,7 +48,16 @@ export type Settings = {
     indexnow: boolean;
   };
   /** Running unattended (`answerkit run`, daily): which days do what. */
-  schedule: { track: string[]; write: string[]; writerModel: string; publish: string[]; fix: string[]; audit: string[] };
+  schedule: {
+    track: string[];
+    /** Times of day (HH:MM, this computer's) on tracking days, in order: each is a check of its own. Missing: one check a day, whenever the run starts. */
+    times?: string[];
+    write: string[];
+    writerModel: string;
+    publish: string[];
+    fix: string[];
+    audit: string[];
+  };
   /** Optional add-ons. Google Analytics 4 property id (digits), for AI visits per page. */
   analytics: string | null;
   /** Bing Webmaster Tools site, as Bing names it (https://www.example.com/). */
@@ -330,11 +344,15 @@ export function parseSettings(text: string): Parsed<Settings> {
   const rawCaps = obj.caps;
   if (rawCaps !== undefined && rawCaps !== null) {
     if (typeof rawCaps !== "object" || Array.isArray(rawCaps)) {
-      reader.problem("`caps` should hold `per_run_usd` and `per_month_usd`.");
+      reader.problem("`caps` should hold `per_run_usd` and `per_month_usd` (and `answers_per_month`, if wanted).");
     } else {
       const capReader = new Reader(rawCaps as Bag, "caps: ", issues);
       caps.perRunUsd = capReader.number("per_run_usd", caps.perRunUsd, { min: 0 });
       caps.perMonthUsd = capReader.number("per_month_usd", caps.perMonthUsd, { min: 0 });
+      const answers = capReader.number("answers_per_month", -1, { min: 0, integer: true });
+      // A ceiling that can't be read must not turn into none at all.
+      if (answers >= 0) caps.answersPerMonth = answers;
+      else if ((rawCaps as Bag).answers_per_month !== undefined && (rawCaps as Bag).answers_per_month !== null) caps.answersPerMonth = 0;
       capReader.unknownFields();
       if (caps.perRunUsd > caps.perMonthUsd) {
         issues.push({
@@ -428,7 +446,7 @@ export function parseSettings(text: string): Parsed<Settings> {
   const rawSchedule = obj.schedule;
   if (rawSchedule !== undefined && rawSchedule !== null) {
     if (typeof rawSchedule !== "object" || Array.isArray(rawSchedule)) {
-      reader.problem("`schedule` should hold `track`, `write`, `writer_model` or `publish`.");
+      reader.problem("`schedule` should hold `track`, `times`, `write`, `writer_model` or `publish`.");
     } else {
       const scheduleReader = new Reader(rawSchedule as Bag, "schedule: ", issues);
       const days = (key: string, extra: string[] = []) => {
@@ -444,6 +462,13 @@ export function parseSettings(text: string): Parsed<Settings> {
       };
       // "rechecks": a check on the days a published piece's re-check falls due, instead of (or as well as) weekdays.
       schedule.track = days("track", ["rechecks"]) ?? schedule.track;
+      const times = scheduleReader.list("times").flatMap((time) => {
+        const [, hour, minute] = time.match(/^(\d{1,2}):(\d{2})$/) ?? [];
+        if (hour !== undefined && Number(hour) < 24 && Number(minute) < 60) return [`${hour.padStart(2, "0")}:${minute}`];
+        scheduleReader.problem(`\`times\` has "${time}", which isn't a time of day.`, "Write times on a 24-hour clock, such as [07:00, 19:00].");
+        return [];
+      });
+      if (times.length) schedule.times = [...new Set(times)].sort();
       schedule.write = days("write") ?? schedule.write;
       // A fix a day (or on the days given), and re-audits to see which fixes have landed.
       schedule.fix = days("fix") ?? schedule.fix;

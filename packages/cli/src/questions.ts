@@ -25,7 +25,7 @@ function pick<T>(items: T[], value: string, what: string): T {
 
 async function allRecords(store: FileCheckStore) {
   const out: CheckRecords[] = [];
-  for (const id of await store.listChecks()) out.push(await store.records(id));
+  for (const id of await store.listChecks()) out.push(await store.light(id));
   return out;
 }
 

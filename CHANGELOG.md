@@ -806,6 +806,34 @@ and why, raises alerts and proposes the questions worth asking.
   search and from memory (or in the app) no longer adds them up, so its
   counts are of one; and a change on several questions can have a wider
   margin, so fewer are called clear. Every other figure is the same.
+- The apps' and Google's questions go through DataForSEO's queue, for
+  about a third of the price. A check posts them first, asks the other
+  assistants meanwhile and collects the answers when they're ready,
+  usually within a quarter of an hour; `check --live` asks at once. Each
+  posting is written down before it's paid for (`posted.jsonl` holds the
+  queue's number for it), so a check cut off at any moment is collected
+  by the next one and nothing is posted or paid for twice. One that never
+  comes is a failed answer, not an answer that names nobody.
+  Until its answers are all in, a check isn't the latest one in the
+  trend, the plan, a proof or a page's before and after.
+- `caps: answers_per_month`: a ceiling on answers beside the ones in
+  dollars, checked before anything is sent.
+- Several checks a day: `schedule: times: ["07:00", "19:00"]`, or
+  `answerkit schedule --times`, which quotes the month first. Each time is
+  a check of its own, made once however often the run starts. With `track:
+  daily`, a check cut off one day no longer takes the next day's place.
+- Reports read a compact copy of each finished check, kept in
+  `cache/rows/`, and an answer's text only when they show it: under a
+  tenth of the files over a month of daily checks. The stored answers
+  aren't touched, and the copies are made again whenever they're missing
+  or something changed. A large report is also worked out in about half
+  the time. No figure changes.
+- The GitHub Actions workflow passes the DataForSEO login on, so the apps
+  can be asked there; write it again with `schedule --install github`.
+- A question with a % or + in it reaches Google's assistants as written.
+- For code: a `Provider` can have a `queue`; `processCheck` takes `queue`,
+  `settle` and `answersLeft`; `CheckStore.light` gives a check's records
+  for reading.
 
 ## 0.11.0
 

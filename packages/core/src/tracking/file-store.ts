@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { lightFile, readLight, stamp, writeLight } from "./light.ts";
+import type { BrandToFind } from "./mentions.ts";
 import {
   CHECK_FORMAT,
   CheckBusy,
@@ -11,6 +13,7 @@ import {
   type CheckStore,
   type ExtractionRecord,
   type FailureRecord,
+  type PostedRecord,
 } from "./store.ts";
 
 /**
@@ -21,6 +24,7 @@ import {
  *     answers.jsonl         every answer in full, with the pages it cited
  *     mentions.jsonl        the brands each answer named, in order
  *     calls.jsonl           each paid call as it starts, with the most it could cost
+ *     posted.jsonl          questions a provider's queue took, with its number for each
  *     failures.jsonl        calls that failed
  *     statements.yaml       wrong statements about you (written by your agent)
  *     search-console.json   Google Search clicks and impressions (optional)
@@ -34,6 +38,7 @@ export const CHECK_FILES = {
   answers: "answers.jsonl",
   extractions: "mentions.jsonl",
   calls: "calls.jsonl",
+  posted: "posted.jsonl",
   failures: "failures.jsonl",
   statements: "statements.yaml",
   searchConsole: "search-console.json",
@@ -101,6 +106,8 @@ export class FileCheckStore implements CheckStore {
   readonly root: string;
   /** Files already checked to end with a newline in this process. */
   private readonly ended = new Set<string>();
+  /** Each check's run.json as last read: a report asks for it several times. */
+  private readonly runs = new Map<string, { stamp: string; text: string }>();
 
   constructor(workspace: string) {
     this.workspace = path.resolve(workspace);
@@ -139,7 +146,11 @@ export class FileCheckStore implements CheckStore {
   async loadCheck(id: string): Promise<CheckRun | null> {
     let text: string;
     try {
-      text = fs.readFileSync(this.file(id, CHECK_FILES.run), "utf8");
+      const file = this.file(id, CHECK_FILES.run);
+      const now = JSON.stringify(stamp(file));
+      const last = this.runs.get(id);
+      text = last && last.stamp === now ? last.text : fs.readFileSync(file, "utf8");
+      this.runs.set(id, { stamp: now, text });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw error;
@@ -161,6 +172,7 @@ export class FileCheckStore implements CheckStore {
 
   async saveCheck(run: CheckRun): Promise<void> {
     fs.mkdirSync(this.dir(run.id), { recursive: true });
+    this.runs.delete(run.id);
     writeWhole(this.file(run.id, CHECK_FILES.run), `${JSON.stringify(run, null, 2)}\n`);
   }
 
@@ -169,13 +181,32 @@ export class FileCheckStore implements CheckStore {
     const answers = readJsonl<AnswerRecord>(this.file(id, CHECK_FILES.answers));
     const extractions = readJsonl<ExtractionRecord>(this.file(id, CHECK_FILES.extractions));
     const failures = readJsonl<FailureRecord>(this.file(id, CHECK_FILES.failures));
+    const posted = readJsonl<PostedRecord>(this.file(id, CHECK_FILES.posted));
     return {
       calls: calls.items,
       answers: answers.items,
       extractions: extractions.items,
       failures: failures.items,
-      damaged: calls.damaged + answers.damaged + extractions.damaged + failures.damaged,
+      ...(posted.items.length ? { posted: posted.items } : {}),
+      damaged: calls.damaged + answers.damaged + extractions.damaged + failures.damaged + posted.damaged,
     };
+  }
+
+  /**
+   * The records for reading, from the check's compact rows (light.ts). They
+   * are made from the stored answers when they're missing, out of date or
+   * made without one of `brands`; a check still running is read whole.
+   */
+  async light(id: string, brands: BrandToFind[] = []): Promise<CheckRecords> {
+    const run = await this.loadCheck(id).catch(() => null);
+    if (!run || run.status === "running" || run.status === "planned") return this.records(id);
+    const sources = [CHECK_FILES.answers, CHECK_FILES.extractions, CHECK_FILES.calls, CHECK_FILES.failures, CHECK_FILES.posted].map((name) => this.file(id, name));
+    const target = lightFile(this.workspace, id);
+    const wanted = [...run.brands, ...brands];
+    const kept = readLight(target, sources, wanted);
+    if (kept) return kept;
+    const stamps = sources.map(stamp);
+    return writeLight(target, sources, stamps, wanted, await this.records(id));
   }
 
   private append(id: string, name: string, record: object) {
@@ -211,6 +242,10 @@ export class FileCheckStore implements CheckStore {
 
   async addExtraction(id: string, record: ExtractionRecord) {
     this.append(id, CHECK_FILES.extractions, record);
+  }
+
+  async addPosted(id: string, record: PostedRecord) {
+    this.append(id, CHECK_FILES.posted, record);
   }
 
   async addFailure(id: string, record: FailureRecord) {

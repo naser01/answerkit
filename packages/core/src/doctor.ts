@@ -232,7 +232,7 @@ async function checkFindings(workspace: string, show: (target: string) => string
   const findings: Finding[] = [];
   try {
     const run = (await store.loadCheck(id))!;
-    const records = await store.records(id);
+    const records = await store.light(id);
     const states = jobStates(run, records);
     const done = states.filter((job) => job.state === "done").length;
     const spent = spendOf(records).total;

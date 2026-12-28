@@ -22,6 +22,21 @@ schedule:
   `caps: per_month_usd` and changes nothing without `--yes`. It's worth it
   around a launch, a page going live or a bad week; weekly is enough
   otherwise.
+- `times: ["07:00", "19:00"]` makes several checks on each tracking day,
+  one from each time on, each with its own `answers_per_question`. A check
+  already made for a time isn't made again, however often the run starts.
+  `npx answerkit schedule --times 07:00,19:00` quotes a month of it and
+  changes nothing without `--yes`; install the schedule again after, so
+  the run starts at each time. A day's answers are much alike, so this
+  narrows margins less than its cost suggests. One a day is enough for
+  most.
+- The apps' and Google's questions go through DataForSEO's queue, and the
+  run waits up to 45 minutes for them. Any that take longer are collected
+  by the next run, before it starts a check of its own. A question the
+  queue hasn't answered after 12 hours is given up as a failed answer; it
+  never counts as one that doesn't name the business.
+- `caps: answers_per_month` stops a check before it asks for more answers
+  than that in a calendar month (UTC).
 - `writer_model` is an OpenAI model. With `OPENAI_API_KEY` it's called
   directly; with only `OPENROUTER_API_KEY`, through OpenRouter.
 - `publish` takes `repo`, `wordpress`, `webflow` and `document`, each set
@@ -93,7 +108,9 @@ installed command, or `npx answerkit@<version>` when it came from npx,
 which keeps that version until you install the schedule again.
 
 On GitHub, add the keys as repository secrets (Settings > Secrets and
-variables > Actions): `OPENAI_API_KEY` and/or `OPENROUTER_API_KEY`, and
+variables > Actions): `OPENAI_API_KEY` and/or `OPENROUTER_API_KEY`,
+`DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD` for the assistants asked in
+their app, and
 `WORDPRESS_USER`, `WORDPRESS_APP_PASSWORD` or `WEBFLOW_API_TOKEN` if
 pieces go there. The workflow's own `GITHUB_TOKEN` opens pull requests in
 that repository; set `path` under `publish: repo:` to the repository's

@@ -4,7 +4,8 @@ import type { AskedFrom, AskFrom, AskResult, GoogleLocale, Market, Mode, PriceCe
 
 export { allProviders, providerOf, registerProvider, SURFACES, surfaceOf } from "./providers/index.ts";
 export { OPENROUTER_MIN_BALANCE, openRouterKey } from "./providers/openrouter.ts";
-export type { AskedFrom, AskFrom, Mode, PriceCeiling, Provider, Surface } from "./providers/types.ts";
+export { NotSent } from "./providers/types.ts";
+export type { AnswerQueue, AskedFrom, AskFrom, Collected, Mode, Posted, PriceCeiling, Provider, QueueAsk, Surface, Waiting } from "./providers/types.ts";
 
 /** In the order the headline prefers them. */
 export const MODES: Mode[] = ["app", "search", "memory"];
@@ -98,6 +99,12 @@ export function marketTaken(surface: Surface) {
 export function askOn(surface: Surface, question: string, locale?: GoogleLocale, market?: Market | null, ceiling?: PriceCeiling): Promise<AskResult> {
   const provider = providerOf(surface);
   return provider.ask(surface, question, { locale, market: market && provider.takesMarket(surface) ? market : null, ceiling });
+}
+
+/** The queue this assistant's questions can wait in, for less. */
+export function queueOf(surface: Surface) {
+  const queue = providerOf(surface).queue;
+  return queue?.takes(surface) ? queue : null;
 }
 
 /** The most the spending caps hold for one answer. */

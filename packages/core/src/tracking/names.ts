@@ -40,6 +40,17 @@ const NOT_KEPT = /(?:[^\p{L}\p{M}\p{Nd}]|(?![a-z])\p{Script=Latin}|\p{Script=Inh
 
 /** Key used to group spellings of the same name ("Siege Media, Inc." → "siege media"). */
 export function nameKey(name: string): string {
+  let key = keys.get(name);
+  if (key === undefined) {
+    // A month of answers names the same few hundred brands thousands of times.
+    if (keys.size >= 20_000) keys.clear();
+    keys.set(name, (key = makeKey(name)));
+  }
+  return key;
+}
+const keys = new Map<string, string>();
+
+function makeKey(name: string): string {
   return (
     fold(name)
       .replace(/\.(com|io|ai|co|net|org|tech|app)\b/g, " ")

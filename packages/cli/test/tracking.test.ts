@@ -63,6 +63,27 @@ describe("check", () => {
     assert.match(result.err, /never paste keys into a chat/);
   });
 
+  test("the apps are quoted at their queue's price, or at the price of asking at once with --live", () => {
+    const project = workspace("queued", { key: true });
+    const dir = path.join(project, "answerkit");
+    fs.appendFileSync(path.join(dir, ".env"), "DATAFORSEO_LOGIN=l\nDATAFORSEO_PASSWORD=p\n");
+    const settings = path.join(dir, "answerkit.yaml");
+    fs.writeFileSync(settings, fs.readFileSync(settings, "utf8").replace("  - openai-luna-web\n", "  - chatgpt-app\n"));
+    const usual = (text: string) => Number(text.match(/\$([\d.]+)/)![1]);
+    const queued = run(project, "check");
+    assert.equal(queued.code, 0, queued.out + queued.err);
+    assert.match(queued.out, /through DataForSEO's queue, usually within a quarter of an hour/);
+    const live = run(project, "check", "--live");
+    assert.doesNotMatch(live.out, /queue/);
+    assert.ok(usual(live.out) > usual(queued.out), `${live.out}\n${queued.out}`);
+  });
+
+  test("a month's ceiling on answers already reached: said, and nothing asked", () => {
+    const result = run(workspace("ceiling", { key: true, caps: "  per_run_usd: 2\n  per_month_usd: 10\n  answers_per_month: 0" }), "check", "--yes");
+    assert.equal(result.code, 1);
+    assert.match(result.err, /answers_per_month\) in answerkit\.yaml is reached: 0 of 0.*Nothing was asked/);
+  });
+
   test("quotes the cost and spends nothing without --yes", () => {
     const project = workspace("quote", { key: true });
     const result = run(project, "check");
@@ -331,6 +352,26 @@ describe("questions worth adding and pausing, and the pace of tracking", () => {
     assert.match(changed[0], /^ {2}track: daily {2,}# the AI visibility check/);
     assert.match(run(project, "schedule").out, /^Tracking: daily · writing: monday, thursday/m);
     assert.equal(run(project, "schedule", "--track", "someday").code, 2);
+  });
+
+  test("schedule --times quotes a month first, sets the times with --yes, and none takes them away", () => {
+    const { project, dir } = tracked("times");
+    const settings = path.join(dir, "answerkit.yaml");
+    const before = fs.readFileSync(settings, "utf8");
+    const quoted = run(project, "schedule", "--times", "19:00,07:00");
+    assert.equal(quoted.code, 0, quoted.err);
+    assert.match(quoted.out, /Checks now \(one a day\): about 4\.3 checks a month/);
+    assert.match(quoted.out, /Checks at 07:00, 19:00: about 8\.7 checks a month \(2 a day\)/);
+    assert.match(quoted.out, /Nothing changed yet/);
+    assert.equal(fs.readFileSync(settings, "utf8"), before);
+    assert.equal(run(project, "schedule", "--times", "19:00,07:00", "--yes").code, 0);
+    const shown = run(project, "schedule");
+    assert.match(shown.out, /^Tracking: monday at 07:00, 19:00 · writing/m);
+    assert.match(run(project, "schedule", "--install", "local").out, /07:00 and 19:00/);
+    assert.equal(run(project, "schedule", "--install", "local", "--time", "06:00").code, 2);
+    assert.equal(run(project, "schedule", "--times", "none", "--yes").code, 0);
+    assert.match(run(project, "schedule").out, /^Tracking: monday · writing/m);
+    assert.equal(run(project, "schedule", "--times", "7pm").code, 2);
   });
 });
 

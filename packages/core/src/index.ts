@@ -106,4 +106,4 @@ export * from "./images/png.ts";
 export * from "./hosted/offers.ts";
 export * from "./hosted/bundle.ts";
 export * from "./hosted/connect.ts";
-export { APP_PRICE, askApp, askGoogle, GOOGLE_AI_PRICES, NO_AI_OVERVIEW } from "./providers/dataforseo.ts";
+export { APP_PRICE, askApp, askGoogle, GOOGLE_AI_PRICES, NO_AI_OVERVIEW, QUEUED_PRICES } from "./providers/dataforseo.ts";

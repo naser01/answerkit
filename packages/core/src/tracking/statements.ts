@@ -103,7 +103,7 @@ export async function loadStatements(store: FileCheckStore, id: string) {
   const file = store.file(id, CHECK_FILES.statements);
   if (!fs.existsSync(file)) return null;
   const run = await store.loadCheck(id);
-  const records = await store.records(id);
+  const records = await store.light(id);
   const questions = new Map((run?.questions ?? []).map((question) => [question.id, question.text]));
   return parseStatements(fs.readFileSync(file, "utf8"), records, (questionId) => questions.get(questionId) ?? questionId);
 }

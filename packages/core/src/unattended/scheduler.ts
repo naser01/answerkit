@@ -57,21 +57,22 @@ const xml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").
 
 export type LocalSchedule = { platform: LocalPlatform; name: string; files: { path: string; text: string; utf16?: boolean }[]; install: string[][]; remove: string[][]; query: string[]; logFile: string; time: string };
 
-/** What a daily local schedule at `time` (HH:MM, local) consists of: the files it writes and the commands it runs. */
-export function localSchedule(workspace: string, command: { program: string; args: string[] }, time = "07:00", platform = platformOf()): LocalSchedule {
+/** What a daily local schedule at `at` (HH:MM, local; or several) consists of: the files it writes and the commands it runs. */
+export function localSchedule(workspace: string, command: { program: string; args: string[] }, at: string | string[] = "07:00", platform = platformOf()): LocalSchedule {
   const dir = path.resolve(workspace);
   const name = scheduleName(dir);
-  const [hour, minute] = time.split(":").map(Number);
+  const times = [at].flat().map((item) => item.split(":").map(Number));
+  const time = [at].flat().join(" and ");
   const cache = path.join(dir, "cache");
   const logFile = path.join(cache, "run.log");
   if (platform === "windows") {
     const script = path.join(cache, "answerkit-run.cmd");
     const line = [command.program, ...command.args].map(quoteWindows).join(" ");
-    const start = `2026-01-01T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00`;
+    const starts = times.map(([hour, minute]) => `2026-01-01T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00`);
     const task = `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo><Description>Answerkit: the daily run for ${xml(dir)}</Description></RegistrationInfo>
-  <Triggers><CalendarTrigger><StartBoundary>${start}</StartBoundary><Enabled>true</Enabled><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger></Triggers>
+  <Triggers>${starts.map((start) => `<CalendarTrigger><StartBoundary>${start}</StartBoundary><Enabled>true</Enabled><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger>`).join("")}</Triggers>
   <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
   <Settings>
     <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
@@ -103,13 +104,14 @@ export function localSchedule(workspace: string, command: { program: string; arg
   if (platform === "macos") {
     const label = `com.answerkit.${name}`;
     const plist = path.join(os.homedir(), "Library", "LaunchAgents", `${label}.plist`);
+    const starts = times.map(([hour, minute]) => `<dict><key>Hour</key><integer>${hour}</integer><key>Minute</key><integer>${minute}</integer></dict>`);
     const text = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>${label}</string>
   <key>ProgramArguments</key><array>${[command.program, ...command.args].map((arg) => `<string>${xml(arg)}</string>`).join("")}</array>
   <key>WorkingDirectory</key><string>${xml(dir)}</string>
-  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>${hour}</integer><key>Minute</key><integer>${minute}</integer></dict>
+  <key>StartCalendarInterval</key>${starts.length === 1 ? starts[0] : `<array>${starts.join("")}</array>`}
   <key>StandardOutPath</key><string>${xml(logFile)}</string>
   <key>StandardErrorPath</key><string>${xml(logFile)}</string>
 </dict></plist>
@@ -117,14 +119,14 @@ export function localSchedule(workspace: string, command: { program: string; arg
     return { platform, name, logFile, time, files: [{ path: plist, text }], install: [["launchctl", "load", "-w", plist]], remove: [["launchctl", "unload", "-w", plist]], query: ["launchctl", "list", label] };
   }
   const marker = `# answerkit:${name}`;
-  const line = `${minute} ${hour} * * * cd '${dir}' && ${[command.program, ...command.args].map((arg) => `'${arg.replace(/'/g, "'\\''")}'`).join(" ")} >> '${logFile}' 2>&1 ${marker}`;
+  const lines = times.map(([hour, minute]) => `${minute} ${hour} * * * cd '${dir}' && ${[command.program, ...command.args].map((arg) => `'${arg.replace(/'/g, "'\\''")}'`).join(" ")} >> '${logFile}' 2>&1 ${marker}`);
   return {
     platform,
     name,
     logFile,
     time,
     files: [],
-    install: [["sh", "-c", `(crontab -l 2>/dev/null | grep -v '${marker}'; echo "${line.replace(/"/g, '\\"')}") | crontab -`]],
+    install: [["sh", "-c", `(crontab -l 2>/dev/null | grep -v '${marker}'; ${lines.map((line) => `echo "${line.replace(/"/g, '\\"')}"`).join("; ")}) | crontab -`]],
     remove: [["sh", "-c", `crontab -l 2>/dev/null | grep -v '${marker}' | crontab -`]],
     query: ["sh", "-c", `crontab -l 2>/dev/null | grep -q '${marker}'`],
   };
@@ -158,18 +160,22 @@ export function localInstalled(schedule: LocalSchedule) {
  * `answerkit run` on the workspace and commits what changed. Keys come
  * from the repository's secrets.
  */
-export function githubWorkflow(workspaceInRepo: string, version: string, time = "06:00", published = true) {
-  const [hour, minute] = time.split(":").map(Number);
+export function githubWorkflow(workspaceInRepo: string, version: string, at: string | string[] = "06:00", published = true) {
+  const crons = [at].flat().map((time) => {
+    const [hour, minute] = time.split(":").map(Number);
+    return `    - cron: "${minute} ${hour} * * *"   # every day, ${time} UTC; the run decides what's due`;
+  });
   const dir = workspaceInRepo.split(path.sep).join("/") || ".";
   return `# Answerkit: the daily run. It checks what AI assistants say on tracking days,
 # writes due pieces on writing days, and sends approved pieces as drafts,
 # within the caps in ${dir}/answerkit.yaml. Approving drafts is up to you.
 # Add your keys as repository secrets: OPENAI_API_KEY and/or OPENROUTER_API_KEY
-# (and WORDPRESS_USER, WORDPRESS_APP_PASSWORD, WEBFLOW_API_TOKEN if you publish there).
+# (and DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD for the assistants asked in their app;
+# WORDPRESS_USER, WORDPRESS_APP_PASSWORD, WEBFLOW_API_TOKEN if you publish there).
 name: Answerkit
 on:
   schedule:
-    - cron: "${minute} ${hour} * * *"   # every day, ${time} UTC; the run decides what's due
+${crons.join("\n")}
   workflow_dispatch:
 permissions:
   contents: write
@@ -190,6 +196,8 @@ jobs:
         env:
           OPENAI_API_KEY: \${{ secrets.OPENAI_API_KEY }}
           OPENROUTER_API_KEY: \${{ secrets.OPENROUTER_API_KEY }}
+          DATAFORSEO_LOGIN: \${{ secrets.DATAFORSEO_LOGIN }}
+          DATAFORSEO_PASSWORD: \${{ secrets.DATAFORSEO_PASSWORD }}
           WORDPRESS_USER: \${{ secrets.WORDPRESS_USER }}
           WORDPRESS_APP_PASSWORD: \${{ secrets.WORDPRESS_APP_PASSWORD }}
           WEBFLOW_API_TOKEN: \${{ secrets.WEBFLOW_API_TOKEN }}
