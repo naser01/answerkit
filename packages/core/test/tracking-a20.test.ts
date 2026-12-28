@@ -276,7 +276,7 @@ describe("tone and the points made, matching a hand count", () => {
         ["plans start at $49 a month", "price", "neutral", 1],
       ],
     );
-    assert.deepEqual(acme.points[0].quotes.map((quote) => [quote.quote, quote.assistant]), [["Acme is easy to set up", "ChatGPT"], ["it is still easy to set up", "ChatGPT"]]);
+    assert.deepEqual(acme.points[0].quotes.map((quote) => [quote.quote, quote.assistant]), [["Acme is easy to set up", "ChatGPT (API)"], ["it is still easy to set up", "ChatGPT (API)"]]);
     const bolt = d.said.find((item) => item.brand === "Bolt")!;
     assert.deepEqual(bolt.points.map((point) => [point.point, point.n]), [[PLANTED, 1]]);
   });
@@ -307,7 +307,7 @@ describe("wrong statements proposed by rules", () => {
     assert.equal(item.why, "facts.md gives $49");
     assert.equal(item.fact, "Acme costs $49 a month");
     assert.equal(item.source, PRICE_PAGE);
-    assert.equal(item.assistant, "ChatGPT");
+    assert.equal(item.assistant, "ChatGPT (API)");
     assert.equal(item.question, Q.q4.text);
     assert.equal(statementYaml(item), `- answer: ${S1}/q-4/4\n  says: "Acme costs $99 a month, but it is still easy to set up."\n  fact: "Acme costs $49 a month"\n  kind: wrong`);
     const todo = d.todo.find((entry) => entry.title.startsWith("Check:"))!;

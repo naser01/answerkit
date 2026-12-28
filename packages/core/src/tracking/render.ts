@@ -2,7 +2,7 @@ import { placeName } from "../locations.ts";
 import { resultOf } from "../publishing/publish.ts";
 import { BRAND } from "../brand.ts";
 import { NO_AI_OVERVIEW } from "../providers/dataforseo.ts";
-import { MODE_WORDS, modeOf, SURFACES } from "../surfaces.ts";
+import { MODE_WORDS, modeOf, surfaceOf } from "../surfaces.ts";
 import { longDay, type Dashboard, type Tally } from "./dashboard.ts";
 import { PAGE_KIND_LABELS, SITE_KIND_LABELS } from "./kinds.ts";
 import { SEARCH_STATE_LABELS } from "./search-states.ts";
@@ -54,9 +54,12 @@ function headline(view: ReportView) {
 }
 
 function caveats(view: ReportView) {
-  const labels = view.report.assistants.map((item) => SURFACES[item.key]?.label ?? item.key);
+  const labelsOf = (app: boolean) => view.report.assistants.filter((item) => (modeOf(item.key) === "app") === app).map((item) => surfaceOf(item.key)?.label ?? item.key);
+  const labels = labelsOf(false);
+  const seen = labelsOf(true);
   const lines = [
-    `Answers come from the assistants' APIs (${labels.join("; ") || "none"}). What a person sees in each app can differ.`,
+    ...(labels.length || !seen.length ? [`Answers come from the assistants' APIs (${labels.join("; ") || "none"}). What a person sees in each app can differ.`] : []),
+    ...(seen.length ? [`Read from the product people use, through a data provider: ${seen.join("; ")}.`] : []),
     ...(view.report.mode ? [`This check asked in more than one way. The counts are of one, ${MODE_WORDS[view.report.mode]}, and never add two up; By assistant lists every assistant.`] : []),
     "Answers vary from one ask to the next. A change smaller than the margin shown is within the usual variation between two samples this size.",
     "A brand counts as recommended when the answer presents it as a provider or product the reader could choose; brands are found by a model and checked against your brand list.",

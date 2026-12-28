@@ -28,6 +28,15 @@ const MODEL_PRICES: Record<string, ModelPrice> = {
   "x-ai/grok-4.7": { input: 2, cachedInput: 2, output: 6, perSearch: 0.005 },
 };
 
+/** The highest search fee above: what a model without a list price is held at. */
+const HIGHEST_SEARCH_FEE = 0.014;
+
+/** The longest answer a model named in the settings may write; the caps hold for all of it. */
+export const MAX_OUTPUT_TOKENS = 16_000;
+
+/** The most a model may charge, in USD per million tokens, for one the kit has no list price for. */
+type Ceiling = { input: number; output: number };
+
 export type TokenUsage = { inputTokens: number; cachedTokens: number; outputTokens: number };
 
 function priceFor(model: string): ModelPrice {
@@ -39,8 +48,8 @@ function priceFor(model: string): ModelPrice {
   return MODEL_PRICES[key];
 }
 
-export function costUsd(model: string, usage: TokenUsage, searchCalls = 0): number {
-  const price = priceFor(model);
+export function costUsd(model: string, usage: TokenUsage, searchCalls = 0, ceiling?: Ceiling): number {
+  const price = ceiling ? { input: ceiling.input, cachedInput: ceiling.input, output: ceiling.output, perSearch: HIGHEST_SEARCH_FEE } : priceFor(model);
   const uncached = Math.max(0, usage.inputTokens - usage.cachedTokens);
   return (
     (uncached * price.input + usage.cachedTokens * price.cachedInput + usage.outputTokens * price.output) / 1e6 +
@@ -54,11 +63,12 @@ export function costUsd(model: string, usage: TokenUsage, searchCalls = 0): numb
  * known. Answers from search averaged 24,000 tokens read and two searches
  * in November 2026, and the largest seen was under 60% of this.
  */
-export function worstCaseUsd(model: string, searches: boolean): number {
+export function worstCaseUsd(model: string, searches: boolean, ceiling?: Ceiling): number {
   return costUsd(
     model,
-    { inputTokens: searches ? 100_000 : 4_000, cachedTokens: 0, outputTokens: 6_000 },
+    { inputTokens: searches ? 100_000 : 4_000, cachedTokens: 0, outputTokens: ceiling ? MAX_OUTPUT_TOKENS : 6_000 },
     searches ? 8 : 0,
+    ceiling,
   );
 }
 
@@ -69,11 +79,12 @@ export function worstCaseUsd(model: string, searches: boolean): number {
  * Measured on gpt-5.6-luna answers in November 2026; later quotes use
  * what the workspace's own checks actually cost.
  */
-export function typicalUsd(model: string, searches: boolean): number {
+export function typicalUsd(model: string, searches: boolean, ceiling?: Ceiling): number {
   return costUsd(
     model,
     { inputTokens: searches ? 24_000 : 300, cachedTokens: 0, outputTokens: searches ? 1_800 : 1_000 },
     searches ? 2 : 0,
+    ceiling,
   );
 }
 

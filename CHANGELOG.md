@@ -780,6 +780,28 @@ and why, raises alerts and proposes the questions worth asking.
   wording's), `seriesKey`, `compareChecks` (two checks, like for like),
   `resultOf`, `askedFrom`; an `Asker` is also given where to ask from.
   Reports of checks made before this read exactly as they did.
+- ChatGPT and Gemini as people see them in the app: `chatgpt-app` and
+  `gemini-app`, through DataForSEO (optional; about $0.004 an answer).
+  ChatGPT's answers bring the searches it ran and every page they gave it,
+  cited or not; Gemini's don't say. Pictures are left out of the text, so
+  a caption never counts as naming a brand. Once one is asked, a report's
+  headline counts the apps, with the API's answers beside them. `doctor`
+  proposes them when a DataForSEO login works.
+- An assistant asked through its maker's API is named so: "ChatGPT (API)",
+  "Claude (API)", and "ChatGPT (API, no search)" from memory. An API's
+  answers can differ from what people see in the app. Only names change in
+  reports, not a figure.
+- Any OpenRouter model can be asked: `openrouter:<maker>/<model>` under
+  `assistants:`, with `@memory` at the end to ask it without search. The
+  kit has no list price for it, so it needs the most it may charge under
+  `price_ceilings:` and isn't asked without one. OpenRouter then refuses
+  any host above that price, and the spending caps count with it.
+- `doctor` tests every provider whose key or login is set, says what each
+  can ask, whether it takes a country and what an answer costs, and says
+  when a DataForSEO account still has to be verified.
+- For code: a place answers come from is one `Provider` in one file (its
+  assistants, keys, costs, how to ask); `registerProvider` adds it.
+  `surfaceOf` finds any assistant by key, a named model's too.
 - What these change in a report already made: a check that asked both with
   search and from memory (or in the app) no longer adds them up, so its
   counts are of one; and a change on several questions can have a wider

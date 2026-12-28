@@ -1,9 +1,10 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { checkGoogle, checkOpenAIKey, checkOpenRouterKey, type AccessResult } from "./access.ts";
+import { checkGoogle, type AccessResult } from "./access.ts";
+import { APP_PRICE } from "./providers/dataforseo.ts";
 import { loadEnv, readEnvFile, resolveFromEnv, useEnvFile } from "./env.ts";
-import { FREE_CHECK_SURFACES, keyNameFor, OPENROUTER_MIN_BALANCE, SURFACES } from "./surfaces.ts";
+import { allProviders, FREE_CHECK_SURFACES, getSurface, MODES, surfaceOf, type Mode, type Provider } from "./surfaces.ts";
 import { FILES, findWorkspace, isWorkspace } from "./workspace/files.ts";
 import { parseLog, type Issue } from "./workspace/formats.ts";
 import { loadWorkspace, type FileReport } from "./workspace/load.ts";
@@ -56,13 +57,27 @@ export type DoctorOptions = {
 
 export const MIN_NODE_MAJOR = 22;
 
-const KEYS = [
-  { name: "OPENAI_API_KEY", label: "OpenAI", createAt: "https://platform.openai.com/api-keys" },
-  { name: "OPENROUTER_API_KEY", label: "OpenRouter", createAt: "https://openrouter.ai/settings/keys" },
-] as const;
 const GOOGLE_KEYS = ["GOOGLE_SERVICE_ACCOUNT_FILE", "GOOGLE_SERVICE_ACCOUNT_JSON"] as const;
 
 const list = (items: string[]) => new Intl.ListFormat("en", { style: "long", type: "conjunction" }).format(items);
+
+const namesOf = (keys: string[]) => list([...new Set(keys.map((key) => surfaceOf(key)?.assistant ?? key))]);
+
+const HOW: Record<Mode, string> = { app: "as people see it in the app", search: "with web search", memory: "from memory" };
+
+/** A provider's assistants by how they're asked, which take a country, and what an answer costs. */
+function whatItCanDo(provider: Provider) {
+  const ways = MODES.flatMap((mode) => {
+    const of = provider.surfaces.filter((surface) => provider.mode(surface) === mode);
+    return of.length ? [`${namesOf(of.map((surface) => surface.key))} ${HOW[mode]}`] : [];
+  });
+  const takes = provider.surfaces.filter((surface) => provider.takesMarket(surface));
+  const country = !takes.length ? "takes no country" : takes.length === provider.surfaces.length ? "takes a country" : `takes a country for ${namesOf(takes.map((surface) => surface.key))}`;
+  const costs = provider.surfaces.map((surface) => provider.typicalUsd(surface)).sort((a, b) => a - b);
+  const usd = (value: number) => `$${value.toFixed(3)}`;
+  const cost = !costs.length ? "" : costs[0] === costs.at(-1) ? `; usually ${usd(costs[0])} an answer` : `; usually ${usd(costs[0])} to ${usd(costs.at(-1)!)} an answer`;
+  return `${provider.label} can ask ${ways.join("; ")}${provider.surfaceFor ? "; and any model you name" : ""}; ${country}${cost}.`;
+}
 
 const LEVEL_RANK: Record<Status, number> = { ok: 0, optional: 1, todo: 2, warn: 3, problem: 4 };
 
@@ -324,7 +339,7 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
   const envFile = path.join(workspace ?? cwd, FILES.env);
   const fileValues = readEnvFile(envFile);
   const fromEnvironment = new Set(
-    [...KEYS.map((key) => key.name), ...GOOGLE_KEYS].filter((name: string) => process.env[name]) as string[],
+    [...allProviders().flatMap((provider) => provider.keys), ...GOOGLE_KEYS].filter((name: string) => process.env[name]) as string[],
   );
   useEnvFile(fileValues ? envFile : null);
   loadEnv();
@@ -402,121 +417,89 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
     if (lastRun) add(lastRun);
   }
 
-  // API keys for the assistants.
+  // Each provider of the assistants: its key or login, and what it can do.
   const ready: string[] = [];
-  for (const key of KEYS) {
-    const needs = chosen.filter((surface) => keyNameFor(SURFACES[surface]) === key.name);
-    const value = process.env[key.name];
-    if (!value) {
+  for (const provider of allProviders()) {
+    const needs = chosen.filter((key) => surfaceOf(key)?.provider === provider.id);
+    const name = provider.keys[0];
+    const id = `key:${name}`;
+    const what = `${provider.label} ${provider.access}`;
+    const assistants = namesOf(needs);
+    if (!provider.keys.every((key) => process.env[key])) {
       if (needs.length) {
-        const assistants = list([...new Set(needs.map((surface) => SURFACES[surface].assistant))]);
+        const add_ = `Add ${list(provider.keys)} ${provider.access === "key" ? "" : `(${provider.createAt}) `}to`;
+        const create = provider.access === "key" ? ` (create one at ${provider.createAt})` : "";
         add({
-          id: `key:${key.name}`,
+          id,
           status: "todo",
-          title: `No ${key.label} key, so ${assistants} can't be asked.`,
-          fix: workspace
-            ? `Add ${key.name} to ${envShown} yourself (create one at ${key.createAt}), or take ${list(needs)} out of answerkit.yaml.`
-            : `Once you've created a workspace, add ${key.name} to its .env file (create one at ${key.createAt}).`,
+          title: `No ${what}, so ${assistants} can't be asked.`,
+          fix: workspace ? `${add_} ${envShown} yourself${create}, or take ${list(needs)} out of answerkit.yaml.` : `Once you've created a workspace, add ${list(provider.keys)} to its .env file${create}.`,
         });
-      } else {
-        add({ id: `key:${key.name}`, status: "optional", title: `No ${key.label} key (none of your chosen assistants needs one).` });
+      } else if (provider.suggested) {
+        add({ id, status: "optional", title: `No ${what} (none of your chosen assistants needs one).` });
       }
       continue;
     }
+    const source = provider.access === "key" ? ` (${sourceOf(name)})` : "";
 
     if (!online) {
-      add({ id: `key:${key.name}`, status: "ok", title: `${key.label} key is set (${sourceOf(key.name)}); not checked online.` });
+      add({ id, status: "ok", title: `${what} is set${source}; not checked online.` });
       ready.push(...needs);
       continue;
     }
 
-    const result: AccessResult = key.name === "OPENAI_API_KEY" ? await checkOpenAIKey(value) : await checkOpenRouterKey(value);
-    const id = `key:${key.name}`;
+    const result: AccessResult = await provider.check();
     if (result.status === "ok") {
       ready.push(...needs);
-      if (key.name === "OPENAI_API_KEY") {
-        const models = new Set(result.models ?? []);
-        const missing = [...new Set(needs.map((surface) => SURFACES[surface].model))].filter((model) => models.size && !models.has(model));
-        add(
-          missing.length
-            ? {
-                id,
-                status: "warn",
-                title: `${key.label} key works (${sourceOf(key.name)}), but it can't use ${missing.join(", ")}.`,
-                fix: "Check the key's project and model access on platform.openai.com, or choose other assistants in answerkit.yaml.",
-              }
-            : { id, status: "ok", title: `${key.label} key works (${sourceOf(key.name)}).` },
-        );
+      const models = new Set(result.models ?? []);
+      const missing = [...new Set(needs.map((key) => getSurface(key).model))].filter((model) => models.size && !models.has(model));
+      const balance = result.balance;
+      if (missing.length) {
+        add({
+          id,
+          status: "warn",
+          title: `${what} works${source}, but it can't use ${missing.join(", ")}.`,
+          fix: "Check the key's project and model access on platform.openai.com, or choose other assistants in answerkit.yaml.",
+        });
+      } else if (typeof balance === "number" && balance < (provider.minBalance ?? 0.05)) {
+        add({
+          id,
+          status: "warn",
+          title: `${what} works${source}, but its balance is $${balance.toFixed(2)}.`,
+          fix: `Add credit at ${provider.topUp ?? provider.createAt}, or answers through it will be ${provider.minBalance === undefined ? "refused" : "skipped"}.`,
+        });
       } else {
-        const balance = result.balance;
-        if (typeof balance === "number" && balance < OPENROUTER_MIN_BALANCE) {
-          add({
-            id,
-            status: "warn",
-            title: `${key.label} key works (${sourceOf(key.name)}), but its balance is $${balance.toFixed(2)}.`,
-            fix: "Add credit at https://openrouter.ai/settings/credits, or answers through it will be skipped.",
-          });
-        } else {
-          const shownBalance = typeof balance === "number" ? `; balance $${balance.toFixed(2)}` : "";
-          add({ id, status: "ok", title: `${key.label} key works (${sourceOf(key.name)}${shownBalance}).` });
-        }
+        const shownBalance = typeof balance === "number" ? `; balance $${balance.toFixed(2)}` : "";
+        const inside = provider.access === "key" ? ` (${sourceOf(name)}${shownBalance})` : shownBalance;
+        add({ id, status: "ok", title: `${what} works${inside}.` });
+      }
+      add({ id: `can:${provider.id}`, status: "ok", title: whatItCanDo(provider) });
+      const apps = ["chatgpt-app", "gemini-app"];
+      if (provider.id === "dataforseo" && workspace && !chosen.some((key) => apps.includes(key))) {
+        add({ id: "apps", status: "optional", title: "ChatGPT and Gemini can be asked as people see them in the app, too.", fix: `Add ${list(apps)} under \`assistants:\` in answerkit.yaml: about $${APP_PRICE} an answer each. Reports then count what the apps say in the headline.` });
       }
     } else if (result.status === "rejected") {
       add({
         id,
         status: "problem",
-        title: `${key.label} rejected the key (${sourceOf(key.name)}): ${result.detail}.`,
-        fix: `Create a new key at ${key.createAt} and replace ${key.name} with it.`,
+        title: `${provider.label} rejected the ${provider.access}${source}: ${result.detail}.`,
+        fix: provider.access === "key" ? `Create a new key at ${provider.createAt} and replace ${name} with it.` : `Use the API login and password from ${provider.createAt}.`,
       });
     } else {
       if (result.status === "limited") ready.push(...needs);
       add({
         id,
         status: "warn",
-        title: `Couldn't confirm the ${key.label} key: ${result.detail}.`,
+        title: `Couldn't confirm the ${what}: ${result.detail}.`,
         fix: result.status === "unreachable" ? "Check your internet connection, or run `npx answerkit doctor --offline`." : undefined,
       });
     }
   }
 
-  // Google's AI answers (AI Overviews, AI Mode) go through DataForSEO: checked only when one is chosen.
-  const google = chosen.filter((surface) => SURFACES[surface]?.provider === "dataforseo");
-  if (google.length) {
-    const assistants = list([...new Set(google.map((surface) => SURFACES[surface].assistant))]);
-    const login = process.env.DATAFORSEO_LOGIN;
-    const password = process.env.DATAFORSEO_PASSWORD;
-    if (!login || !password) {
-      add({ id: "key:DATAFORSEO_LOGIN", status: "todo", title: `No DataForSEO login, so ${assistants} can't be asked.`, fix: `Add DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD (app.dataforseo.com > API Access) to ${envShown} yourself, or take ${list(google)} out of answerkit.yaml.` });
-    } else if (!online) {
-      add({ id: "key:DATAFORSEO_LOGIN", status: "ok", title: "DataForSEO login is set; not checked online." });
-      ready.push(...google);
-    } else {
-      try {
-        const response = await fetch("https://api.dataforseo.com/v3/appendix/user_data", { headers: { Authorization: `Basic ${Buffer.from(`${login}:${password}`).toString("base64")}` }, signal: AbortSignal.timeout(20_000) });
-        const body = (await response.json().catch(() => ({}))) as { status_code?: number; tasks?: { result?: { money?: { balance?: number } }[] }[] };
-        if (response.status === 401 || body.status_code === 40100) {
-          add({ id: "key:DATAFORSEO_LOGIN", status: "problem", title: "DataForSEO refused the login.", fix: "Use the API login and password from app.dataforseo.com > API Access." });
-        } else {
-          const balance = body.tasks?.[0]?.result?.[0]?.money?.balance;
-          ready.push(...google);
-          add(
-            typeof balance === "number" && balance < 0.05
-              ? { id: "key:DATAFORSEO_LOGIN", status: "warn", title: `DataForSEO login works, but its balance is $${balance.toFixed(2)}.`, fix: "Top it up at app.dataforseo.com, or Google's AI answers will fail." }
-              : { id: "key:DATAFORSEO_LOGIN", status: "ok", title: `DataForSEO login works${typeof balance === "number" ? `; balance $${balance.toFixed(2)}` : ""}.` },
-          );
-        }
-      } catch {
-        add({ id: "key:DATAFORSEO_LOGIN", status: "warn", title: "DataForSEO couldn't be reached to check the login.", fix: "Check your connection, or run doctor --offline." });
-        ready.push(...google);
-      }
-    }
-  }
-
   if (chosen.length) {
-    const names = (keys: string[]) => list([...new Set(keys.map((surface) => SURFACES[surface].assistant))]);
     add(
       ready.length
-        ? { id: "assistants", status: "ok", title: `Assistants ready: ${names(ready)} (${ready.length} of ${chosen.length}).` }
+        ? { id: "assistants", status: "ok", title: `Assistants ready: ${namesOf(ready)} (${ready.length} of ${chosen.length}).` }
         : {
             id: "assistants",
             status: "todo",

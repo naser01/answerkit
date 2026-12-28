@@ -28,7 +28,7 @@ above; add one only if you already have it or want what it adds.
 | AI visits per page | A Google service account (free) | Visits from ChatGPT, Perplexity, Gemini and others, from Google Analytics 4 |
 | Bing data | A Bing Webmaster Tools key (free) | Bing clicks, impressions and searches |
 | Search volumes and difficulty (`keywords`, and on topics) | DataForSEO (paid, prepaid) | Monthly searches, cost per click, difficulty, today's top results |
-| Google's AI Overviews and AI Mode as assistants | DataForSEO (paid, prepaid) | The AI Overview above Google's results, and AI Mode |
+| ChatGPT and Gemini as people see them in the app, Google's AI Overviews and AI Mode, as assistants | DataForSEO (paid, prepaid) | What people see, beside the APIs' answers |
 
 ## Free
 
@@ -50,7 +50,7 @@ above; add one only if you already have it or want what it adds.
 | What | Who charges | Typically |
 |---|---|---|
 | The AI visibility check (`check --yes`) | OpenAI and OpenRouter | About $0.02 an answer. Ten questions on two assistants, twice each, is 40 answers, about $0.80. |
-| Optional: Google's AI Overviews or AI Mode in a check (`google-ai-overview`, `google-ai-mode`) | DataForSEO | About $0.004 a question, about a sixth of a ChatGPT answer |
+| Optional: the ChatGPT or Gemini app, Google's AI Overviews or AI Mode in a check (`chatgpt-app`, `gemini-app`, `google-ai-overview`, `google-ai-mode`) | DataForSEO | About $0.004 a question, about a sixth of a ChatGPT answer |
 | Finding brands in each answer | OpenAI or OpenRouter | About $0.001 an answer, included in the quote |
 | Writing a page through the API (`run`, when no agent is present) | OpenAI or OpenRouter | About $0.04 a draft; at most about $0.55 with two revisions |
 | New topics for the plan (`topics --yes`, or by itself on a schedule) | OpenAI or OpenRouter: the writing model picks from the candidates | A few cents a round with the default writing model; nothing with rules |

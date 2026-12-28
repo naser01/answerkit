@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { checkingUsd, extractionUsd } from "../pricing.ts";
 import type { AskResult, Market } from "../providers/types.ts";
-import { NO_AI_OVERVIEW, type GoogleLocale } from "../providers/dataforseo.ts";
-import { askedFrom, askOn, getSurface, SURFACES, typicalFor, worstCaseFor, type Surface } from "../surfaces.ts";
+import { NO_AI_OVERVIEW } from "../providers/dataforseo.ts";
+import type { GoogleLocale, PriceCeiling } from "../providers/types.ts";
+import { askedFrom, askOn, getSurface, surfaceOf, typicalFor, worstCaseFor, type Surface } from "../surfaces.ts";
 import type { Workspace } from "../workspace/load.ts";
 import { questionIdOf, seriesKey } from "../workspace/question-id.ts";
 
@@ -104,7 +105,10 @@ export function planFromWorkspace(workspace: Workspace, options: PlanOptions = {
   }));
   const surfaces = options.surfaces ?? workspace.settings.assistants;
   const attempts = options.answers ?? workspace.settings.answersPerQuestion;
-  const plan: PlanItem[] = surfaces.map((surface) => ({ surface, attempts, questions: questions.map((question) => question.id) }));
+  const plan: PlanItem[] = surfaces.map((surface) => {
+    const ceiling = workspace.settings.priceCeilings?.[surface];
+    return { surface, attempts, questions: questions.map((question) => question.id), ...(ceiling ? { ceiling } : {}) };
+  });
   const locale = { location: workspace.settings.keywords.location, language: workspace.settings.keywords.language ?? workspace.profile.languages[0]?.split("-")[0] ?? "en" };
   const market = workspace.settings.market ?? null;
   return { questions, plan, brands: brandsFromWorkspace(workspace), locale, ...(market ? { market } : {}) };
@@ -181,6 +185,7 @@ export function mergeRun(run: CheckRun, add: { questions: CheckQuestion[]; plan:
       continue;
     }
     existing.attempts = Math.max(existing.attempts, item.attempts);
+    if (item.ceiling) existing.ceiling = item.ceiling;
     for (const id of item.questions) if (!existing.questions.includes(id)) existing.questions.push(id);
   }
   return { ...run, questions, plan, brands: add.brands };
@@ -190,7 +195,7 @@ export function mergeRun(run: CheckRun, add: { questions: CheckQuestion[]; plan:
 export const changedSince = (run: Pick<CheckRun, "questions">, planned: { questions: CheckQuestion[] }) =>
   planned.questions.filter((question) => run.questions.some((known) => known.id === question.id && seriesKey(known) !== seriesKey(question)));
 
-export type Job = { job: string; question: CheckQuestion; surface: string; attempt: number };
+export type Job = { job: string; question: CheckQuestion; surface: string; attempt: number; ceiling?: PriceCeiling };
 export type JobState = Job & { state: "todo" | "parse" | "done" };
 
 /** Every job in the plan, attempt by attempt (so a check cut short covers every question once first). */
@@ -202,7 +207,7 @@ export function jobsOf(run: CheckRun): Job[] {
     for (const question of run.questions) {
       for (const item of run.plan) {
         if (attempt > item.attempts || !item.questions.includes(question.id) || !byId.has(question.id)) continue;
-        jobs.push({ job: jobKey(item.surface, question.id, attempt), question, surface: item.surface, attempt });
+        jobs.push({ job: jobKey(item.surface, question.id, attempt), question, surface: item.surface, attempt, ...(item.ceiling ? { ceiling: item.ceiling } : {}) });
       }
     }
   }
@@ -277,8 +282,8 @@ export function quoteJobs(states: JobState[], extractModel: string, history: Cos
     toAsk += 1;
     const surface = getSurface(job.surface);
     const measured = history.get(job.surface);
-    const typical = (measured?.answers ? measured.totalUsd / measured.answers : typicalFor(surface)) + extractTypical;
-    const most = worstCaseFor(surface) + extractMax;
+    const typical = (measured?.answers ? measured.totalUsd / measured.answers : typicalFor(surface, job.ceiling)) + extractTypical;
+    const most = worstCaseFor(surface, job.ceiling) + extractMax;
     typicalUsd += typical;
     maxUsd += most;
     const entry = perAssistant.get(job.surface) ?? {
@@ -454,7 +459,7 @@ export async function countMentions(
 }
 
 /** `from`: where this assistant is to be asked from (askedFrom). */
-export type Asker = (surface: Surface, question: string, from?: { market: Market | null; locale?: GoogleLocale }) => Promise<AskResult>;
+export type Asker = (surface: Surface, question: string, from?: { market: Market | null; locale?: GoogleLocale; ceiling?: PriceCeiling }) => Promise<AskResult>;
 export type Extractor = (params: { model: string; question: string; answer: string; brands: BrandToFind[] }) => Promise<{ mentions: Mention[]; costUsd: number; model?: string }>;
 
 export type ProcessOptions = {
@@ -502,7 +507,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 export async function processCheck(store: CheckStore, id: string, options: ProcessOptions): Promise<ProcessResult> {
   const log = options.log ?? (() => {});
   const now = options.now ?? (() => new Date());
-  const ask: Asker = options.ask ?? ((surface, question, from) => askOn(surface, question, from?.locale, from?.market));
+  const ask: Asker = options.ask ?? ((surface, question, from) => askOn(surface, question, from?.locale, from?.market, from?.ceiling));
   // An AI Overview Google didn't show names nobody: no need to pay to read it.
   const extract = options.extract ?? ((params) => (params.answer === NO_AI_OVERVIEW ? Promise.resolve({ mentions: [], costUsd: 0, model: "none" }) : extractMentions(params)));
   const check = options.check ?? (options.extract ? null : checkMentions);
@@ -546,7 +551,7 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
   let extractionOut = false;
   const exhausted = new Set<string>();
 
-  const estimate = (job: JobState) => (job.state === "todo" ? worstCaseFor(getSurface(job.surface)) : 0) + extractMax;
+  const estimate = (job: JobState) => (job.state === "todo" ? worstCaseFor(getSurface(job.surface), job.ceiling) : 0) + extractMax;
   // Workers waiting for a job in progress to settle, so they can check the cap again.
   let waiters: (() => void)[] = [];
   const nextRelease = () => new Promise<void>((resolve) => waiters.push(resolve));
@@ -589,10 +594,10 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
   async function worker() {
     for (;;) {
       if (stopping()) return;
-      const index = queue.findIndex((job) => !outOfCredit.has(SURFACES[job.surface]?.provider ?? ""));
+      const index = queue.findIndex((job) => !outOfCredit.has(surfaceOf(job.surface)?.provider ?? ""));
       if (index === -1) return;
       const job = queue.splice(index, 1)[0];
-      const surface = SURFACES[job.surface];
+      const surface = surfaceOf(job.surface);
       if (!surface) {
         exhausted.add(job.job);
         failed += 1;
@@ -619,9 +624,9 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
       try {
         let text = answerText.get(job.job);
         if (job.state === "todo") {
-          const result = await call(job, "answer", worstCaseFor(surface), async (callRef) => {
+          const result = await call(job, "answer", worstCaseFor(surface, job.ceiling), async (callRef) => {
             const from = askedFrom(surface, { locale: run.locale, market: run.market, own: job.question.market, language: job.question.language });
-            const answer = await ask(surface, job.question.text, from);
+            const answer = await ask(surface, job.question.text, job.ceiling ? { ...from, ceiling: job.ceiling } : from);
             const use = from.use === "taken" && answer.marketIgnored ? "ignored" : from.use;
             await store.addAnswer(id, {
               call: callRef,
@@ -645,7 +650,7 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
             return answer;
           });
           spent += result.costUsd;
-          const askPart = worstCaseFor(surface);
+          const askPart = worstCaseFor(surface, job.ceiling);
           reserved -= askPart;
           held -= askPart;
           asked += 1;
@@ -711,7 +716,7 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
           : budgetStop
             ? `Stopped before going over the spending cap; ${remaining} answer(s) left.`
             : status === "stopped"
-              ? `${remaining} answer(s) wait for ${[...waiting].map((key) => SURFACES[key]?.assistant ?? key).join(", ")}, which can't be asked now.`
+              ? `${remaining} answer(s) wait for ${[...waiting].map((key) => surfaceOf(key)?.assistant ?? key).join(", ")}, which can't be asked now.`
               : status === "failed"
               ? `${remaining} answer(s) failed after ${MAX_TRIES} tries.`
               : `Out of time; ${remaining} answer(s) left.`;

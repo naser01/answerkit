@@ -1,6 +1,7 @@
 import { requireEnv } from "../env.ts";
-import { costUsd } from "../pricing.ts";
-import { dedupeCitations, sleep, userLocation, type AskParams, type AskResult, type Usage } from "./types.ts";
+import { checkOpenAIKey } from "../access.ts";
+import { costUsd, typicalUsd, worstCaseUsd } from "../pricing.ts";
+import { dedupeCitations, sleep, userLocation, type AskParams, type AskResult, type Provider, type Usage } from "./types.ts";
 
 const API = "https://api.openai.com/v1/responses";
 
@@ -157,3 +158,45 @@ export async function structured<T>(params: {
   }
   return { data: JSON.parse(messageText(json)) as T, costUsd: costUsd(json.model, usageOf(json)) };
 }
+
+/** ChatGPT's models through OpenAI's API. */
+export const openai: Provider = {
+  id: "openai",
+  label: "OpenAI",
+  keys: ["OPENAI_API_KEY"],
+  createAt: "https://platform.openai.com/api-keys",
+  access: "key",
+  suggested: true,
+  surfaces: [
+    {
+      key: "openai-luna-web",
+      assistant: "ChatGPT (API)",
+      label: "OpenAI gpt-5.6-luna with web search",
+      provider: "openai",
+      model: "gpt-5.6-luna",
+      web: "tool",
+    },
+    {
+      key: "openai-terra-web",
+      assistant: "ChatGPT (API)",
+      label: "OpenAI gpt-5.6-terra with web search",
+      provider: "openai",
+      model: "gpt-5.6-terra",
+      web: "tool",
+    },
+    {
+      key: "openai-luna-memory",
+      assistant: "ChatGPT (API, no search)",
+      label: "OpenAI gpt-5.6-luna without search (model memory)",
+      provider: "openai",
+      model: "gpt-5.6-luna",
+      web: "none",
+    },
+  ],
+  mode: (surface) => (surface.web === "none" ? "memory" : "search"),
+  takesMarket: (surface) => surface.web === "tool",
+  ask: (surface, question, { market }) => ask({ model: surface.model, question, web: surface.web, market }),
+  typicalUsd: (surface) => typicalUsd(surface.model, surface.web !== "none"),
+  worstUsd: (surface) => worstCaseUsd(surface.model, surface.web !== "none"),
+  check: () => checkOpenAIKey(process.env.OPENAI_API_KEY ?? ""),
+};

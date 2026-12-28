@@ -320,7 +320,7 @@ describe("plan and research in a workspace", async () => {
     assert.equal(result.file, `content/${piece.id}/research.md`);
     assert.match(pack, new RegExp(`# Research: ${piece.title.replace(/[?.]/g, "\\$&")}`));
     assert.match(pack, /## What AI answers today/);
-    assert.match(pack, /\*\*(ChatGPT|Perplexity|Gemini), answer 1\*\*/);
+    assert.match(pack, /\*\*(ChatGPT|Perplexity|Gemini) \(API\), answer 1\*\*/);
     assert.match(pack, /## Pages AI cites/);
     assert.match(pack, /Couldn't be read: The site answered 403/);
     assert.match(pack, /names Bolt Metrics/);

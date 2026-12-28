@@ -105,12 +105,22 @@ Assistant keys: `openai-luna-web`, `openai-terra-web`, `openai-luna-memory`
 (need `OPENAI_API_KEY`); `or-perplexity-sonar`, `or-gemini-web`,
 `or-claude-web`, `or-grok-web` (need `OPENROUTER_API_KEY`; `or-gemini-web`
 is Google's Gemini answering from Google Search). Optional, for owners
-with a DataForSEO account: `google-ai-overview` (Google's AI Overviews,
+with a DataForSEO account: `chatgpt-app` and `gemini-app` (the apps as
+people see them; about $0.004 an answer), `google-ai-overview` (Google's AI Overviews,
 counted as not naming anyone when Google shows none) and `google-ai-mode`
 (need `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD`). Where Google is searched from comes from
 `keywords: location` and `language`.
-Once one of these two is asked, reports count it in the headline (it's
+If `doctor` says their login works, propose the two apps. ChatGPT's
+answers then show what it searched and every page it was given; Gemini's
+don't say. Once one of these four is asked, reports count it in the headline (it's
 what people see), and show the API assistants beside it, never added up.
+
+Any other OpenRouter model can be named as OpenRouter names it:
+`openrouter:<maker>/<model>`, with `@memory` at the end to ask it without
+search. It isn't asked until `price_ceilings:` says the most it may
+charge, in dollars per million tokens, such as
+`mistralai/mistral-large: { input: 2, output: 6 }`. Look its price up on
+openrouter.ai/models and let the person set the ceiling.
 
 ## profile.yaml
 

@@ -205,7 +205,7 @@ describe("against the last check", () => {
       at: "2026-12-01T09:00:00.000Z",
       answers: 2,
       named: 1,
-      assistants: { ChatGPT: { answers: 2, named: 1 } },
+      assistants: { "ChatGPT (API)": { answers: 2, named: 1 } },
     });
     assert.equal(trendPoint(check.run, { calls: [], answers: [], extractions: [], failures: [], damaged: 0 }), null);
   });

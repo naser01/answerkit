@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { parseDocument } from "yaml";
 import type { Issue } from "../workspace/formats.ts";
 import { CHECK_FILES, type FileCheckStore } from "./file-store.ts";
-import { SURFACES } from "../surfaces.ts";
+import { surfaceOf } from "../surfaces.ts";
 import type { CheckRecords } from "./store.ts";
 
 /**
@@ -88,7 +88,7 @@ export function parseStatements(text: string, records: CheckRecords, questionTex
     }
     statements.push({
       answer: answerId,
-      assistant: SURFACES[answer.surface]?.assistant ?? answer.surface,
+      assistant: surfaceOf(answer.surface)?.assistant ?? answer.surface,
       question: questionText(answer.question),
       says: text("says"),
       fact: text("fact"),

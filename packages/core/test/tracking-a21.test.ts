@@ -167,7 +167,7 @@ describe("alerts", () => {
     assert.match(byKind.get("cited")!.detail, /Cited in 6 of its 6 answers in the 28 days before, and in none of 6 now\. Newly cited instead: quotereview\.example\./);
     assert.equal(byKind.get("source")!.title, "A new site among the five cited most: quotereview.example");
     assert.equal(byKind.get("statement")!.title, "A wrong statement about you: “Acme costs $99 a month, but it is easy to set up.”");
-    assert.match(byKind.get("statement")!.detail, /^ChatGPT said it, answering “Which quote tool should I use\?”; facts\.md gives \$49\./);
+    assert.match(byKind.get("statement")!.detail, /^ChatGPT \(API\) said it, answering “Which quote tool should I use\?”; facts\.md gives \$49\./);
     // Visibility held (12 of 12 both times): no alert for it.
     assert.ok(!byKind.has("visibility"));
   });
@@ -179,11 +179,11 @@ describe("model changes and what moved", () => {
     const d = buildDashboard(input([BEFORE, changed]));
     assert.deepEqual(
       d.series.events.filter((event) => event.kind === "model").map((event) => [event.day, event.label]),
-      [["2026-12-01", "The model behind ChatGPT changed: gpt-5.6-luna → gpt-5.7-luna (1 Dec 2026)"]],
+      [["2026-12-01", "The model behind ChatGPT (API) changed: gpt-5.6-luna → gpt-5.7-luna (1 Dec 2026)"]],
     );
-    assert.deepEqual(d.alerts[0].causes, ["the model behind ChatGPT changed (gpt-5.6-luna → gpt-5.7-luna)"]);
+    assert.deepEqual(d.alerts[0].causes, ["the model behind ChatGPT (API) changed (gpt-5.6-luna → gpt-5.7-luna)"]);
     for (const item of d.moved) {
-      assert.deepEqual(item.models, [{ assistant: "ChatGPT", before: ["gpt-5.6-luna"], now: ["gpt-5.7-luna"] }]);
+      assert.deepEqual(item.models, [{ assistant: "ChatGPT (API)", before: ["gpt-5.6-luna"], now: ["gpt-5.7-luna"] }]);
       assert.equal(item.visible, true);
     }
     // On the chart: the diamond and its key.
@@ -330,7 +330,7 @@ describe("questions worth pausing", () => {
     const d = buildDashboard(input(mixed));
     // Four asked: one at most. q1 comes first.
     assert.deepEqual(d.suggest.pause.map((item) => [item.text, item.state, item.answers, item.checks]), [[Q.q1.text, "always", 16, 8]]);
-    assert.equal(d.suggest.pause[0].evidence, "Asked in 8 checks since 13 Oct 2026 on ChatGPT and Perplexity: every one of its 16 answers named you.");
+    assert.equal(d.suggest.pause[0].evidence, "Asked in 8 checks since 13 Oct 2026 on ChatGPT (API) and Perplexity (API): every one of its 16 answers named you.");
     assert.ok(d.suggest.pause[0].perCheckUsd > 0);
   });
 

@@ -136,7 +136,7 @@ describe("the period and its measures, worked out by hand", () => {
     assert.equal(d.period.days, 28);
     assert.deepEqual(d.period.checks.map((check) => [check.id, check.answers]), [["2026-11-10", 3], ["2026-12-01", 4]]);
     assert.deepEqual(d.period.before, { start: "2026-10-06", end: "2026-11-03", checks: 1, answers: 2 });
-    assert.deepEqual(d.totals, { answers: 7, questions: 2, assistants: ["ChatGPT", "Perplexity"], all: 9, branded: { questions: 1, answers: 2, named: 2, counted: false } });
+    assert.deepEqual(d.totals, { answers: 7, questions: 2, assistants: ["ChatGPT (API)", "Perplexity (API)"], all: 9, branded: { questions: 1, answers: 2, named: 2, counted: false } });
   });
 
   test("the change is like for like: only question and assistant pairs asked in both periods", () => {
@@ -202,7 +202,7 @@ describe("the period and its measures, worked out by hand", () => {
     assert.deepEqual(lines.Crate, [0, 0, 2 / 3, 1 / 4]);
     assert.deepEqual(d.figures[0].trend, lines.Acme);
 
-    assert.deepEqual(d.grid.assistants, ["ChatGPT", "Perplexity"]);
+    assert.deepEqual(d.grid.assistants, ["ChatGPT (API)", "Perplexity (API)"]);
     assert.deepEqual(d.grid.rows.map((row) => [row.text, row.cells.map((cell) => [cell.n, cell.of]), [row.all.n, row.all.of], row.branded]), [
       ["Which tool should I use?", [[2, 3], [1, 2]], [3, 5], false],
       ["Best tool for teams & <crews>?", [[1, 1], [0, 1]], [1, 2], false],
@@ -220,9 +220,9 @@ describe("the period and its measures, worked out by hand", () => {
     const q1 = d.questions[0];
     assert.deepEqual([q1.you, q1.before], [{ n: 3, of: 5 }, { n: 1, of: 2 }]);
     assert.deepEqual(q1.answers.map((answer) => [answer.assistant, answer.attempt, answer.named, answer.position]), [
-      ["ChatGPT", 1, true, 1],
-      ["ChatGPT", 2, false, null],
-      ["Perplexity", 1, true, null],
+      ["ChatGPT (API)", 1, true, 1],
+      ["ChatGPT (API)", 2, false, null],
+      ["Perplexity (API)", 1, true, null],
     ]);
     assert.deepEqual(q1.answers[0].searches, ["best tool", "acme reviews"]);
     assert.deepEqual([q1.answers[0].read, q1.answers[0].readOwn], [2, 1]);
@@ -238,7 +238,7 @@ describe("the period and its measures, worked out by hand", () => {
     ]);
     assert.deepEqual(d.sources.citedNotNamed, []);
     assert.deepEqual(d.sources.namedNotCited, [{ question: "Is Acme any good?", n: 2 }, { question: "Which tool should I use?", n: 2 }]);
-    assert.deepEqual(d.searches, { total: 3, answersWith: 2, answersFrom: ["ChatGPT"], rows: [
+    assert.deepEqual(d.searches, { total: 3, answersWith: 2, answersFrom: ["ChatGPT (API)"], rows: [
         { query: "Best tool", times: 2, questions: ["Which tool should I use?"], state: "cited", detail: "cited in 1 of the 2 answers that ran it", page: null },
         { query: "acme reviews", times: 1, questions: ["Which tool should I use?"], state: "cited", detail: "cited in the one answer that ran it", page: null },
       ],
@@ -278,7 +278,7 @@ describe("the period and its measures, worked out by hand", () => {
     assert.deepEqual(quarter.figures[0].tally, { n: 5, of: 9 });
     assert.deepEqual(quarter.period.like, { pairs: 1, now: 5, before: 1 });
     const perplexity = dashboard({ assistant: S2 });
-    assert.deepEqual([perplexity.figures[0].tally, perplexity.totals.assistants], [{ n: 1, of: 3 }, ["Perplexity"]]);
+    assert.deepEqual([perplexity.figures[0].tally, perplexity.totals.assistants], [{ n: 1, of: 3 }, ["Perplexity (API)"]]);
     // Only the branded question has this intent, so it is counted.
     const evaluation = dashboard({ intent: "evaluation" });
     assert.deepEqual([evaluation.figures[0].tally, evaluation.totals.branded.counted], [{ n: 2, of: 2 }, true]);
@@ -361,9 +361,9 @@ describe("the page", () => {
     assert.match(html, /<title>Acme \(you\), 1 Dec: 50%<\/title>/);
     assert.match(html, /<title>Bolt, 10 Nov: 67%<\/title>/);
     assert.match(html, /<title>Crate, 1 Dec: 25%<\/title>/);
-    assert.match(html, /title="ChatGPT: named in 3 of 4\. Named most: Bolt"/);
+    assert.match(html, /title="ChatGPT \(API\): named in 3 of 4\. Named most: Bolt"/);
     assert.match(html, /title="Acme \(you\): 75%"/);
-    assert.match(html, /<span class="hl">57%<\/span> of the 7 answers ChatGPT and Perplexity gave to 2 buyer questions in the 28 days to 1 Dec 2026\./);
+    assert.match(html, /<span class="hl">57%<\/span> of the 7 answers ChatGPT \(API\) and Perplexity \(API\) gave to 2 buyer questions in the 28 days to 1 Dec 2026\./);
     // The print layout puts the summary alone on page 1, with the three things to do.
     assert.match(html, /#summary\{break-after:page\}/);
     assert.match(html, /<div class="print-only"><div class="top3">/);
@@ -400,12 +400,12 @@ describe("a brand named nowhere", () => {
     ]);
     const empty = makeCheck("2026-12-01", "2026-12-01T09:00:00.000Z", []);
     const d = buildDashboard({ id: "2026-12-01", checks: [full, empty], now: NOW });
-    assert.deepEqual(d.grid.assistants, ["ChatGPT (gpt-5.6-luna)", "ChatGPT (gpt-5.6-terra)"]);
-    assert.deepEqual(d.assistants.map((card) => card.assistant), ["ChatGPT (gpt-5.6-luna)", "ChatGPT (gpt-5.6-terra)"]);
+    assert.deepEqual(d.grid.assistants, ["ChatGPT (API, gpt-5.6-luna)", "ChatGPT (API, gpt-5.6-terra)"]);
+    assert.deepEqual(d.assistants.map((card) => card.assistant), ["ChatGPT (API, gpt-5.6-luna)", "ChatGPT (API, gpt-5.6-terra)"]);
     assert.deepEqual(d.period.checks.map((check) => check.id), ["2026-11-30"], "a check with no answers isn't pooled");
     const gap = d.todo.find((item) => item.title.startsWith("Plan a page"));
     assert.match(gap?.evidence ?? "", /they named Bolt, Crate, Dyno, and 2 more\./);
-    assert.deepEqual(answerRows({ id: "2026-12-01", checks: [full, empty], now: NOW }).map((row) => row.assistant), ["ChatGPT (gpt-5.6-luna)", "ChatGPT (gpt-5.6-terra)"]);
+    assert.deepEqual(answerRows({ id: "2026-12-01", checks: [full, empty], now: NOW }).map((row) => row.assistant), ["ChatGPT (API, gpt-5.6-luna)", "ChatGPT (API, gpt-5.6-terra)"]);
   });
 
   test("a competitor's own site, tracked or not, isn't a place to get named", () => {
@@ -453,7 +453,7 @@ describe("the written report", () => {
       assert.match(markdown, /\| \*\*Acme\*\* \(you\) \| 4 of 7 \(57%\) \| \+17 points \(within the usual variation\) \| 36% \| 1\.7 \| 2 of 7 \(29%\)/);
       assert.match(markdown, /\| Which tool should I use\? \| 2 of 3 \| 1 of 2 \| 3 of 5 \|/);
       assert.match(markdown, /\| Is Acme any good\? \(branded\) \| 2 of 2 \| – \| 2 of 2 \|/);
-      assert.match(markdown, /## The searches behind the answers\n\n3 searches in 2 answers, from ChatGPT\./);
+      assert.match(markdown, /## The searches behind the answers\n\n3 searches in 2 answers, from ChatGPT \(API\)\./);
 
       const html = reportHtml(view);
       assert.match(html, /^<!doctype html>/);

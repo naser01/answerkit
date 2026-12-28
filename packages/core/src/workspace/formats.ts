@@ -1,7 +1,7 @@
 import { parseDocument } from "yaml";
 import type { Market } from "../providers/types.ts";
 import { DEFAULT_AUDIT_PAGES, MAX_AUDIT_PAGES } from "../audit/crawl.ts";
-import { SURFACES } from "../surfaces.ts";
+import { openRouterKey, SURFACES, type PriceCeiling } from "../surfaces.ts";
 import { validProperty } from "../tracking/search-console.ts";
 import { WORKSPACE_FORMAT } from "./files.ts";
 import { placeKey, questionId, questionIdOf, questionKey } from "./question-id.ts";
@@ -22,8 +22,10 @@ export type Intent = (typeof INTENTS)[number];
 
 export type Settings = {
   format: number;
-  /** Surface keys, as in SURFACES. */
+  /** Assistants' keys, as in SURFACES, or a model's own (openRouterKey). */
   assistants: string[];
+  /** The most each model named in the settings may charge, by its assistant's key; missing when none is named. */
+  priceCeilings?: Record<string, PriceCeiling>;
   /** How many times each question is asked on each assistant per check. */
   answersPerQuestion: number;
   caps: { perRunUsd: number; perMonthUsd: number };
@@ -263,6 +265,9 @@ function checkDomains(reader: Reader, key: string, domains: string[]) {
   return domains.map((domain) => domain.toLowerCase().replace(/^www\./, ""));
 }
 
+const EXAMPLE_MODEL = "mistralai/mistral-large";
+const CEILING_EXAMPLE = `In dollars per million tokens (openrouter.ai/models has each model's): price_ceilings: { "${EXAMPLE_MODEL}": { input: 2, output: 6 } }`;
+
 export function parseSettings(text: string): Parsed<Settings> {
   const issues: Issue[] = [];
   const obj = mapping(parseYaml(text, issues), issues);
@@ -281,10 +286,38 @@ export function parseSettings(text: string): Parsed<Settings> {
     );
   }
 
-  const assistants = reader.list("assistants").filter((key) => {
-    if (SURFACES[key]) return true;
-    reader.problem(`\`assistants\` has "${key}", which isn't an assistant Answerkit knows.`, `Use any of: ${Object.keys(SURFACES).join(", ")}.`);
-    return false;
+  // What a model named in `assistants` may charge: the kit has no list price for it, so the caps need one.
+  reader.known.add("price_ceilings");
+  const ceilings = new Map<string, PriceCeiling>();
+  if (obj.price_ceilings !== undefined && obj.price_ceilings !== null) {
+    if (typeof obj.price_ceilings !== "object" || Array.isArray(obj.price_ceilings)) reader.problem("`price_ceilings` should hold a model and its prices on each line.", CEILING_EXAMPLE);
+    else
+      for (const [model, value] of Object.entries(obj.price_ceilings as Record<string, unknown>)) {
+        const { input, output } = (value ?? {}) as { input?: unknown; output?: unknown };
+        const price = (amount: unknown): amount is number => typeof amount === "number" && Number.isFinite(amount) && amount >= 0 && amount <= 1000;
+        if (price(input) && price(output)) ceilings.set(model.toLowerCase(), { input, output });
+        else reader.problem(`\`price_ceilings\` for "${model}" needs \`input\` and \`output\`: dollars per million tokens, from 0 to 1000.`, CEILING_EXAMPLE);
+      }
+  }
+  const priceCeilings: Record<string, PriceCeiling> = {};
+  const assistants = reader.list("assistants").flatMap((name) => {
+    if (Object.hasOwn(SURFACES, name)) return [name];
+    if (name.startsWith("openrouter:")) {
+      const named = openRouterKey(name);
+      if (!named) {
+        reader.problem(`\`assistants\` has "${name}", which doesn't name a model.`, "Write it as OpenRouter does: openrouter:<maker>/<model>, with @memory at the end to ask it without search.");
+        return [];
+      }
+      const ceiling = ceilings.get(named.model);
+      if (!ceiling) {
+        reader.problem(`"${name}" has no price ceiling, so it isn't asked.`, `Say the most it may charge. ${CEILING_EXAMPLE.replace(EXAMPLE_MODEL, named.model)}`);
+        return [];
+      }
+      priceCeilings[named.key] = ceiling;
+      return [named.key];
+    }
+    reader.problem(`\`assistants\` has "${name}", which isn't an assistant Answerkit knows.`, `Use any of: ${Object.keys(SURFACES).join(", ")}, or openrouter:<maker>/<model>.`);
+    return [];
   });
   if (!assistants.length && !issues.some((issue) => issue.message.includes("`assistants`"))) {
     issues.push({ level: "todo", message: "No assistants chosen.", fix: "List at least one under `assistants:`." });
@@ -538,7 +571,7 @@ export function parseSettings(text: string): Parsed<Settings> {
 
   reader.unknownFields();
   return {
-    value: { format, assistants, answersPerQuestion, caps, ...(market ? { market } : {}), searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule, analytics, bing, keywords, images, offers, alerts, llms, audit },
+    value: { format, assistants, answersPerQuestion, caps, ...(Object.keys(priceCeilings).length ? { priceCeilings } : {}), ...(market ? { market } : {}), searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule, analytics, bing, keywords, images, offers, alerts, llms, audit },
     issues,
   };
 }

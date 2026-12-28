@@ -14,13 +14,24 @@ format: 1
 #   or-claude-web        Claude, with web search (OPENROUTER_API_KEY)
 #   or-grok-web          Grok, with web search (OPENROUTER_API_KEY)
 #   Optional, for those with a DataForSEO account (DATAFORSEO_LOGIN):
+#   chatgpt-app          ChatGPT as people see it in the app
+#   gemini-app           Gemini as people see it in the app
 #   google-ai-overview   Google's AI Overviews above the results
 #   google-ai-mode       Google AI Mode
+#   Any other model OpenRouter has, by its name there (OPENROUTER_API_KEY).
+#   It needs a price ceiling, below:
+#   openrouter:mistralai/mistral-large           with web search
+#   openrouter:mistralai/mistral-large@memory    without
 assistants:
   - openai-luna-web
   - or-perplexity-sonar
   - or-gemini-web
   - or-claude-web
+
+# The most a model named as openrouter:... may charge, in US dollars per
+# million tokens read (input) and written (output). See openrouter.ai/models.
+# price_ceilings:
+#   mistralai/mistral-large: { input: 2, output: 6 }
 
 # How many times each question is asked on each assistant in a check.
 # Answers vary from one ask to the next, so more than once is better.

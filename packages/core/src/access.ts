@@ -1,21 +1,13 @@
 import { accessToken, loadServiceAccount, SCOPES } from "./google/auth.ts";
 import { openRouterBalance } from "./providers/openrouter.ts";
+import type { AccessResult } from "./providers/types.ts";
 
 /**
  * Free calls that tell whether a key works, without spending anything:
  * listing models (OpenAI), reading the key's own record (OpenRouter) and
  * signing in (Google).
  */
-export type AccessResult = {
-  status: "ok" | "rejected" | "limited" | "unreachable" | "error";
-  detail: string;
-  /** OpenAI: model ids the key can use. */
-  models?: string[];
-  /** OpenRouter: spendable balance in USD, when known. */
-  balance?: number | null;
-  /** Google: the service account's email address. */
-  account?: string;
-};
+export type { AccessResult } from "./providers/types.ts";
 
 const TIMEOUT_MS = 20_000;
 
@@ -58,6 +50,22 @@ export async function checkOpenRouterKey(key: string): Promise<AccessResult> {
   if (!response.ok) return { status: "error", detail: `OpenRouter answered with an error (${response.status})` };
   const balance = await openRouterBalance().catch(() => null);
   return { status: "ok", detail: "the key works", balance };
+}
+
+/** DataForSEO's own record of the account: free to read. */
+export async function checkDataForSeo(login: string, password: string): Promise<AccessResult> {
+  let response: Response;
+  try {
+    response = await fetch("https://api.dataforseo.com/v3/appendix/user_data", { headers: { Authorization: `Basic ${Buffer.from(`${login}:${password}`).toString("base64")}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch (error) {
+    return { status: "unreachable", detail: `couldn't reach api.dataforseo.com (${reason(error)})` };
+  }
+  const body = (await response.json().catch(() => ({}))) as { status_code?: number; status_message?: string; tasks?: { result?: { money?: { balance?: number } }[] }[] };
+  if (response.status === 401 || body.status_code === 40100) return { status: "rejected", detail: "DataForSEO refused the login" };
+  // 40104: the login is right, and nothing can be asked until the account's owner has verified it.
+  if (body.status_code === 40104) return { status: "error", detail: "the account has to be verified at app.dataforseo.com before it can be used" };
+  if (!response.ok) return { status: "error", detail: `DataForSEO answered with an error (${body.status_code ?? response.status})` };
+  return { status: "ok", detail: "the login works", balance: body.tasks?.[0]?.result?.[0]?.money?.balance ?? null };
 }
 
 /** Reads the configured service account key and signs in with it. */

@@ -44,7 +44,7 @@ import {
   type ReportOptions,
   REUSE_DAYS,
   runnableSurfaces,
-  SURFACES,
+  getSurface, openRouterKey, SURFACES, surfaceOf,
   useEnvFile,
   worstCaseFor,
   extractionUsd,
@@ -174,9 +174,13 @@ export type CheckOptions = {
 
 export async function check(options: CheckOptions, style: Style) {
   const { workspace, loaded, store } = prepare(options.dir);
-  const wanted = options.assistants?.split(",").map((key) => key.trim()).filter(Boolean);
+  // A model named in the settings is asked for as it is written there.
+  const wanted = options.assistants?.split(",").map((key) => key.trim()).filter(Boolean).map((key) => openRouterKey(key)?.key ?? key);
   for (const key of wanted ?? []) {
-    if (!SURFACES[key]) throw new CliError(`"${key}" isn't an assistant Answerkit knows. Use any of: ${Object.keys(SURFACES).join(", ")}.`, 2);
+    if (surfaceOf(key) && !SURFACES[key] && !loaded.settings.priceCeilings?.[key]) {
+      throw new CliError(`${surfaceOf(key)!.model} has no price ceiling, so it can't be asked. Name it under \`assistants:\` in answerkit.yaml, with the most it may charge under \`price_ceilings:\`.`, 2);
+    }
+    if (!surfaceOf(key)) throw new CliError(`"${key}" isn't an assistant Answerkit knows. Use any of: ${Object.keys(SURFACES).join(", ")}.`, 2);
   }
   const concurrency = positiveInt(options.concurrency, "concurrency", 8) ?? 4;
   const planned = planFromWorkspace(loaded, {
@@ -209,7 +213,7 @@ export async function check(options: CheckOptions, style: Style) {
   const quote = quoteJobs(open, run.extractModel, costHistory([...all.values()]));
   const budget = allowance({ caps: loaded.settings.caps, check: records, all: [...all.values()], otherMonthUsd: loggedSpend(workspace, monthStart(new Date())) });
   const cheapest = Math.min(
-    ...open.map((job) => (job.state === "todo" ? worstCaseFor(SURFACES[job.surface]) : 0) + extractionUsd(run.extractModel, "worst")),
+    ...open.map((job) => (job.state === "todo" ? worstCaseFor(getSurface(job.surface), job.ceiling) : 0) + extractionUsd(run.extractModel, "worst")),
   );
 
   if (options.json && !options.yes) {
@@ -230,7 +234,7 @@ export async function check(options: CheckOptions, style: Style) {
     `  ${plural(questionCount, "question")} × ${plural(inPlan.length, "assistant")} × up to ${Math.max(...run.plan.map((item) => item.attempts))} answers each = ${plural(states.length, "answer")}`,
   );
   for (const item of skipped) {
-    const surface = SURFACES[item.key];
+    const surface = getSurface(item.key);
     console.log(`  ${style.bold("skipped")} ${surface.assistant} (${surface.key}): ${item.reason}`);
   }
   if (!route) {
@@ -255,7 +259,7 @@ export async function check(options: CheckOptions, style: Style) {
     return 0;
   } else {
     for (const item of quote.perAssistant) {
-      const surface = SURFACES[item.surface];
+      const surface = getSurface(item.surface);
       console.log(
         `  ${surface.assistant.padEnd(20)} ${String(item.toAsk).padStart(4)} to ask   about ${usd(item.typicalUsd).padStart(6)}   at most ${usd(item.maxUsd).padStart(6)}` +
           (item.measured ? style.dim("  (from your earlier answers)") : ""),
@@ -379,7 +383,7 @@ export type ReportCommandOptions = { dir?: string; json?: boolean; period?: stri
 async function reportOptions(store: FileCheckStore, id: string, options: ReportCommandOptions): Promise<ReportOptions> {
   const days = positiveInt(options.period, "period", 366);
   const assistant = options.assistant?.trim() || null;
-  if (assistant && !SURFACES[assistant]) throw new CliError(`--assistant should be one of: ${Object.keys(SURFACES).join(", ")}.`, 2);
+  if (assistant && !surfaceOf(assistant)) throw new CliError(`--assistant should be one of: ${Object.keys(SURFACES).join(", ")}.`, 2);
   const intent = options.intent?.trim() || null;
   if (intent) {
     const run = await store.loadCheck(id);
@@ -447,7 +451,7 @@ export async function report(id: string | undefined, options: ReportCommandOptio
   if (period.period.checks.length > 1 || wanted.days || wanted.assistant || wanted.intent || wanted.topic || wanted.tag || wanted.country || wanted.language) {
     const you = period.figures[0];
     console.log(
-      `Over the ${period.period.days} days to ${period.period.end} (${plural(period.period.checks.length, "check")}${wanted.assistant ? `, ${SURFACES[wanted.assistant]?.assistant ?? wanted.assistant} only` : ""}${wanted.intent ? `, intent ${wanted.intent}` : ""}${wanted.topic ? `, topic ${wanted.topic}` : ""}${wanted.tag ? `, tag ${wanted.tag}` : ""}${wanted.country ? `, asked from ${countryName(wanted.country)}` : ""}${wanted.language ? `, in ${wanted.language}` : ""}): named in ${you.tally?.n ?? 0} of ${you.tally?.of ?? 0} (${you.value}).`,
+      `Over the ${period.period.days} days to ${period.period.end} (${plural(period.period.checks.length, "check")}${wanted.assistant ? `, ${surfaceOf(wanted.assistant)?.assistant ?? wanted.assistant} only` : ""}${wanted.intent ? `, intent ${wanted.intent}` : ""}${wanted.topic ? `, topic ${wanted.topic}` : ""}${wanted.tag ? `, tag ${wanted.tag}` : ""}${wanted.country ? `, asked from ${countryName(wanted.country)}` : ""}${wanted.language ? `, in ${wanted.language}` : ""}): named in ${you.tally?.n ?? 0} of ${you.tally?.of ?? 0} (${you.value}).`,
     );
   }
   for (const issue of view.statementIssues) {
@@ -490,7 +494,7 @@ export async function answers(
   for (const answer of rows) {
     const extraction = extractions.get(answer.job);
     const question = run.questions.find((item) => item.id === answer.question);
-    const surface = SURFACES[answer.surface];
+    const surface = surfaceOf(answer.surface);
     const status = !extraction ? "not parsed yet" : extraction.named ? `names you${extraction.position ? ` (#${extraction.position} of the brands)` : ""}` : "doesn't name you";
     console.log("");
     console.log(`## ${answer.job}`);

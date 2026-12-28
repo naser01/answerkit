@@ -1,4 +1,4 @@
-import { headlineMode, modeOf, SURFACES, type Mode } from "../surfaces.ts";
+import { headlineMode, modeOf, inReportOrder, surfaceOf, type Mode } from "../surfaces.ts";
 import { widen, type Unit } from "./margins.ts";
 import type { Market } from "../providers/types.ts";
 import { seriesKey } from "../workspace/question-id.ts";
@@ -126,7 +126,7 @@ export function buildReport(run: CheckRun, records: CheckRecords, options: { mod
 
   for (const row of all) {
     const surfaceKey = row.answer.surface;
-    const surface = SURFACES[surfaceKey];
+    const surface = surfaceOf(surfaceKey);
     const answerMentions: MentionRecord[] = row.extraction.mentions ?? [];
     const answerCitations = (row.answer.citations ?? []).map((citation) => ({
       url: citation.url,
@@ -211,9 +211,8 @@ export function buildReport(run: CheckRun, records: CheckRecords, options: { mod
     questions.set(row.question.id, question);
   }
 
-  const order = Object.keys(SURFACES);
   const assistants = [...assistantStats.values()]
-    .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
+    .sort((a, b) => inReportOrder(a.key, b.key))
     .map(({ positions, ...stats }) => ({
       ...stats,
       avgPosition: positions.length ? positions.reduce((sum, value) => sum + value, 0) / positions.length : null,
@@ -280,7 +279,7 @@ export function trendPoint(run: CheckRun, records: CheckRecords, options: { mode
       point.answers += 1;
       if (named) point.named += 1;
     }
-    const assistant = SURFACES[row.answer.surface]?.assistant ?? row.answer.surface;
+    const assistant = surfaceOf(row.answer.surface)?.assistant ?? row.answer.surface;
     const entry = point.assistants[assistant] ?? { answers: 0, named: 0 };
     entry.answers += 1;
     if (named) entry.named += 1;

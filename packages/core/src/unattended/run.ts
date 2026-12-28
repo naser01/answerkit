@@ -6,7 +6,7 @@ import { loadPlan, rank, savePlan, schedule, WEEKDAYS, type Piece } from "../pla
 import { buildResearch, sitePages } from "../planning/research.ts";
 import { allPublished, loadPublish, publishPiece, PublishBlocked, recheckStatus, type PublishOptions, type Target } from "../publishing/publish.ts";
 import type { Fetcher } from "../site.ts";
-import { runnableSurfaces, SURFACES, worstCaseFor } from "../surfaces.ts";
+import { getSurface, runnableSurfaces, worstCaseFor } from "../surfaces.ts";
 import { extractionUsd } from "../pricing.ts";
 import { CheckBusy, spendOf, type CheckRecords } from "../tracking/store.ts";
 import { FileCheckStore } from "../tracking/file-store.ts";
@@ -227,12 +227,12 @@ async function runCheck(workspace: string, loaded: Workspace, startNew: boolean,
   const run = resume ? mergeRun(latest!, planned, await store.records(latest!.id)) : createRun({ id: newCheckId(ids, now), ...planned, now });
   const records = resume ? await store.records(run.id) : { calls: [], answers: [], extractions: [], failures: [], damaged: 0 };
   const inPlan = [...new Set(run.plan.map((item) => item.surface))];
-  const { surfaces } = options.ask ? { surfaces: inPlan.map((key) => SURFACES[key]) } : await runnableSurfaces(inPlan);
+  const { surfaces } = options.ask ? { surfaces: inPlan.map((key) => getSurface(key)) } : await runnableSurfaces(inPlan);
   if (!options.extract && !extractRoute(run.extractModel)) return { job: "check", outcome: "skipped", detail: "no OpenAI or OpenRouter key in .env", spentUsd: 0 };
   if (!surfaces.length) return { job: "check", outcome: "skipped", detail: "no assistant can be asked (keys or credit)", spentUsd: 0 };
   const budget = allowance({ caps: loaded.settings.caps, check: records, all: await allRecords(store), now, otherMonthUsd: loggedSpend(workspace, monthStart(now)) });
   const open = jobStates(run, records).filter((job) => job.state !== "done");
-  const cheapest = Math.min(...open.map((job) => (job.state === "todo" ? worstCaseFor(SURFACES[job.surface]) : 0) + extractionUsd(run.extractModel, "worst")));
+  const cheapest = Math.min(...open.map((job) => (job.state === "todo" ? worstCaseFor(getSurface(job.surface), job.ceiling) : 0) + extractionUsd(run.extractModel, "worst")));
   if (open.length && budget.usd < cheapest) return { job: "check", outcome: "stopped", detail: `the ${budget.limit === "check" ? "per-check" : "monthly"} cap is reached`, spentUsd: 0 };
 
   await store.saveCheck(run);

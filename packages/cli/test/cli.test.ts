@@ -96,7 +96,7 @@ describe("doctor", () => {
     assert.ok(!out.includes("sk-secret-value-123"));
     assert.ok(!run(project, "doctor", "--offline").out.includes("sk-secret-value-123"));
     const assistants = report.findings.find((finding) => finding.id === "assistants")!;
-    assert.match(assistants.title, /ChatGPT \(1 of 4\)/);
+    assert.match(assistants.title, /ChatGPT \(API\) \(1 of 4\)/);
   });
 
   test("--dir that isn't a workspace is a problem", () => {

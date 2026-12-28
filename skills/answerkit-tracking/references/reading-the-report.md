@@ -84,6 +84,9 @@ The dashboard also shows:
   directory), answer in the thread (a forum), pitch the writer (news),
   correct the entry (reference), or write the better page (a
   competitor's own page).
+- **Names.** "ChatGPT (API)" was asked through OpenAI's API, which can
+  answer differently from the app; a name without "(API)" was read from
+  what people see. Say which when you quote a figure.
 - **The searches behind the answers.** What ChatGPT searched to answer,
   and for each search: the business's site cited, Google shows it
   (Search Console), it has a page Google doesn't show for it (the audit's

@@ -1,6 +1,7 @@
 import { requireEnv } from "../env.ts";
-import { costUsd } from "../pricing.ts";
-import { dedupeCitations, sleep, userLocation, type AskParams, type AskResult, type Usage } from "./types.ts";
+import { checkOpenRouterKey } from "../access.ts";
+import { costUsd, MAX_OUTPUT_TOKENS, typicalUsd, worstCaseUsd } from "../pricing.ts";
+import { dedupeCitations, sleep, userLocation, type AskParams, type AskResult, type PriceCeiling, type Provider, type Surface, type Usage } from "./types.ts";
 
 /**
  * OpenRouter: one key for Gemini, Claude, Perplexity, Grok and others,
@@ -21,6 +22,9 @@ import { dedupeCitations, sleep, userLocation, type AskParams, type AskResult, t
  *   error.metadata.limit_source is "openrouter_in_flight_budget".
  */
 const API = "https://openrouter.ai/api/v1";
+
+/** Below this balance (USD) OpenRouter's assistants are left out of a run. */
+export const OPENROUTER_MIN_BALANCE = 0.05;
 
 type Annotation = {
   type?: string;
@@ -158,7 +162,7 @@ export function parseResponse(json: ChatResponse, params: AskParams, latencyMs: 
     citations,
     usage,
     searchCalls,
-    costUsd: reported ?? costUsd(params.model, usage, searchCalls),
+    costUsd: reported ?? costUsd(params.model, usage, searchCalls, params.ceiling),
     costSource: reported === null ? "estimate" : "provider",
     latencyMs,
     raw: {
@@ -182,6 +186,8 @@ export async function ask(params: AskParams): Promise<AskResult> {
   const json = await post({
     model: params.model,
     messages: [{ role: "user", content: params.question }],
+    // A model named in the settings: only from hosts at or under its ceiling, and never longer than the caps hold for.
+    ...(params.ceiling ? { provider: { max_price: { prompt: params.ceiling.input, completion: params.ceiling.output } }, max_tokens: MAX_OUTPUT_TOKENS } : {}),
     // The market: the web plugin passes a location on to native search that takes one (Claude, Grok);
     // Perplexity takes it as web_search_options. Gemini's search takes none.
     ...(params.web === "plugin" ? { plugins: [{ id: "web", max_results: 5, ...(params.market && takesMarket(params) ? { user_location: userLocation(params.market) } : {}) }] } : {}),
@@ -261,4 +267,97 @@ export async function openRouterBalance(): Promise<number | null> {
   }
   if (keyInfo && typeof keyInfo.limit_remaining === "number") amounts.push(keyInfo.limit_remaining);
   return amounts.length ? Math.min(...amounts) : null;
+}
+
+/** An assistant's key for a model named in the settings: openrouter.<maker>.<model>, or openrouter-memory. without search. */
+const NAMED = /^openrouter(-memory)?\.([a-z0-9-]+)\.([a-z0-9][a-z0-9._-]*)$/;
+const MODEL = /^([a-z0-9-]+)\/([a-z0-9][a-z0-9.-]*(?::[a-z0-9.-]+)?)$/;
+
+/**
+ * A model as the settings name it, `openrouter:<maker>/<model>` (add
+ * `@memory` to ask it without search), as an assistant's key. Keys are
+ * part of stored files' names for an answer, so they hold no "/" or ":".
+ * Null when it isn't written that way.
+ */
+export function openRouterKey(named: string): { key: string; model: string } | null {
+  const [, model, memory] = named.match(/^openrouter:(.+?)(@memory)?$/) ?? [];
+  const parts = model?.toLowerCase().match(MODEL);
+  if (!parts) return null;
+  return { key: `openrouter${memory ? "-memory" : ""}.${parts[1]}.${parts[2].replace(":", "__")}`, model: parts[0] };
+}
+
+function namedModel(key: string): Surface | undefined {
+  const parts = key.match(NAMED);
+  if (!parts) return undefined;
+  const model = `${parts[2]}/${parts[3].replace("__", ":")}`;
+  const web = parts[1] ? "none" : parts[2] === "perplexity" ? "builtin" : "plugin";
+  return {
+    key,
+    assistant: `${model} (API${web === "none" ? ", no search" : ""})`,
+    label: `${model} via OpenRouter ${web === "none" ? "without search (model memory)" : "with web search"}`,
+    provider: "openrouter",
+    model,
+    web,
+  };
+}
+
+/** Claude, Gemini, Perplexity, Grok and any other model OpenRouter has, with one key. */
+export const openrouter: Provider = {
+  id: "openrouter",
+  label: "OpenRouter",
+  keys: ["OPENROUTER_API_KEY"],
+  createAt: "https://openrouter.ai/settings/keys",
+  access: "key",
+  suggested: true,
+  minBalance: OPENROUTER_MIN_BALANCE,
+  topUp: "https://openrouter.ai/settings/credits",
+  surfaces: [
+    {
+      key: "or-perplexity-sonar",
+      assistant: "Perplexity (API)",
+      label: "Perplexity Sonar via OpenRouter (searches on its own)",
+      provider: "openrouter",
+      model: "perplexity/sonar",
+      web: "builtin",
+    },
+    {
+      key: "or-gemini-web",
+      assistant: "Gemini (API)",
+      label: "Google's Gemini (gemini-3.8-flash) answering from Google Search, via OpenRouter",
+      provider: "openrouter",
+      model: "google/gemini-3.8-flash",
+      web: "plugin",
+    },
+    {
+      key: "or-claude-web",
+      assistant: "Claude (API)",
+      label: "Anthropic claude-sonnet-5.5 via OpenRouter with web search",
+      provider: "openrouter",
+      model: "anthropic/claude-sonnet-5.5",
+      web: "plugin",
+    },
+    {
+      key: "or-grok-web",
+      assistant: "Grok (API)",
+      label: "xAI grok-4.7 via OpenRouter with web search",
+      provider: "openrouter",
+      model: "x-ai/grok-4.7",
+      web: "plugin",
+    },
+  ],
+  surfaceFor: namedModel,
+  mode: (surface) => (surface.web === "none" ? "memory" : "search"),
+  takesMarket: (surface) => takesMarket(surface),
+  ask: (surface, question, { market, ceiling }) => ask({ model: surface.model, question, web: surface.web, market, ceiling: ceilingFor(surface, ceiling) }),
+  typicalUsd: (surface, ceiling) => typicalUsd(surface.model, surface.web !== "none", ceilingFor(surface, ceiling)),
+  worstUsd: (surface, ceiling) => worstCaseUsd(surface.model, surface.web !== "none", ceilingFor(surface, ceiling)),
+  check: () => checkOpenRouterKey(process.env.OPENROUTER_API_KEY ?? ""),
+  balance: () => openRouterBalance(),
+};
+
+/** The ceiling a named model must have; the kit's own assistants have list prices and need none. */
+function ceilingFor(surface: Surface, ceiling?: PriceCeiling) {
+  if (!namedModel(surface.key)) return undefined;
+  if (!ceiling) throw new Error(`${surface.model} has no price ceiling: set one under \`price_ceilings:\` in answerkit.yaml.`);
+  return ceiling;
 }

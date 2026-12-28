@@ -58,7 +58,7 @@ describe("check", () => {
   test("without a key, says which assistant is skipped and what's missing", () => {
     const result = run(workspace("nokey"), "check");
     assert.equal(result.code, 1);
-    assert.match(result.out, /skipped ChatGPT \(openai-luna-web\): no OPENAI_API_KEY/);
+    assert.match(result.out, /skipped ChatGPT \(API\) \(openai-luna-web\): no OPENAI_API_KEY/);
     assert.match(result.err, /needs OPENAI_API_KEY or OPENROUTER_API_KEY/);
     assert.match(result.err, /never paste keys into a chat/);
   });
@@ -69,7 +69,7 @@ describe("check", () => {
     assert.equal(result.code, 0, result.out + result.err);
     assert.match(result.out, /a new check/);
     assert.match(result.out, /2 questions × 1 assistant × up to 2 answers each = 4 answers/);
-    assert.match(result.out, /ChatGPT\s+4 to ask\s+about\s+\$0\.\d\d\s+at most\s+\$0\.\d\d/);
+    assert.match(result.out, /ChatGPT \(API\)\s+4 to ask\s+about\s+\$0\.\d\d\s+at most\s+\$0\.\d\d/);
     assert.match(result.out, /Caps: \$2\.00 per check \(\$0\.00 spent on this one\), \$10\.00 per month/);
     assert.match(result.out, /Nothing has been spent\. To start: npx answerkit check --yes/);
     assert.equal(fs.existsSync(path.join(project, "answerkit", "checks")), false, "a quote writes nothing");
@@ -244,7 +244,7 @@ describe("questions worth adding and pausing, and the pace of tracking", () => {
     const shown = run(project, "questions");
     assert.equal(shown.code, 0, shown.err);
     assert.match(shown.out, /1\. What are the best alternatives to Bolt Metrics\? \[alternatives\]\n\s+Bolt Metrics is named in 11 of 24 answers in the period; no question asks for alternatives to it\./);
-    assert.match(shown.out, /Worth pausing:\n\s+1\. What are good alternatives to big web analytics suites\?\n\s+Asked in 2 checks since 12 Oct 2026 on ChatGPT and Perplexity: every one of its 8 answers named you\./);
+    assert.match(shown.out, /Worth pausing:\n\s+1\. What are good alternatives to big web analytics suites\?\n\s+Asked in 2 checks since 12 Oct 2026 on ChatGPT \(API\) and Perplexity \(API\): every one of its 8 answers named you\./);
     const json = listed(project);
     assert.deepEqual(json.add.map((item) => item.from), ["competitor", "competitor", "competitor", "competitor", "gap"]);
     assert.equal(json.pause.length, 1);

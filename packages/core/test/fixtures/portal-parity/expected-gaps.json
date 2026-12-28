@@ -16,17 +16,17 @@
         "intent": "recommendation",
         "assistants": [
           {
-            "name": "ChatGPT",
+            "name": "ChatGPT (API)",
             "named": 0,
             "total": 1
           },
           {
-            "name": "Gemini",
+            "name": "Gemini (API)",
             "named": 1,
             "total": 2
           },
           {
-            "name": "Perplexity",
+            "name": "Perplexity (API)",
             "named": 0,
             "total": 2
           }
@@ -75,11 +75,11 @@
         ],
         "excerpts": [
           {
-            "assistant": "ChatGPT",
+            "assistant": "ChatGPT (API)",
             "text": "Answer 21 to \"How much does website analytics software cost for a startup?\". Delta Insights, Bolt Metrics, Echo Stats, Bolt Metrics"
           },
           {
-            "assistant": "Gemini",
+            "assistant": "Gemini (API)",
             "text": "Answer 22 to \"How much does website analytics software cost for a startup?\". Crate, Acme Analytics, Fathom-like Tool, Bolt Metrics, Echo Stats"
           }
         ]
@@ -100,17 +100,17 @@
         "intent": "pricing",
         "assistants": [
           {
-            "name": "ChatGPT",
+            "name": "ChatGPT (API)",
             "named": 1,
             "total": 2
           },
           {
-            "name": "Gemini",
+            "name": "Gemini (API)",
             "named": 0,
             "total": 1
           },
           {
-            "name": "Perplexity",
+            "name": "Perplexity (API)",
             "named": 1,
             "total": 2
           }
@@ -167,11 +167,11 @@
         ],
         "excerpts": [
           {
-            "assistant": "ChatGPT",
+            "assistant": "ChatGPT (API)",
             "text": "Answer 3 to \"Which analytics tools suit a small online shop?\". Crate"
           },
           {
-            "assistant": "ChatGPT",
+            "assistant": "ChatGPT (API)",
             "text": "Answer 4 to \"Which analytics tools suit a small online shop?\". Crate, Crate, Acme Analytics, Delta Insights, Delta Insights, Crate"
           }
         ]

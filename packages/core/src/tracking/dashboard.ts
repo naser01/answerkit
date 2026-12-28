@@ -1,5 +1,5 @@
 import { NO_AI_OVERVIEW } from "../providers/dataforseo.ts";
-import { headlineMode, modeOf, MODE_LABELS, MODE_WORDS, MODES, SURFACES, type Mode } from "../surfaces.ts";
+import { headlineMode, modeOf, MODE_LABELS, MODE_WORDS, MODES, inReportOrder, nameWithModel, surfaceOf, type Mode } from "../surfaces.ts";
 import type { AnalyticsData } from "../addons/analytics.ts";
 import type { BingData } from "../addons/bing.ts";
 import type { CrawlerReport } from "../addons/crawlers.ts";
@@ -716,8 +716,9 @@ function readFact(run: CheckRun, row: ReturnType<typeof countedRows>[number], tr
   const { queries, read } = searchesOf(answer);
   const place = question.market ?? run.market ?? null;
   const qkey = seriesKey(question, run.market);
-  // Google's AI answers are asked from the keywords' location, unless the question has a country of its own.
-  const google = SURFACES[answer.surface]?.provider === "dataforseo" && !question.market ? (run.locale ?? { location: "United States", language: "en" }) : null;
+  // Google's AI answers are asked from the keywords' location, unless the question has a country of its own;
+  // the ChatGPT and Gemini apps only when the check has no market either.
+  const google = surfaceOf(answer.surface)?.provider === "dataforseo" && !question.market && (answer.surface.startsWith("google-") || !run.market) ? (run.locale ?? { location: "United States", language: "en" }) : null;
   return {
     run,
     at: Date.parse(run.createdAt),
@@ -732,7 +733,7 @@ function readFact(run: CheckRun, row: ReturnType<typeof countedRows>[number], tr
     branded: Boolean(self && textNames(question.text, self)),
     surface: answer.surface,
     mode: modeOf(answer.surface),
-    assistant: SURFACES[answer.surface]?.assistant ?? answer.surface,
+    assistant: surfaceOf(answer.surface)?.assistant ?? answer.surface,
     answer,
     extraction,
     names: [...names.values()],
@@ -876,12 +877,12 @@ function equalVariance(facts: Fact[]) {
 
 /**
  * Each assistant's name in the report. Two of the same name (ChatGPT on two
- * models) are told apart by the model: "ChatGPT (gpt-5.6-terra)".
+ * models) are told apart by the model: "ChatGPT (API, gpt-5.6-terra)".
  */
 function assistantNamesOf(keys: Iterable<string>) {
   const list = [...new Set(keys)];
-  const plain = (key: string) => SURFACES[key]?.assistant ?? key;
-  return new Map(list.map((key) => [key, list.filter((other) => plain(other) === plain(key)).length > 1 && SURFACES[key] ? `${plain(key)} (${SURFACES[key].model})` : plain(key)]));
+  const plain = (key: string) => surfaceOf(key)?.assistant ?? key;
+  return new Map(list.map((key) => [key, list.filter((other) => plain(other) === plain(key)).length > 1 && surfaceOf(key) ? nameWithModel(surfaceOf(key)!) : plain(key)]));
 }
 
 /** Every counted answer up to the end check, read once and filtered; the period's and the period before's. */
@@ -999,7 +1000,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   const period = all.filter(inMode);
   const previous = allBefore.filter(inMode);
   const assistantName = assistantNamesOf(everyFact.map((fact) => fact.surface));
-  const nameOf = (key: string) => assistantName.get(key) ?? SURFACES[key]?.assistant ?? key;
+  const nameOf = (key: string) => assistantName.get(key) ?? surfaceOf(key)?.assistant ?? key;
   const rivals = tracked.filter((brand) => brand.role === "competitor");
   const brandName = self?.name || "Your brand";
   const ownDomains = self?.domains ?? [];
@@ -1041,14 +1042,9 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
     return plain && widen(plain, a, b, 1);
   };
 
-  const surfaceOrder = Object.keys(SURFACES);
-  const bySurface = (a: string, b: string) => {
-    const ia = surfaceOrder.indexOf(a);
-    const ib = surfaceOrder.indexOf(b);
-    return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || (a < b ? -1 : a > b ? 1 : 0);
-  };
+  const bySurface = inReportOrder;
   const surfaces = [...new Set(allNow.map((fact) => fact.surface))].sort(bySurface);
-  const assistantNames = [...new Set(surfaces.filter((key) => modeOf(key) === mode).map((key) => SURFACES[key]?.assistant ?? key))];
+  const assistantNames = [...new Set(surfaces.filter((key) => modeOf(key) === mode).map((key) => surfaceOf(key)?.assistant ?? key))];
   const periodChecks = checks.filter((check) => {
     const at = Date.parse(check.run.createdAt);
     return at > startAt && at <= endAt;
@@ -1252,7 +1248,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       key,
       mode: modeOf(key),
       assistant: nameOf(key),
-      label: SURFACES[key]?.label ?? key,
+      label: surfaceOf(key)?.label ?? key,
       you,
       before: beforeYou,
       moved: beforeYou && likeSet.length ? rateMove(likeSet, beforeSet, namesYou) : null,
@@ -2201,7 +2197,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       ...(overviews ? [{ name: "Google's AI Overviews", text: "Google shows one for some searches only. Shown: of all the searches. Named when shown: of the overviews shown. Named over all: of all the searches, those with none counting as not naming you, as Visibility counts them." }] : []),
       { name: "Collected", text: "Answers asked for in the period's checks that were answered and read; failed and waiting ones are in no figure." },
       { name: "Site cited", text: "The share of answers that cite a page on the brand's own site (its domains in profile.yaml or competitors.yaml)." },
-      { name: "Read", text: "A page ChatGPT opened while searching, whether or not the answer cites it. Other assistants don't say." },
+      { name: "Read", text: "A page ChatGPT's searches gave it, whether or not the answer cites it. Other assistants don't say." },
     ],
     notes: [
       `The period is the ${days} days to the check started ${longDay(lastDay)}: ${plural(pooledChecks.length, "check")}, pooled. Each check asks every question on every assistant, so the period's numbers are the answers added up.`,
@@ -2234,7 +2230,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       ...(Object.values(filter).some(Boolean)
         ? [
             `Only ${[
-              filter.assistant ? `answers from ${SURFACES[filter.assistant]?.assistant ?? filter.assistant}` : "",
+              filter.assistant ? `answers from ${surfaceOf(filter.assistant)?.assistant ?? filter.assistant}` : "",
               filter.intent ? `questions with the intent "${filter.intent}"` : "",
               filter.topic ? `questions on the topic "${filter.topic}"` : "",
               filter.tag ? `questions tagged "${filter.tag}"` : "",

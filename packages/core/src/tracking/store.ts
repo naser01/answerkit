@@ -1,4 +1,4 @@
-import type { Citation, Market, MarketUse, Usage } from "../providers/types.ts";
+import type { Citation, Market, MarketUse, PriceCeiling, Usage } from "../providers/types.ts";
 import type { BrandRole, Found, MentionKind, Point, Tone, TrackedBrand } from "./mentions.ts";
 
 /**
@@ -21,7 +21,13 @@ export type CheckStatus = "planned" | "running" | "stopped" | "done" | "failed";
 export type CheckQuestion = { id: string; text: string; intent: string | null; language: string | null; topic?: string | null; tags?: string[]; market?: Market };
 
 /** Ask each listed question `attempts` times on one assistant (surface). */
-export type PlanItem = { surface: string; attempts: number; questions: string[] };
+export type PlanItem = {
+  surface: string;
+  attempts: number;
+  questions: string[];
+  /** The most a model named in the settings may charge (price_ceilings: in answerkit.yaml). */
+  ceiling?: PriceCeiling;
+};
 
 export type CheckRun = {
   format: number;

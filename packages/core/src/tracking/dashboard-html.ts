@@ -978,7 +978,7 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
               .join("")}</tbody></table></div></div>`
           : "") +
         gapsHtml(d) +
-        `<div class="grid2" style="margin-top:12px"><div class="card"><h3>Your pages, cited or read</h3><p class="muted">Read: a page ChatGPT opened while searching, whether or not it cited it.</p>${
+        `<div class="grid2" style="margin-top:12px"><div class="card"><h3>Your pages, cited or read</h3><p class="muted">Read: a page ChatGPT's searches gave it, whether or not it cited it.</p>${
           d.sources.own.length
             ? `<div class="scroll"><table class="tw-s"><thead><tr><th>Page</th><th class="n">Cited</th><th class="n">Read</th><th class="n">Questions</th></tr></thead><tbody>${d.sources.own
                 .map((row) => `<tr><td class="url">${esc(row.url)}</td><td class="n">${row.cited}</td><td class="n">${row.read}</td><td class="n">${row.questions}</td></tr>`)
