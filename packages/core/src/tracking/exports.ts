@@ -38,8 +38,8 @@ export function measuresCsv(d: Dashboard) {
 export function dashboardCsv(d: Dashboard, answers: AnswerRow[]): Record<"answers" | "brands" | "questions" | "sources" | "searches", string> {
   return {
     answers: toCsv(
-      ["check", "day", "question", "intent", "branded", "assistant", "surface", "model", "attempt", "names_you", "your_place", "brands_named", "recommended", "pages_cited", "searches", "text", "topic", "tags", "your_tone", "asked_through"],
-      answers.map((row) => [row.check, row.day, row.question, row.intent, row.branded, row.assistant, row.surface, row.model, row.attempt, row.named, row.position, join(row.brands), join(row.recommended), join(row.cited), join(row.searches), row.text, row.topic, join(row.tags), row.tone, row.mode]),
+      ["check", "day", "question", "intent", "branded", "assistant", "surface", "model", "attempt", "names_you", "your_place", "brands_named", "recommended", "pages_cited", "searches", "text", "topic", "tags", "your_tone", "question_id", "language", "country", "country_taken", "asked_through"],
+      answers.map((row) => [row.check, row.day, row.question, row.intent, row.branded, row.assistant, row.surface, row.model, row.attempt, row.named, row.position, join(row.brands), join(row.recommended), join(row.cited), join(row.searches), row.text, row.topic, join(row.tags), row.tone, row.questionId, row.language, row.country, row.marketUse, row.mode]),
     ),
     brands: toCsv(
       ["brand", "you", "visibility_pct", "named_in", "answers", "change_points", "change_clear", "share_of_voice_pct", "position", "ranked_in", "first_place_pct", "first_in", "recommended_pct", "recommended_in", "site_cited_pct", "site_cited_in", "sentiment", "favourable_in", "judged_in"],
@@ -66,7 +66,7 @@ export function dashboardCsv(d: Dashboard, answers: AnswerRow[]): Record<"answer
       ]),
     ),
     questions: toCsv(
-      ["question", "intent", "branded", "named_in", "answers", "visibility_pct", "before_named_in", "before_answers", ...d.grid.assistants.flatMap((name) => [`${name} named_in`, `${name} answers`]), "named_most", "plan_piece", "piece_status", "topic", "tags"],
+      ["question", "intent", "branded", "named_in", "answers", "visibility_pct", "before_named_in", "before_answers", ...d.grid.assistants.flatMap((name) => [`${name} named_in`, `${name} answers`]), "named_most", "plan_piece", "piece_status", "topic", "tags", "question_id", "language", "country", "asked_differently_since"],
       d.questions.map((question) => [
         question.text,
         question.intent,
@@ -82,6 +82,10 @@ export function dashboardCsv(d: Dashboard, answers: AnswerRow[]): Record<"answer
         question.piece?.status ?? null,
         question.topic,
         join(question.tags),
+        question.question,
+        question.language,
+        question.country,
+        question.earlier,
       ]),
     ),
     sources: toCsv(

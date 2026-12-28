@@ -4,6 +4,7 @@ import { DEFAULT_AUDIT_PAGES, MAX_AUDIT_PAGES } from "../audit/crawl.ts";
 import { SURFACES } from "../surfaces.ts";
 import { validProperty } from "../tracking/search-console.ts";
 import { WORKSPACE_FORMAT } from "./files.ts";
+import { placeKey, questionId, questionIdOf, questionKey } from "./question-id.ts";
 
 /**
  * Readers for the workspace files. Each returns what it could read plus a
@@ -94,7 +95,21 @@ export type Profile = {
  * `paused` questions stay in the file (and in past checks) but aren't asked in new checks.
  * `topic` (one) and `tags` (several) group questions in the report; setup drafts the topics.
  */
-export type Question = { text: string; intent: Intent | null; language: string | null; source: string | null; paused: boolean; topic?: string | null; tags?: string[] };
+export type Question = {
+  text: string;
+  intent: Intent | null;
+  language: string | null;
+  source: string | null;
+  paused: boolean;
+  topic?: string | null;
+  tags?: string[];
+  /** Written once the question has been reworded: its first wording's, so its history stays one. Left out, it's worked out from the words. */
+  id?: string;
+  /** Its earlier wordings, oldest first. */
+  was?: string[];
+  /** Where this question is asked from, over `market:` in answerkit.yaml. */
+  market?: Market;
+};
 
 export type Competitor = { name: string; aliases: string[]; domains: string[]; source: string | null };
 
@@ -424,23 +439,7 @@ export function parseSettings(text: string): Parsed<Settings> {
     bing = null;
   } else if (bing && !bing.endsWith("/")) bing = `${bing}/`;
   reader.known.add("market");
-  let market: Market | null = null;
-  const rawMarket = obj.market;
-  if (rawMarket !== undefined && rawMarket !== null) {
-    if (typeof rawMarket !== "object" || Array.isArray(rawMarket)) {
-      reader.problem("`market` should hold `country`, and `region`, `city` and `language` if wanted.", "For example: market: { country: GB, city: London, language: en }");
-    } else {
-      const marketReader = new Reader(rawMarket as Bag, "market: ", issues);
-      const country = marketReader.text("country").toUpperCase();
-      const region = marketReader.text("region");
-      const city = marketReader.text("city");
-      const language = marketReader.text("language").toLowerCase();
-      marketReader.unknownFields();
-      if (!/^[A-Z]{2}$/.test(country)) marketReader.problem(country ? `\`country\` is "${country}", which isn't a two-letter country code.` : "has no `country`.", "Use the two-letter code, such as US, GB or DE.");
-      else if (language && !LANGUAGE.test(language)) marketReader.problem(`\`language\` is "${language}", which isn't a language code.`, "Use a code such as en or de.");
-      else market = { country, region: region || null, city: city || null, language: language || null };
-    }
-  }
+  const market = parseMarket(obj.market, reader, "", issues);
   reader.known.add("keywords");
   const keywords: Settings["keywords"] = { ...DEFAULT_SETTINGS.keywords };
   const rawKeywords = obj.keywords;
@@ -632,6 +631,25 @@ function listOf(data: unknown, key: string, issues: Issue[]): unknown[] | null {
   return items;
 }
 
+/** A `market:` block: a country, and a region, city and language if wanted. */
+function parseMarket(raw: unknown, reader: Reader, where: string, issues: Issue[]): Market | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    reader.problem("`market` should hold `country`, and `region`, `city` and `language` if wanted.", "For example: market: { country: GB, city: London, language: en }");
+    return null;
+  }
+  const marketReader = new Reader(raw as Bag, `${where}market: `, issues);
+  const country = marketReader.text("country").toUpperCase();
+  const region = marketReader.text("region");
+  const city = marketReader.text("city");
+  const language = marketReader.text("language").toLowerCase();
+  marketReader.unknownFields();
+  if (!/^[A-Z]{2}$/.test(country)) marketReader.problem(country ? `\`country\` is "${country}", which isn't a two-letter country code.` : "has no `country`.", "Use the two-letter code, such as US, GB or DE.");
+  else if (language && !LANGUAGE.test(language)) marketReader.problem(`\`language\` is "${language}", which isn't a language code.`, "Use a code such as en or de.");
+  else return { country, region: region || null, city: city || null, language: language || null };
+  return null;
+}
+
 export function parseQuestions(text: string): Parsed<Question[]> {
   const issues: Issue[] = [];
   const items = listOf(parseYaml(text, issues), "questions", issues);
@@ -652,6 +670,14 @@ export function parseQuestions(text: string): Parsed<Question[]> {
     reader.known.add("paused");
     const paused = typeof item === "object" && item !== null && !Array.isArray(item) ? (item as Bag).paused : undefined;
     if (paused !== undefined && paused !== null && typeof paused !== "boolean") reader.problem("`paused` should be true or false.");
+    reader.known.add("market");
+    const market = parseMarket(typeof item === "object" && !Array.isArray(item) ? (item as Bag).market : undefined, reader, where, issues);
+    let id = reader.text("id");
+    if (id && !/^[A-Za-z0-9][\w.-]{0,63}$/.test(id)) {
+      reader.problem(`\`id\` is "${id}", which isn't one Answerkit can use.`, "Leave it out, or use letters, numbers and dashes. Rewording a question keeps its id: npx answerkit questions --reword.");
+      id = "";
+    }
+    const was = reader.list("was").map((wording) => wording.trim()).filter(Boolean);
     if (typeof item === "object" && !Array.isArray(item)) reader.unknownFields();
     if (!textValue) {
       reader.problem("has no text.", "Each question needs `text:`.");
@@ -661,7 +687,8 @@ export function parseQuestions(text: string): Parsed<Question[]> {
       reader.problem(`intent "${intent}" isn't one Answerkit knows.`, `Use one of: ${INTENTS.join(", ")}.`);
     }
     if (language && !LANGUAGE.test(language)) reader.problem(`"${language}" isn't a language code.`);
-    const key = textValue.toLowerCase().replace(/\s+/g, " ");
+    // The same words asked from another country are another question.
+    const key = `${questionKey(textValue)}\n${placeKey(market)}`;
     if (seen.has(key)) {
       issues.push({ level: "warn", message: `${where}is a repeat of an earlier question.`, fix: "Remove one of them." });
       return;
@@ -675,8 +702,21 @@ export function parseQuestions(text: string): Parsed<Question[]> {
       paused: paused === true,
       ...(topic ? { topic } : {}),
       ...(tags.length ? { tags } : {}),
+      ...(id ? { id } : {}),
+      ...(was.length ? { was } : {}),
+      ...(market ? { market } : {}),
     });
   });
+
+  // One id, one question: a reworded question's comes first, and one whose words it used to have gets its own.
+  const taken = new Set<string>();
+  for (const question of [...questions.filter((item) => item.id || item.was), ...questions.filter((item) => !item.id && !item.was)]) {
+    if (taken.has(questionIdOf(question))) {
+      if (question.id) issues.push({ level: "warn", message: `"${question.text}" has another question's id.`, fix: "Remove its `id`, unless one of them should go." });
+      for (let n = 2; taken.has(questionIdOf(question)); n++) question.id = questionId(`${question.text}\n${n}`, question.market);
+    }
+    taken.add(questionIdOf(question));
+  }
 
   if (!questions.length && !issues.some((issue) => issue.level === "problem")) {
     issues.push({

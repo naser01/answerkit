@@ -8,7 +8,7 @@ import { loadPlan } from "../planning/plan.ts";
 import { allPublished } from "../publishing/publish.ts";
 import { answerRows, buildDashboard, DASHBOARD_DAYS, type AnswerRow, type Dashboard, type DashboardCheck } from "./dashboard.ts";
 import { CHECK_FILES, FileCheckStore } from "./file-store.ts";
-import { buildReport, compareReports, reportMode, trendPoint, type Comparison, type Report, type TrendPoint } from "./report.ts";
+import { buildReport, compareChecks, reportMode, trendPoint, type Comparison, type CheckToCompare, type Report, type TrendPoint } from "./report.ts";
 import type { SearchConsoleData } from "./search-console.ts";
 import type { AnalyticsData } from "../addons/analytics.ts";
 import type { BingData } from "../addons/bing.ts";
@@ -23,6 +23,7 @@ import { loadTracking } from "./decisions.ts";
 import type { SitePageTitle } from "./search-states.ts";
 import { sitePages as ownPages } from "../planning/research.ts";
 import { loadWorkspace } from "../workspace/load.ts";
+import { questionIdOf } from "../workspace/question-id.ts";
 import { brandsFromWorkspace } from "./run.ts";
 import type { TrackedBrand } from "./mentions.ts";
 
@@ -47,7 +48,7 @@ export type ReportView = {
   /** Published pieces and their re-checks, when there are any (attached by the caller). */
   /** The one-line hosting offer for the footer, when offers are on (attached by the caller). */
   offer?: { text: string; link: string; talk: string } | null;
-  published?: { piece: string; weeks: number; due: string; state: string; before: { question: string; named: number | null; total: number | null }[]; after: { question: string; named: number; total: number }[] | null; check: string | null }[];
+  published?: { piece: string; weeks: number; due: string; state: string; before: { question: string; questionId?: string | null; named: number | null; total: number | null }[]; after: { question: string; questionId?: string; named: number; total: number }[] | null; check: string | null; changed?: string[] }[];
 };
 
 function readJson<T>(store: FileCheckStore, id: string, name: string): T | null {
@@ -59,13 +60,16 @@ function readJson<T>(store: FileCheckStore, id: string, name: string): T | null 
 }
 const readSearch = (store: FileCheckStore, id: string) => readJson<SearchConsoleData>(store, id, CHECK_FILES.searchConsole);
 
-/** What the report covers: the days up to the check (28 by default), and only one assistant, intent, topic or tag. */
+/** What the report covers: the days up to the check (28 by default), and only one assistant, intent, topic, tag, country or language. */
 export type ReportOptions = {
   days?: number;
   assistant?: string | null;
   intent?: string | null;
   topic?: string | null;
   tag?: string | null;
+  /** Only questions asked from this country (two letters), or in this language (a code). */
+  country?: string | null;
+  language?: string | null;
   /** The way of asking the figures count (default: the app's when it was asked, else the API with search, else memory). */
   mode?: Mode | null;
   /** False: the report names none of the kit's commands (for a service's clients). */
@@ -99,7 +103,7 @@ export function workspaceInputs(workspace: string, now: Date) {
   const brands = loaded ? attempt(() => brandsFromWorkspace(loaded), [] as TrackedBrand[]) : [];
   return {
     brands: brands.some((brand) => brand.role === "self" && brand.name) ? brands : undefined,
-    questionTags: parseQuestions(text(FILES.questions)).value.map((question) => ({ text: question.text, topic: question.topic ?? null, tags: question.tags ?? [], intent: question.intent, paused: question.paused })),
+    questionTags: parseQuestions(text(FILES.questions)).value.map((question) => ({ id: questionIdOf(question), text: question.text, market: question.market, topic: question.topic ?? null, tags: question.tags ?? [], intent: question.intent, paused: question.paused })),
     alerts: loaded?.settings.alerts !== false,
     factBase: parseFacts(text(FILES.facts)).value,
     profileText: text(FILES.profile),
@@ -130,7 +134,7 @@ export async function loadView(store: FileCheckStore, id: string, now = new Date
   const periodStart = Date.parse(run.createdAt) - days * 86_400_000;
   const checks: DashboardCheck[] = [];
   const trend: TrendPoint[] = [];
-  let previous: Report | null = null;
+  let previous: CheckToCompare | null = null;
   let previousSearch: SearchConsoleData | null = null;
   let previousAnalytics: AnalyticsData | null = null;
   let previousBing: BingData | null = null;
@@ -143,7 +147,7 @@ export async function loadView(store: FileCheckStore, id: string, now = new Date
     const inPeriod = Date.parse(otherRun.createdAt) > periodStart;
     checks.push({ run: otherRun, records: otherRecords, statements: inPeriod ? ((await loadStatements(store, other))?.value ?? null) : null });
     if (other === id) break;
-    if (point) previous = buildReport(otherRun, otherRecords, { mode });
+    if (point) previous = { run: otherRun, records: otherRecords };
     previousSearch = readSearch(store, other) ?? previousSearch;
     previousAnalytics = readJson<AnalyticsData>(store, other, CHECK_FILES.analytics) ?? previousAnalytics;
     previousBing = readJson<BingData>(store, other, CHECK_FILES.bing) ?? previousBing;
@@ -164,6 +168,8 @@ export async function loadView(store: FileCheckStore, id: string, now = new Date
     intent: options.intent ?? null,
     topic: options.topic ?? null,
     tag: options.tag ?? null,
+    country: options.country ?? null,
+    language: options.language ?? null,
     mode: options.mode ?? null,
     now,
     ...workspaceInputs(workspace, now),
@@ -181,7 +187,7 @@ export async function loadView(store: FileCheckStore, id: string, now = new Date
   });
   return {
     report,
-    comparison: previous && report.totals.answers ? compareReports(report, previous) : null,
+    comparison: previous && report.totals.answers ? compareChecks({ run, records }, previous, { mode }) : null,
     trend,
     spend: spendOf(records),
     statements: statements?.value ?? null,
@@ -205,5 +211,5 @@ export async function loadAnswerRows(store: FileCheckStore, id: string, options:
   }
   if (!checks.some((check) => check.run.id === id)) return [];
   const tags = workspaceInputs(store.workspace, new Date()).questionTags;
-  return answerRows({ id, checks, days: options.days, assistant: options.assistant ?? null, intent: options.intent ?? null, topic: options.topic ?? null, tag: options.tag ?? null, questionTags: tags, now: new Date() });
+  return answerRows({ id, checks, days: options.days, assistant: options.assistant ?? null, intent: options.intent ?? null, topic: options.topic ?? null, tag: options.tag ?? null, country: options.country ?? null, language: options.language ?? null, questionTags: tags, now: new Date() });
 }

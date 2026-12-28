@@ -7,10 +7,11 @@ import { keywords } from "../planning/research.ts";
 import { FileCheckStore } from "../tracking/file-store.ts";
 import { textNames } from "../tracking/mentions.ts";
 import type { Mode } from "../surfaces.ts";
-import { buildReport, reportMode } from "../tracking/report.ts";
+import { buildReport, reportMode, seriesOf } from "../tracking/report.ts";
 import { localDay } from "../tracking/run.ts";
 import type { Fact } from "../workspace/formats.ts";
 import { loadWorkspace } from "../workspace/load.ts";
+import { questionKey } from "../workspace/question-id.ts";
 import { parseDraft, sentences } from "../writing/draft.ts";
 import { editPiece } from "../writing/edit.ts";
 import { DRAFT_FILE, pieceDir, readComments } from "../writing/pieces.ts";
@@ -51,7 +52,7 @@ export class PublishBlocked extends Error {
 }
 export class PublishError extends Error {}
 
-export type Recheck = { weeks: number; due: string; check: string | null; results: { question: string; named: number; total: number }[] | null };
+export type Recheck = { weeks: number; due: string; check: string | null; results: { question: string; questionId?: string; named: number; total: number }[] | null; /** Baseline questions that check asked in other words, or from another country: not compared. */ changed?: string[] };
 
 export type PublishRecord = {
   piece: string;
@@ -59,7 +60,7 @@ export type PublishRecord = {
   publishDate: string;
   targets: Partial<Record<Target, { at: string } & Record<string, unknown>>>;
   /** The target questions as the last check before publishing saw them. */
-  baseline: { question: string; questionId: string | null; named: number | null; total: number | null; check: string | null }[];
+  baseline: { question: string; questionId: string | null; named: number | null; total: number | null; check: string | null; /** Its wording and place (kept since questions can be reworded). */ series?: string }[];
   rechecks: Recheck[];
   live: { url: string; date: string; indexnow: string | null } | null;
   /** What the last look for its page found, when that wasn't simply live (publishing/live.ts). */
@@ -176,8 +177,8 @@ async function baselineFor(workspace: string, piece: Piece): Promise<PublishReco
     const report = buildReport(run, await store.records(id));
     if (!report.totals.answers) continue;
     return piece.targetQuestions.map((question) => {
-      const found = report.questions.find((item) => (question.id && item.id === question.id) || item.text === question.text);
-      return { question: question.text, questionId: question.id, named: found?.named ?? null, total: found?.total ?? null, check: found ? id : null };
+      const found = report.questions.find((item) => question.id && item.id === question.id) ?? report.questions.find((item) => item.text === question.text);
+      return { question: found?.text ?? question.text, questionId: question.id, named: found?.named ?? null, total: found?.total ?? null, check: found ? id : null, ...(found ? { series: seriesOf(report, found) } : {}) };
     });
   }
   return piece.targetQuestions.map((question) => ({ question: question.text, questionId: question.id, named: null, total: null, check: null }));
@@ -478,7 +479,11 @@ export async function markPublished(workspace: string, id: string, url: string, 
 
 /* ---------- Re-checks ---------- */
 
-export type RecheckStatus = { piece: string; weeks: number; due: string; state: "done" | "due" | "upcoming"; before: PublishRecord["baseline"]; after: Recheck["results"]; check: string | null };
+/** A baseline question's result at a re-check. */
+export const resultOf = (after: Recheck["results"] | undefined, before: { question: string; questionId?: string | null }) =>
+  after?.find((result) => (result.questionId && before.questionId ? result.questionId === before.questionId : result.question === before.question));
+
+export type RecheckStatus = { piece: string; weeks: number; due: string; state: "done" | "due" | "upcoming"; before: PublishRecord["baseline"]; after: Recheck["results"]; check: string | null; /** Questions in the baseline asked differently since: in neither number. */ changed: string[] };
 
 /**
  * Where each published piece's re-checks stand: a re-check is done by the
@@ -505,19 +510,29 @@ export async function recheckStatus(workspace: string, now = new Date()): Promis
         for (const { run, day } of runs) {
           if (day < recheck.due) continue;
           const report = buildReport(run, await store.records(run.id), { mode });
-          const results = record.baseline
-            .map((item) => report.questions.find((question) => (item.questionId && question.id === item.questionId) || question.text === item.question))
-            .filter((question): question is NonNullable<typeof question> => Boolean(question))
-            .map((question) => ({ question: question.text, named: question.named, total: question.total }));
-          if (results.length) {
+          const results: NonNullable<Recheck["results"]> = [];
+          const reworded: string[] = [];
+          // The same words asked from two countries: told apart by their ids.
+          const twice = (text: string) => record.baseline.filter((item) => item.question === text).length > 1;
+          for (const item of record.baseline) {
+            const question = report.questions.find((one) => item.questionId && one.id === item.questionId) ?? report.questions.find((one) => one.text === item.question);
+            if (!question) continue;
+            // The same words from the same place, or it isn't a before and after.
+            const same = item.series ? seriesOf(report, question) === item.series : questionKey(question.text) === questionKey(item.question);
+            if (same) results.push({ question: question.text, ...(twice(item.question) ? { questionId: question.id } : {}), named: question.named, total: question.total });
+            else reworded.push(item.question);
+          }
+          // Every question reworded: this check answers the re-check, with nothing to compare.
+          if (results.length || reworded.length) {
             recheck.check = run.id;
             recheck.results = results;
+            if (reworded.length) recheck.changed = reworded;
             changed = true;
             break;
           }
         }
       }
-      out.push({ piece: record.piece, weeks: recheck.weeks, due: recheck.due, state: recheck.check ? "done" : recheck.due <= today ? "due" : "upcoming", before: record.baseline, after: recheck.results, check: recheck.check });
+      out.push({ piece: record.piece, weeks: recheck.weeks, due: recheck.due, state: recheck.check ? "done" : recheck.due <= today ? "due" : "upcoming", before: record.baseline, after: recheck.results, check: recheck.check, changed: recheck.changed ?? [] });
     }
     if (changed) saveRecord(workspace, record);
   }

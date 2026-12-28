@@ -1,4 +1,4 @@
-import { addQuestion, appendLog, FileCheckStore, keepAsking, loadWorkspace, pauseQuestion, quotePace, rejectQuestion, takeBack, type CheckRecords } from "@answerkit/core";
+import { addQuestion, appendLog, FileCheckStore, rewordQuestion, keepAsking, loadWorkspace, pauseQuestion, quotePace, rejectQuestion, takeBack, type CheckRecords } from "@answerkit/core";
 import { CliError, workspaceFrom } from "./commands.ts";
 import { taking } from "./sources.ts";
 import type { Style } from "./terminal.ts";
@@ -11,7 +11,7 @@ import { pickCheck, viewOf } from "./tracking.ts";
    --undo takes a --reject or --keep back, by its words.
    --------------------------------------------------------------- */
 
-export type QuestionsOptions = { dir?: string; add?: string; text?: string; intent?: string; topic?: string; reject?: string; pause?: string; keep?: string; undo?: string; json?: boolean };
+export type QuestionsOptions = { dir?: string; add?: string; text?: string; intent?: string; topic?: string; country?: string; language?: string; reword?: string; reject?: string; pause?: string; keep?: string; undo?: string; json?: boolean };
 
 const usd = (value: number) => `$${value < 0.1 ? value.toFixed(3) : value.toFixed(2)}`;
 
@@ -44,6 +44,15 @@ export async function questions(options: QuestionsOptions, style: Style) {
     );
     return 0;
   }
+  if (options.reword) {
+    const from = options.reword;
+    const wording = options.text?.trim();
+    if (!wording) throw new CliError('Give the new words with --text "...".', 2);
+    const changed = await taking(() => rewordQuestion(workspace, from, wording));
+    if (changed) appendLog(workspace, { command: "questions", reword: from, to: wording });
+    console.log(changed ? `Reworded in questions.yaml: "${wording}". It keeps its history, with the change marked; its rate starts again, since two wordings are never compared. The next new check asks it.` : "That's how it's worded already.");
+    return 0;
+  }
   const store = new FileCheckStore(workspace);
   const ids = await store.listChecks();
   if (!ids.length) throw new CliError("No check yet. Questions are proposed from a check's answers: npx answerkit check");
@@ -70,7 +79,7 @@ export async function questions(options: QuestionsOptions, style: Style) {
   }
   if (options.pause) {
     const candidate = pick(pause, options.pause, "question proposed for pausing");
-    await taking(() => pauseQuestion(workspace, candidate.text));
+    await taking(() => pauseQuestion(workspace, candidate.text, candidate.question));
     appendLog(workspace, { command: "questions", pause: candidate.text });
     console.log(`Paused "${candidate.text}" in questions.yaml: new checks leave it out, and its past answers stay counted. Remove \`paused: true\` to ask it again.`);
     return 0;
@@ -82,7 +91,7 @@ export async function questions(options: QuestionsOptions, style: Style) {
     const loaded = loadWorkspace(workspace);
     const history = await allRecords(store);
     const before = quotePace(loaded, history);
-    const { text } = await taking(() => addQuestion(workspace, { text: wording, intent: options.intent ?? candidate.intent, topic: options.topic ?? candidate.topic, from: candidate.from }));
+    const { text } = await taking(() => addQuestion(workspace, { text: wording, intent: options.intent ?? candidate.intent, topic: options.topic ?? candidate.topic, from: candidate.from, country: options.country, language: options.language }));
     appendLog(workspace, { command: "questions", add: text, from: candidate.from });
     const after = quotePace(loadWorkspace(workspace), history);
     console.log(`Added "${text}" to questions.yaml${candidate.branded ? " (it names you, so the report counts it apart)" : ""}. The next check asks it.`);

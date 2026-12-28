@@ -153,6 +153,8 @@ Commands:
       --intent <intent>  Only questions with this intent
       --topic <topic>    Only questions with this topic (questions.yaml)
       --tag <tag>        Only questions with this tag
+      --country <code>   Only questions asked from this country, such as DE
+      --language <code>  Only questions in this language, such as de
       --mode <mode>      Count another way of asking: app, search (the API
                          with web search) or memory. Default: the app's when
                          it was asked, else search; they're never added up
@@ -196,6 +198,11 @@ Commands:
       --text <text>   With --add: the question as worded (needed for a gap)
       --intent <i>    With --add: its intent (default: as proposed)
       --topic <t>     With --add: its topic (default: as proposed)
+      --country <code>  With --add: asked from this country (two letters)
+      --language <code>  With --add: the language it's worded in
+      --reword <question>  Word a question differently, given by its words
+                      or its id; the new words in --text. It keeps its
+                      history, with the change marked
       --reject <n>    Not wanted; remembered in tracking.yaml
       --pause <n>     Pause question n of those proposed for pausing
       --keep <n>      Keep it asked; remembered in tracking.yaml
@@ -588,6 +595,8 @@ export async function main(argv: string[]): Promise<number> {
           intent: { type: "string" },
           topic: { type: "string" },
           tag: { type: "string" },
+          country: { type: "string" },
+          language: { type: "string" },
           mode: { type: "string" },
           summary: { type: "boolean" },
           csv: { type: "boolean" },
@@ -623,13 +632,16 @@ export async function main(argv: string[]): Promise<number> {
           text: { type: "string" },
           intent: { type: "string" },
           topic: { type: "string" },
+          country: { type: "string" },
+          language: { type: "string" },
+          reword: { type: "string" },
           reject: { type: "string" },
           pause: { type: "string" },
           keep: { type: "string" },
           undo: { type: "string" },
           json: { type: "boolean" },
         });
-        if (positionals.length) throw new UsageError("questions takes no arguments; use --add, --reject, --pause or --keep with a number, or --undo with a question's words.");
+        if (positionals.length) throw new UsageError("questions takes no arguments; use --add, --reject, --pause or --keep with a number, or --reword or --undo with a question's words.");
         return await questions(values as QuestionsOptions, style);
       }
       case "reparse": {

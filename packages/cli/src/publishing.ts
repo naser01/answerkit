@@ -8,6 +8,7 @@ import {
   PublishBlocked,
   PublishError,
   recheckStatus,
+  resultOf,
   RepoError,
   TARGETS,
   useEnvFile,
@@ -171,8 +172,8 @@ export async function rechecks(options: { dir?: string; json?: boolean }, style:
     const label = item.state === "done" ? style.dim("done    ") : item.state === "due" ? style.bold("due     ") : "upcoming";
     console.log(`${label} ${item.due}  ${item.piece} (${item.weeks} weeks)`);
     for (const before of item.before) {
-      const after = item.after?.find((result) => result.question === before.question);
-      console.log(`           "${before.question.length > 70 ? `${before.question.slice(0, 69)}…` : before.question}": named ${rate(before.named, before.total)} before${after ? `, ${after.named} of ${after.total} in ${item.check}` : ""}`);
+      const after = resultOf(item.after, before);
+      console.log(`           "${before.question.length > 70 ? `${before.question.slice(0, 69)}…` : before.question}": named ${rate(before.named, before.total)} before${after ? `, ${after.named} of ${after.total} in ${item.check}` : item.changed.includes(before.question) ? `; asked differently in ${item.check}, so not compared` : ""}`);
     }
   }
   const due = status.filter((item) => item.state === "due").length;

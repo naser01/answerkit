@@ -4,6 +4,8 @@ import { isMap, isScalar, isSeq, parseDocument } from "yaml";
 import { FILES } from "../workspace/files.ts";
 import { INTENTS, parseCompetitors, parseProfile, parseQuestions } from "../workspace/formats.ts";
 import { loadWorkspace } from "../workspace/load.ts";
+import { placeKey, questionIdOf, questionKey } from "../workspace/question-id.ts";
+import { countryName } from "../locations.ts";
 import type { ProposedStatement } from "./claims.ts";
 import { CHECK_FILES, FileCheckStore } from "./file-store.ts";
 import { nameKey } from "./mentions.ts";
@@ -116,45 +118,50 @@ export const QUESTION_FROM: Record<QuestionCandidate["from"], string> = { search
  * Adds a question to questions.yaml: the next check asks it. `from` is
  * where it was proposed, when it was; the intent must be one the kit knows.
  */
-export function addQuestion(workspace: string, question: { text: string; intent?: string | null; topic?: string | null; from?: QuestionCandidate["from"] | null }) {
+export function addQuestion(
+  workspace: string,
+  question: { text: string; intent?: string | null; topic?: string | null; from?: QuestionCandidate["from"] | null; country?: string | null; language?: string | null },
+) {
   const text = clean(question.text);
   if (text.length < 8) throw new ProposalError("Word the question as a buyer would ask it.");
   if (text.length > 300) throw new ProposalError("Keep the question under 300 characters.");
   const intent = (question.intent ?? "").trim().toLowerCase() || null;
   if (intent && !(INTENTS as readonly string[]).includes(intent)) throw new ProposalError(`"${intent}" isn't an intent. Use one of: ${INTENTS.join(", ")}.`);
   const loaded = loadWorkspace(workspace);
-  if (loaded.questions.some((item) => proposalKey(item.text) === proposalKey(text))) throw new ProposalError(`"${text}" is already in questions.yaml.`);
+  const country = (question.country ?? "").trim().toUpperCase() || null;
+  if (country && !/^[A-Z]{2}$/.test(country)) throw new ProposalError(`"${country}" isn't a two-letter country code, such as US, GB or DE.`);
+  const language = (question.language ?? "").trim().toLowerCase() || null;
+  const market = country ? { country, region: null, city: null, language: null } : undefined;
+  // The same words asked from another country are another question.
+  if (loaded.questions.some((item) => proposalKey(item.text) === proposalKey(text) && placeKey(item.market) === placeKey(market))) {
+    throw new ProposalError(`"${text}" is already in questions.yaml${country ? ` for ${countryName(country)}` : ""}.`);
+  }
   const topic = clean(question.topic ?? "");
   const source = question.from ? `proposed by tracking, from ${QUESTION_FROM[question.from]}` : null;
-  addToYamlList(path.join(workspace, FILES.questions), "questions", { text, ...(intent ? { intent } : {}), ...(topic ? { topic } : {}), ...(source ? { source } : {}) }, parseQuestions);
+  addToYamlList(path.join(workspace, FILES.questions), "questions", { text, ...(intent ? { intent } : {}), ...(topic ? { topic } : {}), ...(source ? { source } : {}), ...(language ? { language } : {}), ...(country ? { market: { country } } : {}) }, parseQuestions);
   return { text, intent, topic: topic || null };
 }
 
 /**
  * Pauses a question in questions.yaml: new checks leave it out, and its
- * past answers stay counted. False when it was paused already.
+ * past answers stay counted. `id` finds it first when given; an id the
+ * file does not know (a check stored elsewhere) falls back to the words.
+ * False when it was paused already.
  */
-export function pauseQuestion(workspace: string, text: string) {
-  const file = path.join(workspace, FILES.questions);
-  let raw: string;
-  try {
-    raw = fs.readFileSync(file, "utf8");
-  } catch {
-    throw new ProposalError("There's no questions.yaml.");
-  }
-  const doc = parseDocument(raw);
-  if (doc.errors.length) throw new ProposalError("questions.yaml isn't valid YAML; fix it first.");
-  const list = doc.get("questions");
-  const item = isSeq(list) ? list.items.find((entry) => isMap(entry) && proposalKey(String(entry.get("text") ?? "")) === proposalKey(text)) : undefined;
-  if (!item || !isMap(item)) throw new ProposalError(`"${text}" isn't written as "- text: ..." in questions.yaml; pause it there by hand (paused: true).`);
+export function pauseQuestion(workspace: string, text: string, id?: string | null) {
+  const { file, doc, item } = questionEntry(workspace, text, "pause", id);
   if (item.get("paused") === true) return false;
   item.set("paused", true);
   write(file, doc.toString({ lineWidth: 0 }), parseQuestions);
   return true;
 }
 
-/** A question in questions.yaml found by its words (case, spacing and end punctuation aside), with the document to change it in. */
-function questionEntry(workspace: string, text: string, doing: string) {
+/**
+ * A question in questions.yaml found by its id, or by its words (case,
+ * spacing and end punctuation aside), with the document to change it in.
+ * The same words asked from two countries need the id.
+ */
+function questionEntry(workspace: string, text: string, doing: string, id?: string | null) {
   const file = path.join(workspace, FILES.questions);
   let raw: string;
   try {
@@ -165,9 +172,16 @@ function questionEntry(workspace: string, text: string, doing: string) {
   const doc = parseDocument(raw);
   if (doc.errors.length) throw new ProposalError("questions.yaml isn't valid YAML; fix it first.");
   const list = doc.get("questions");
-  const item = isSeq(list) ? list.items.find((entry) => isMap(entry) && proposalKey(String(entry.get("text") ?? "")) === proposalKey(text)) : undefined;
-  if (!item || !isMap(item)) throw new ProposalError(`"${clean(text)}" isn't written as "- text: ..." in questions.yaml; ${doing} it there by hand.`);
-  return { file, doc, item };
+  const questions = parseQuestions(raw).value;
+  const question = questions.find((entry) => questionIdOf(entry) === (id ?? text).trim()) ?? questions.find((entry) => proposalKey(entry.text) === proposalKey(text));
+  const placeOf = (entry: { toJSON(): unknown }) => placeKey((entry.toJSON() as { market?: { country: string; region: null; city: null } }).market);
+  const item =
+    question && isSeq(list)
+      ? list.items.find((entry) => isMap(entry) && questionKey(String(entry.get("text") ?? "")) === questionKey(question.text) && placeOf(entry) === placeKey(question.market))
+      : undefined;
+  if (!question) throw new ProposalError(`"${clean(text)}" isn't in questions.yaml. Use the question's words as they are there now, or its id.`);
+  if (!item || !isMap(item)) throw new ProposalError(`"${clean(question.text)}" isn't written as "- text: ..." in questions.yaml; ${doing} it there by hand.`);
+  return { file, doc, item, question, questions };
 }
 
 /**
@@ -184,21 +198,26 @@ export function resumeQuestion(workspace: string, text: string) {
 }
 
 /**
- * Words a question differently, keeping its intent, topic, tags and
- * source. A question's answers are kept by its words, so the new wording
- * starts a history of its own; the old wording's answers stay in the
- * checks that asked it. False when the wording is the same.
+ * Words a question differently, keeping its id, intent, topic, tags and
+ * source, and its earlier wordings under `was`. Its history stays one,
+ * with the change marked; answers to two wordings are never compared, so
+ * its rate starts again. False when the wording is the same.
  */
 export function rewordQuestion(workspace: string, text: string, wording: string) {
   const next = clean(wording);
   if (next.length < 8) throw new ProposalError("Word the question as a buyer would ask it.");
   if (next.length > 300) throw new ProposalError("Keep the question under 300 characters.");
-  const { file, doc, item } = questionEntry(workspace, text, "reword");
+  const { file, doc, item, question, questions } = questionEntry(workspace, text, "reword");
   if (String(item.get("text") ?? "") === next) return false;
-  if (proposalKey(next) !== proposalKey(text) && loadWorkspace(workspace).questions.some((question) => proposalKey(question.text) === proposalKey(next))) {
+  if (questions.some((other) => other !== question && proposalKey(other.text) === proposalKey(next) && placeKey(other.market) === placeKey(question.market))) {
     throw new ProposalError(`"${next}" is already in questions.yaml.`);
   }
   item.set("text", next);
+  // Capitals and spacing aside, the same words are the same wording.
+  if (questionKey(next) !== questionKey(question.text)) {
+    item.set("id", questionIdOf(question));
+    item.set("was", doc.createNode([...new Set([...(question.was ?? []), question.text])].filter((wording) => questionKey(wording) !== questionKey(next))));
+  }
   write(file, doc.toString({ lineWidth: 0 }), parseQuestions);
   return true;
 }

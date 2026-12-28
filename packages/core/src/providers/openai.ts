@@ -77,6 +77,13 @@ function usageOf(json: ResponseJson): Usage {
   };
 }
 
+/** The reply lists the tools it ran with: true when its search has another country than the one sent, or none. */
+function ignoredMarket(tools: unknown, params: AskParams) {
+  if (!params.market || params.web !== "tool" || !Array.isArray(tools)) return false;
+  const search = (tools as { type?: string; user_location?: { country?: string | null } | null }[]).find((tool) => tool?.type?.startsWith("web_search"));
+  return Boolean(search && "user_location" in search) && search!.user_location?.country?.toUpperCase() !== params.market.country;
+}
+
 /** Asks one question the way a person would, optionally with the web search tool. */
 export async function ask(params: AskParams): Promise<AskResult> {
   const started = Date.now();
@@ -116,6 +123,7 @@ export async function ask(params: AskParams): Promise<AskResult> {
     costUsd: costUsd(json.model, usage, searchCalls),
     costSource: "estimate",
     latencyMs,
+    ...(ignoredMarket(json.tools, params) ? { marketIgnored: true as const } : {}),
     raw: {
       provider: "openai",
       settings: { tools: json.tools, reasoning: json.reasoning },

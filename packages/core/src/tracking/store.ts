@@ -1,4 +1,4 @@
-import type { Citation, Market, Usage } from "../providers/types.ts";
+import type { Citation, Market, MarketUse, Usage } from "../providers/types.ts";
 import type { BrandRole, Found, MentionKind, Point, Tone, TrackedBrand } from "./mentions.ts";
 
 /**
@@ -17,7 +17,8 @@ export const CHECK_FORMAT = 1;
 
 export type CheckStatus = "planned" | "running" | "stopped" | "done" | "failed";
 
-export type CheckQuestion = { id: string; text: string; intent: string | null; language: string | null; topic?: string | null; tags?: string[] };
+/** `id` stays through a rewording; `text` is the wording this check asked. `market` only when the question has its own. */
+export type CheckQuestion = { id: string; text: string; intent: string | null; language: string | null; topic?: string | null; tags?: string[]; market?: Market };
 
 /** Ask each listed question `attempts` times on one assistant (surface). */
 export type PlanItem = { surface: string; attempts: number; questions: string[] };
@@ -73,6 +74,8 @@ export type AnswerRecord = {
   raw?: Record<string, unknown>;
   /** The market the assistant was given, when its access takes one. */
   market?: Market;
+  /** What became of the country it was to be asked from; left out when none was set (and in checks before this was kept). */
+  marketUse?: MarketUse;
 };
 
 export type MentionRecord = {

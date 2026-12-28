@@ -132,6 +132,8 @@ Commands:
       --intent <intent>  Only questions with this intent
       --topic <topic>    Only questions with this topic (questions.yaml)
       --tag <tag>        Only questions with this tag
+      --country <code>   Only questions asked from this country, such as DE
+      --language <code>  Only questions in this language, such as de
       --mode <mode>      Count another way of asking: app, search (the API
                          with web search) or memory. Default: the app's when
                          it was asked, else search; they're never added up
@@ -175,6 +177,11 @@ Commands:
       --text <text>   With --add: the question as worded (needed for a gap)
       --intent <i>    With --add: its intent (default: as proposed)
       --topic <t>     With --add: its topic (default: as proposed)
+      --country <code>  With --add: asked from this country (two letters)
+      --language <code>  With --add: the language it's worded in
+      --reword <question>  Word a question differently, given by its words
+                      or its id; the new words in --text. It keeps its
+                      history, with the change marked
       --reject <n>    Not wanted; remembered in tracking.yaml
       --pause <n>     Pause question n of those proposed for pausing
       --keep <n>      Keep it asked; remembered in tracking.yaml

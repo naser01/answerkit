@@ -3,10 +3,10 @@ import path from "node:path";
 import { AUDIT_DIR } from "../audit/audit.ts";
 import { fixWatches, watchLine, type FixWatch } from "../fixes/watch.ts";
 import { loadPlan } from "../planning/plan.ts";
-import { allPublished, recheckStatus } from "../publishing/publish.ts";
+import { allPublished, recheckStatus, resultOf } from "../publishing/publish.ts";
 import { FileCheckStore } from "../tracking/file-store.ts";
 import type { Mode } from "../surfaces.ts";
-import { buildReport, compareReports, questionsChange, rateChange, reportMode, type Report } from "../tracking/report.ts";
+import { buildReport, compareChecks, questionsChange, rateChange, reportMode, type CheckToCompare, type Report } from "../tracking/report.ts";
 import { spendOf } from "../tracking/store.ts";
 import { loadStatements } from "../tracking/statements.ts";
 import { FILES } from "../workspace/files.ts";
@@ -75,7 +75,7 @@ const urgent = (audit: AuditJson) => (audit.counts?.critical ?? 0) + (audit.coun
 export async function buildProof(workspace: string, now = new Date()): Promise<Proof> {
   const loaded = loadWorkspace(workspace);
   const store = new FileCheckStore(workspace);
-  const reports: { report: Report; date: string }[] = [];
+  const reports: ({ report: Report; date: string } & CheckToCompare)[] = [];
   let checksSpend = 0;
   // Every check counts the baseline's way of asking, so an assistant added later isn't read as a change.
   let mode: Mode | undefined;
@@ -86,11 +86,11 @@ export async function buildProof(workspace: string, now = new Date()): Promise<P
     checksSpend += spendOf(records).total;
     const report = buildReport(run, records, { mode });
     if (report.totals.answers) mode ??= reportMode(report);
-    if (report.totals.answers) reports.push({ report, date: run.createdAt.slice(0, 10) });
+    if (report.totals.answers) reports.push({ report, date: run.createdAt.slice(0, 10), run, records });
   }
   const first = reports[0] ?? null;
   const last = reports.length > 1 ? reports.at(-1)! : null;
-  const comparison = first && last ? compareReports(last.report, first.report) : null;
+  const comparison = first && last ? compareChecks(last, first, { mode }) : null;
   const didntWork: string[] = [];
 
   // Spending from the start, by kind.
@@ -118,6 +118,8 @@ export async function buildProof(workspace: string, now = new Date()): Promise<P
   for (const question of questions.filter((item) => item.clear && (item.change ?? 0) < 0)) {
     didntWork.push(`"${question.question}": named in ${question.before!.named} of ${question.before!.answers} answers at the baseline, ${question.after.named} of ${question.after.answers} now.`);
   }
+  if (comparison?.changed) didntWork.push(`${comparison.changed.length} question${comparison.changed.length === 1 ? " was" : "s were"} reworded or moved to another country since the baseline, so ${comparison.changed.length === 1 ? "it isn't" : "they aren't"} compared: ${comparison.changed.map((question) => `"${question.text}"`).join(", ")}.`);
+  if (last && !comparison) didntWork.push("Every question was reworded or moved to another country since the baseline: nothing to compare.");
   if (!last) didntWork.push(first ? "Only one check so far: nothing to compare with the baseline yet." : "No check yet, so no baseline.");
 
   // Published pieces and their re-checks.
@@ -132,8 +134,8 @@ export async function buildProof(workspace: string, now = new Date()): Promise<P
         state: item.state,
         check: item.check,
         results: item.before.map((before) => {
-          const after = item.after?.find((result) => result.question === before.question);
-          return { question: before.question, before: before.total ? rate(before.named ?? 0, before.total) : null, after: after ? rate(after.named, after.total) : null };
+          const after = resultOf(item.after, before);
+          return { question: before.question, before: before.total && !item.changed.includes(before.question) ? rate(before.named ?? 0, before.total) : null, after: after ? rate(after.named, after.total) : null };
         }),
       }));
     const lastDone = rechecks.filter((item) => item.state === "done").at(-1);
@@ -146,7 +148,9 @@ export async function buildProof(workspace: string, now = new Date()): Promise<P
     }
     const title = plan?.pieces.find((item) => item.id === record.piece)?.title ?? record.piece;
     if (!record.live) didntWork.push(`"${title}" was sent out as a draft (${Object.keys(record.targets).join(", ")}) but isn't recorded as live.`);
-    if (verdict === "no clear change") didntWork.push(`"${title}": no clear change in its questions at the ${lastDone!.weeks}-week re-check.`);
+    const reworded = status.find((item) => item.piece === record.piece && item.weeks === lastDone?.weeks)?.changed.length && !lastDone!.results.some((item) => item.after);
+    if (reworded) didntWork.push(`"${title}": its questions were reworded or moved to another country since it went live, so its ${lastDone!.weeks}-week re-check has nothing to compare.`);
+    else if (verdict === "no clear change") didntWork.push(`"${title}": no clear change in its questions at the ${lastDone!.weeks}-week re-check.`);
     if (verdict === "moved down") didntWork.push(`"${title}": its questions were named less often at the ${lastDone!.weeks}-week re-check.`);
     for (const overdue of rechecks.filter((item) => item.state === "due")) didntWork.push(`"${title}": the ${overdue.weeks}-week re-check (due ${overdue.due}) hasn't run.`);
     return { piece: record.piece, title, live: record.live ? { url: record.live.url, date: record.live.date } : null, rechecks, verdict };
@@ -196,8 +200,9 @@ export async function buildProof(workspace: string, now = new Date()): Promise<P
     brand: loaded.profile.name || "the business",
     createdAt: now.toISOString(),
     checks: reports.map(({ report, date }) => ({ id: report.check.id, date, answers: report.totals.answers, named: report.totals.named })),
-    baseline: overallOf(first),
-    latest: overallOf(last),
+    // With questions reworded since, both sides are the rest of them.
+    baseline: comparison?.changed ? { ...overallOf(first)!, overall: comparison.overall.before } : overallOf(first),
+    latest: comparison?.changed ? { ...overallOf(last)!, overall: comparison.overall.now } : overallOf(last),
     overall: comparison ? { change: comparison.overall.change, margin: comparison.overall.margin, clear: comparison.overall.clear } : null,
     assistants: comparison
       ? comparison.assistants.map((item) => ({ assistant: item.assistant, before: item.before, after: item.now, change: item.change ?? null, clear: item.clear ?? false }))
@@ -221,6 +226,7 @@ export function proofMarkdown(proof: Proof) {
 
   out.push("## The baseline and now", "");
   if (!proof.baseline) out.push("No counted check yet.");
+  else if (proof.latest && !proof.overall) out.push(`Baseline: check ${proof.baseline.id} (${proof.baseline.date}), named in ${pct(proof.baseline.overall)} answers. Every question has been reworded or moved to another country since, so the latest check has nothing to compare with it.`);
   else if (!proof.latest || !proof.overall) out.push(`Baseline: check ${proof.baseline.id} (${proof.baseline.date}), named in ${pct(proof.baseline.overall)} answers. No later check yet.`);
   else {
     out.push(

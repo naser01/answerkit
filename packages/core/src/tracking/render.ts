@@ -1,3 +1,5 @@
+import { placeName } from "../locations.ts";
+import { resultOf } from "../publishing/publish.ts";
 import { BRAND } from "../brand.ts";
 import { NO_AI_OVERVIEW } from "../providers/dataforseo.ts";
 import { MODE_WORDS, modeOf, SURFACES } from "../surfaces.ts";
@@ -40,7 +42,8 @@ function headline(view: ReportView) {
   );
   if (comparison) {
     lines.push(
-      `Last check (${day(comparison.previous.createdAt)}): ${rateText(comparison.overall.before)}. Change: ${changeText(comparison.overall.change, comparison.overall.margin, comparison.overall.clear)}.`,
+      `Last check (${day(comparison.previous.createdAt)}): ${rateText(comparison.overall.before)}. Change: ${changeText(comparison.overall.change, comparison.overall.margin, comparison.overall.clear)}.` +
+        (comparison.changed ? ` Compared on ${rateText(comparison.overall.now)}: ${comparison.changed.length} question${comparison.changed.length === 1 ? "" : "s"} asked in other words, or from another country, than before ${comparison.changed.length === 1 ? "is" : "are"} left out of both.` : ""),
     );
   }
   const own = report.assistants.reduce((sum, item) => sum + item.ownSiteCited, 0);
@@ -176,6 +179,10 @@ function periodMeasures(d: Dashboard) {
     "",
     table(["Brand's measure", "Now", "It rests on"], rows.filter((row) => row.group === "brands").map((row) => [row.name, row.value, row.detail])),
   ];
+  for (const [group, title] of [["countries", "By country"], ["languages", "By language"]] as const) {
+    const own = rows.filter((row) => row.group === group);
+    if (own.length) out.push("", `### ${title}`, "", table([group === "countries" ? "Asked from" : "Language", "Names you", "It rests on", "Before", "Change"], own.map(line)));
+  }
   if (d.health.length) out.push("", "### Answers collected", "", table(["Assistant", "Collected", "It rests on"], rows.filter((row) => row.group === "health").map((row) => [row.name.replace(/: collected$/, ""), row.value, row.detail])));
   const wanted = ["Position among tracked brands", "Sentiment", "Sentiment score", "Equal-weight visibility", "Consistency", "Google's AI Overviews", "Collected"];
   out.push("", ...d.method.measures.filter((measure) => wanted.includes(measure.name)).map((measure) => `- **${measure.name}:** ${measure.text}`), ...d.method.notes.filter((note) => /^(Answers to one question move together|The figures count one way of asking)/.test(note)).map((note) => `- ${note}`));
@@ -255,7 +262,7 @@ function periodMoved(d: Dashboard) {
         ...item.models.map((change) => `the model behind ${change.assistant} changed: ${change.before.join(", ")} → ${change.now.join(", ")}`),
       ];
       return [
-        `- **${words(item.text)}**: ${item.before.n} of ${item.before.of} before, ${item.now.n} of ${item.now.of} now (${signed(item.change)} points, more than the usual variation).`,
+        `- **${words(item.text)}${item.place ? ` (${item.place})` : ""}**: ${item.before.n} of ${item.before.of} before, ${item.now.n} of ${item.now.of} now (${signed(item.change)} points, more than the usual variation).`,
         ...(evidence.length ? evidence.map((line) => `  - ${line}`) : ["  - The cause isn't visible in the answers."]),
       ];
     }),
@@ -296,9 +303,28 @@ function periodGrid(d: Dashboard) {
     table(
       ["Question", ...d.grid.assistants, d.modes.length > 1 ? `All of ${MODE_WORDS[d.mode]}` : "All"],
       [
-        ...d.grid.rows.map((row) => [`${row.topic ? `[${row.topic}] ` : ""}${row.text}${row.branded ? " (branded)" : ""}`, ...row.cells.map(cell), cell(row.all)]),
+        ...d.grid.rows.map((row) => [`${row.topic ? `[${row.topic}] ` : ""}${row.text}${row.note ? ` (${row.note})` : ""}${row.branded ? " (branded)" : ""}`, ...row.cells.map(cell), cell(row.all)]),
         [d.totals.branded.questions && !d.totals.branded.counted ? "**All, without branded**" : "**All questions**", ...d.grid.totals.map(cell), cell(d.grid.all)],
       ],
+    ),
+  ];
+}
+
+/** Each question reworded or moved, with what it was and when it changed. */
+function periodHistory(questions: Dashboard["questions"]) {
+  return [
+    "## Questions asked differently since",
+    "",
+    "Each keeps its history. Its rate starts again with the new words (or country): the two are never compared.",
+    "",
+    table(
+      ["Question", "Asked", "Checks", "Named", ""],
+      questions.flatMap(({ history }) =>
+        [...history!.wordings].reverse().map((item, index) => {
+          const change = history!.changes.at(-1 - index);
+          return [`${words(item.text)}${item.place ? ` (${item.place})` : ""}`, `${item.first} to ${item.last}`, item.checks, `${item.you.n} of ${item.you.of}`, index === 0 ? `since ${change?.day ?? item.first}` : "earlier"];
+        }),
+      ),
     ),
   ];
 }
@@ -398,11 +424,13 @@ export function reportMarkdown(view: ReportView): string {
       ["Question", "Named", ...(comparison ? ["Last check"] : [])],
       report.questions.map((question) => {
         const before = comparison?.questions.find((entry) => entry.id === question.id)?.before;
-        return [question.text, `${question.named} of ${question.total}`, ...(comparison ? [before ? `${before.named} of ${before.answers}` : "new"] : [])];
+        return [`${question.text}${question.market ? ` (${placeName(question.market)})` : ""}`, `${question.named} of ${question.total}`, ...(comparison ? [before ? `${before.named} of ${before.answers}` : comparison.changed?.some((item) => item.id === question.id) ? "asked differently" : "new"] : [])];
       }),
     ),
   );
   if (period?.grid.rows.length) out.push("", ...periodGrid(period));
+  const reworded = period?.questions.filter((question) => question.history) ?? [];
+  if (reworded.length) out.push("", ...periodHistory(reworded));
   if (period && (period.suggest.add.length || period.suggest.pause.length)) out.push("", ...periodSuggest(period));
 
   out.push("");
@@ -497,13 +525,13 @@ export function reportMarkdown(view: ReportView): string {
         ["Page", "Question", "Before", "Re-check", "After"],
         view.published.flatMap((item) =>
           item.before.map((before) => {
-            const after = item.after?.find((result) => result.question === before.question);
+            const after = resultOf(item.after, before);
             return [
               item.piece,
               before.question,
               before.total ? `${before.named} of ${before.total}` : "not asked",
               `${item.weeks} weeks (${item.due})`,
-              after ? `${after.named} of ${after.total}` : item.state === "due" ? "due" : "upcoming",
+              after ? `${after.named} of ${after.total}` : item.changed?.includes(before.question) ? "asked differently since" : item.state === "due" ? "due" : "upcoming",
             ];
           }),
         ),

@@ -9,6 +9,10 @@
 #   source    optional; where the question came from
 #   topic     optional; one topic, to group questions in the report
 #   tags      optional; a list of tags, such as [shortlist, uk]
+#   market    optional; the country it's asked from, over answerkit.yaml's,
+#             such as { country: DE }
+# To word a question differently and keep its history:
+#   npx answerkit questions --reword "<question>" --text "<new words>"
 #
 # For example:
 #

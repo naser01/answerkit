@@ -90,6 +90,16 @@ The dashboard also shows:
   crawl), or nothing yet.
 - **Topics.** Where `questions.yaml` gives questions a `topic`, the rate
   per topic; `--topic` and `--tag` report on one.
+- **By country, by language.** When questions are asked from more than one
+  country, or in more than one language, each has a line of its own under
+  "More measures"; `--country DE` and `--language de` report on one. A line
+  says how many of its answers came from assistants that didn't take the
+  country, and each answer says it too: don't present those as what people
+  there see.
+- **Asked differently before.** A reworded question (or one moved to
+  another country) keeps its history: each wording with its dates and its
+  own rate, and the day it changed. Don't compare the two rates; the
+  difference may be the words.
 - **Questions that moved.** Each question whose rate changed past the
   usual variation, with what the answers show changed with it: pages
   newly cited or no longer cited, brands newly recommended or no longer,

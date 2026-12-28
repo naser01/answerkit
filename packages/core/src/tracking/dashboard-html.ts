@@ -3,7 +3,9 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { BRAND, COLORS, tokensCss, WORDMARK } from "../brand.ts";
 import { barRows, CHART_INK, chartEscape as esc, lineChart, mixColor, sparkline } from "./charts.ts";
-import { longDay, type AnswerView, type Cell, type Dashboard, type Figure, type Moved, type Tally, type TodoItem } from "./dashboard.ts";
+import { longDay, type AnswerView, type Cell, type Dashboard, type Figure, type Moved, type QuestionView, type Tally, type TodoItem } from "./dashboard.ts";
+import { countryName, languageName } from "../locations.ts";
+import type { MarketUse } from "../providers/types.ts";
 import { MODE_WORDS } from "../surfaces.ts";
 import { PAGE_KIND_LABELS } from "./kinds.ts";
 import { measureRows, type MeasureRow } from "./measures.ts";
@@ -300,6 +302,23 @@ function heatCell(cell: Cell, label: string) {
   return `<td class="heat${dark ? " dark" : ""}" style="background:${cell.n ? heatFill(value) : HEAT_EMPTY}" title="${esc(title)}" data-v="${value.toFixed(3)}"><b>${cell.n}</b><span>/${cell.of}</span></td>`;
 }
 
+/** Where an answer was asked from, as it happened. */
+const PLACE_USE: Record<MarketUse, (place: string) => string> = {
+  taken: (place) => `Asked from ${place}.`,
+  ignored: (place) => `Meant to be asked from ${place}, but this assistant answered from elsewhere.`,
+  none: (place) => `Meant to be asked from ${place}; this assistant has no country setting.`,
+};
+
+/** A reworded question's life: each wording on its own, with the day it changed. */
+function historyBlock(question: QuestionView) {
+  if (!question.history) return "";
+  const { wordings, changes } = question.history;
+  return (
+    `<div style="grid-column:1/-1"><b>Asked differently before</b><div class="scroll"><table class="tw-s"><thead><tr><th>Asked as</th><th>When</th><th>Names you</th></tr></thead><tbody>${[...wordings].reverse().map((item) => `<tr><td>${esc(`${item.text}${item.place ? ` (${item.place})` : ""}`)}</td><td style="white-space:nowrap">${esc(`${shortDay(item.first)} to ${shortDay(item.last)}`)}</td><td>${esc(`${item.you.n} of ${item.you.of}`)}</td></tr>`).join("")}</tbody></table></div>` +
+    `<p class="muted" style="font-size:12.5px">${esc(`${changes.map((change) => `Changed ${longDay(change.day)}, from “${change.from}”.`).join(" ")} Its rate starts again each time; the two are never compared.`)}</p></div>`
+  );
+}
+
 function answerBlock(answer: AnswerView, markers: Marker[]) {
   const status = answer.named ? `<span class="pill pill-you">Names you${answer.position ? `, ${ordinal(answer.position)}` : ""}</span>` : `<span class="pill">Doesn't name you</span>`;
   const preview = answer.text.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*#>`]/g, "").replace(/\s+/g, " ").trim().slice(0, 140);
@@ -309,6 +328,7 @@ function answerBlock(answer: AnswerView, markers: Marker[]) {
     (answer.brands.length
       ? `<p><b>Brands, in order:</b> ${answer.brands.map((brand) => `${brand.you ? `<mark class="you-mark">${esc(brand.name)}</mark>` : esc(brand.name)}${brand.recommended ? "" : ` <span class="muted">(named, not recommended)</span>`}`).join(", ")}</p>`
       : `<p><b>Brands:</b> none named.</p>`) +
+    (answer.place ? `<p class="muted">${esc(PLACE_USE[answer.marketUse ?? "none"](answer.place))}</p>` : "") +
     `<p class="muted">${esc(`${answer.model}. Answers vary from one ask to the next; this is one of them.`)}</p>` +
     `</div>` +
     `<div class="answer-text">${answerHtml(answer.text, markers)}</div>` +
@@ -341,6 +361,8 @@ function periodLine(d: Dashboard, full: boolean) {
     d.filter.intent ? `intent: ${d.filter.intent}` : "",
     d.filter.topic ? `topic: ${d.filter.topic}` : "",
     d.filter.tag ? `tag: ${d.filter.tag}` : "",
+    d.filter.country ? `asked from ${countryName(d.filter.country)}` : "",
+    d.filter.language ? `in ${languageName(d.filter.language)}` : "",
   ].filter(Boolean);
   return [...parts, ...filtered].filter(Boolean).join(" · ");
 }
@@ -676,7 +698,7 @@ function movedCard(d: Dashboard) {
             ...item.models.map((change) => esc(`the model behind ${change.assistant} changed: ${change.before.join(", ")} → ${change.now.join(", ")}`)),
           ];
           return (
-            `<li><div class="moved-head"><a href="#${esc(item.id)}">${esc(item.text)}</a><span class="fig-move ${move.cls}"><b>${move.arrow} ${esc(move.text)}</b></span><span class="muted small">${esc(`${item.before.n} of ${item.before.of} before, ${item.now.n} of ${item.now.of} now`)}</span></div>` +
+            `<li><div class="moved-head"><a href="#${esc(item.id)}">${esc(item.text)}${item.place ? ` (${esc(item.place)})` : ""}</a><span class="fig-move ${move.cls}"><b>${move.arrow} ${esc(move.text)}</b></span><span class="muted small">${esc(`${item.before.n} of ${item.before.of} before, ${item.now.n} of ${item.now.of} now`)}</span></div>` +
             (evidence.length ? `<ul>${evidence.map((line) => `<li>${line}</li>`).join("")}</ul>` : `<p class="muted small">The cause isn't visible in the answers: no page newly cited or dropped, no brand newly recommended, no page of yours live and no model change.</p>`) +
             `</li>`
           );
@@ -699,6 +721,8 @@ function measuresBlock(d: Dashboard) {
     `<h3 id="measures" style="margin-top:26px">More measures</h3><p class="muted">The same answers, looked at in other ways. Each says what it counts; Method has every definition.</p>` +
     (d.modes.length > 1 ? card("Ways of asking", "Each way of asking is its own series. The headline counts one, and none is added to another.", ["Asked", "Assistants", "Names you", "It rests on", "Before", "Change"], of("ways").map((row) => [esc(row.mode), esc(row.name.replace(/^Visibility, /, "")), `<b>${esc(row.value)}</b>`, esc(row.detail), esc(row.before ?? "–"), move(row)])) : "") +
       card("About you", "", ["Measure", "Now", "It rests on", "Before", "Change"], of("figures").filter((row) => more.has(row.name)).map((row) => [`<b>${esc(row.name)}</b><div class="muted" style="font-size:12.5px">${esc(text(row.name))}</div>`, `<b>${esc(row.value)}</b>`, esc(row.detail), esc(row.before ?? "–"), move(row)])) +
+      card("By country", "Each country asked from, on its own: a question in one is never compared with a question in another.", ["Asked from", "Names you", "It rests on", "Before", "Change"], of("countries").map((row) => [`<b>${esc(row.name)}</b>`, `<b>${esc(row.value)}</b>`, esc(row.detail), esc(row.before ?? "–"), move(row)])) +
+      card("By language", "", ["Language", "Names you", "It rests on", "Before", "Change"], of("languages").map((row) => [`<b>${esc(row.name)}</b>`, `<b>${esc(row.value)}</b>`, esc(row.detail), esc(row.before ?? "–"), move(row)])) +
       card("Google's AI Overviews", text("Google's AI Overviews"), ["Rate", "Now", "It rests on"], of("overviews").map((row) => [esc(row.name), `<b>${esc(row.value)}</b>`, esc(row.detail)])) +
       card("Each brand", "", ["Brand's measure", "Now", "It rests on"], of("brands").map((row) => [esc(row.name), `<b>${esc(row.value)}</b>`, esc(row.detail)])) +
       card("Answers collected", text("Collected"), ["Assistant", "Collected", "It rests on"], of("health").map((row) => [esc(row.name.replace(/: collected$/, "")), `<b>${esc(row.value)}</b>`, esc(row.detail)]))
@@ -873,7 +897,7 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
       `How often each assistant named you for each question, over the period. Darker means named more often; hover a cell for the brand named most there.${d.totals.branded.questions && !d.totals.branded.counted ? " Questions that name you come last and aren't in the totals." : ""}`,
       (d.grid.rows.length
         ? `<div class="card" style="padding:0"><div class="scroll"><table class="heat-table"><thead><tr><th class="q-col">Question</th>${d.grid.assistants.map((name) => `<th class="n">${esc(name)}</th>`).join("")}<th class="n">${esc(d.modes.length > 1 ? `All of ${MODE_WORDS[d.mode]}` : "All")}</th></tr></thead><tbody>${d.grid.rows
-            .map((row, index, rows) => `${row.topic && !row.branded && row.topic !== rows[index - 1]?.topic ? `<tr class="topic-row"><td colspan="${d.grid.assistants.length + 2}">${esc(row.topic)}</td></tr>` : ""}<tr><td class="q-col"><a href="#${esc(row.id)}" style="color:inherit;text-decoration:none">${esc(row.text)}</a>${row.branded ? ` ${chip("branded")}` : ""}</td>${row.cells.map((cell, index) => heatCell(cell, d.grid.assistants[index])).join("")}${heatCell(row.all, d.modes.length > 1 ? `All of ${MODE_WORDS[d.mode]}` : "All assistants")}</tr>`)
+            .map((row, index, rows) => `${row.topic && !row.branded && row.topic !== rows[index - 1]?.topic ? `<tr class="topic-row"><td colspan="${d.grid.assistants.length + 2}">${esc(row.topic)}</td></tr>` : ""}<tr><td class="q-col"><a href="#${esc(row.id)}" style="color:inherit;text-decoration:none">${esc(row.text)}</a>${row.note ? ` <span class="muted" style="font-size:12px">${esc(row.note)}</span>` : ""}${row.branded ? ` ${chip("branded")}` : ""}</td>${row.cells.map((cell, index) => heatCell(cell, d.grid.assistants[index])).join("")}${heatCell(row.all, d.modes.length > 1 ? `All of ${MODE_WORDS[d.mode]}` : "All assistants")}</tr>`)
             .join("")}</tbody><tfoot><tr><td class="q-col">${d.totals.branded.questions && !d.totals.branded.counted ? "All, without branded" : "All questions"}</td>${d.grid.totals.map((cell, index) => heatCell(cell, d.grid.assistants[index])).join("")}${heatCell(d.grid.all, "Everything counted")}</tr></tfoot></table></div></div><div class="scale">Named in none ${scale} all of the answers</div>`
         : empty("No answers in the period.")) + suggestCard(d),
     ),
@@ -897,12 +921,13 @@ export function dashboardHtml(d: Dashboard, offer?: Offer | null) {
         .join("");
       return (
         `<details class="q" id="${esc(question.id)}" data-text="${esc(question.text.toLowerCase())}" data-filter="${esc(filter)}"><summary>` +
-        `<div><div class="q-text">${esc(question.text)}</div><div class="q-chips">${question.topic ? chip(question.topic) : ""}${question.intent ? chip(question.intent) : ""}${question.tags.map((tag) => chip(`#${tag}`)).join("")}${question.branded ? `<span class="chip" title="Names your brand, so counted apart from the headline">branded</span>` : ""}</div></div>` +
+        `<div><div class="q-text">${esc(question.text)}</div><div class="q-chips">${question.place ? chip(question.place) : ""}${question.earlier ? `<span class="chip" title="The question is asked in other words, or from another place, now">earlier wording</span>` : ""}${question.topic ? chip(question.topic) : ""}${question.intent ? chip(question.intent) : ""}${question.tags.map((tag) => chip(`#${tag}`)).join("")}${question.branded ? `<span class="chip" title="Names your brand, so counted apart from the headline">branded</span>` : ""}</div></div>` +
         `<div><div class="q-rate"><b>${pct(question.you)}</b> <span class="muted">${esc(`${question.you.n} of ${question.you.of}`)}</span>${question.before ? `<div class="muted" style="font-size:12px">${esc(`before: ${question.before.n} of ${question.before.of}`)}</div>` : ""}</div><div class="q-dots">${dots}</div></div>` +
         `</summary><div class="q-body"><div class="q-facts">` +
         `<div><b>Named most here</b>${question.top.length ? question.top.map((item) => (item.you ? `<mark class="you-mark">${esc(item.name)}</mark> ${item.n}` : `${esc(item.name)} ${item.n}`)).join(" · ") : `<span class="muted">No brand named.</span>`}</div>` +
         `<div><b>Plan piece aimed at it</b>${question.piece ? `${esc(question.piece.title)} <span class="muted">(${esc(question.piece.status)})</span>` : `<span class="muted">None yet.${d.commands ? " <code>npx answerkit plan</code> adds one when it's a gap." : ""}</span>`}</div>` +
         `<div><b>Answers below</b>${esc(`The ${question.answers.length} from the latest check that asked it (${shortDay(question.latest)}); earlier checks are counted above.`)}</div>` +
+        historyBlock(question) +
         `</div>${question.answers.map((answer) => answerBlock(answer, markers)).join("")}</div></details>`
       );
     })

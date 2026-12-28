@@ -24,7 +24,8 @@ export const NO_AI_OVERVIEW = "Google showed no AI Overview for this search.";
 /** DataForSEO's list prices per question (late 2026): results with the AI Overview loaded, and AI Mode. Live calls. */
 export const GOOGLE_AI_PRICES = { "google-ai-overview": 0.004, "google-ai-mode": 0.004 } as const;
 
-export type GoogleLocale = { location: string; language: string };
+/** Where Google is asked from: a location by its name or, over it, by Google's code for it. */
+export type GoogleLocale = { location: string; language: string; code?: number };
 
 type Item = Record<string, unknown>;
 
@@ -76,7 +77,7 @@ export async function askGoogle(
   const locale = options.locale ?? { location: "United States", language: "en" };
   const started = Date.now();
   const endpoint = kind === "google-ai-mode" ? "serp/google/ai_mode/live/advanced" : "serp/google/organic/live/advanced";
-  const task: Item = { keyword: question.slice(0, 700), location_name: locale.location, language_code: locale.language, device: "desktop" };
+  const task: Item = { keyword: question.slice(0, 700), ...(locale.code ? { location_code: locale.code } : { location_name: locale.location }), language_code: locale.language, device: "desktop" };
   if (kind === "google-ai-overview") Object.assign(task, { load_async_ai_overview: true, depth: 10 });
   const response = await (options.fetcher ?? fetch)(`${API}/${endpoint}`, {
     method: "POST",
@@ -84,7 +85,7 @@ export async function askGoogle(
     body: JSON.stringify([task]),
     signal: AbortSignal.timeout(180_000),
   });
-  let body: { status_code?: number; status_message?: string; cost?: number; tasks?: { status_code?: number; status_message?: string; cost?: number; result?: { items?: Item[] | null }[] | null }[] } = {};
+  let body: { status_code?: number; status_message?: string; cost?: number; tasks?: { status_code?: number; status_message?: string; cost?: number; result?: { items?: Item[] | null; location_code?: number }[] | null }[] } = {};
   try {
     body = (await response.json()) as typeof body;
   } catch {}
@@ -93,6 +94,7 @@ export async function askGoogle(
   const result = body.tasks?.[0];
   if (!response.ok || body.status_code !== 20000 || !result || result.status_code !== 20000) throw new Error(`DataForSEO: ${result?.status_message ?? body.status_message ?? `HTTP ${response.status}`}`);
   const items = result.result?.[0]?.items ?? [];
+  const from = result.result?.[0]?.location_code;
   const answer = items.find((item) => item.type === "ai_overview") ?? null;
   const text = answer ? answerText(answer) : "";
   const citations = answer ? dedupeCitations(references(answer)) : [];
@@ -107,6 +109,7 @@ export async function askGoogle(
     costUsd: result.cost ?? body.cost ?? GOOGLE_AI_PRICES[kind],
     costSource: result.cost !== undefined || body.cost !== undefined ? "provider" : "estimate",
     latencyMs: Date.now() - started,
+    ...(locale.code && from && from !== locale.code ? { marketIgnored: true as const } : {}),
     raw: { endpoint, location: locale.location, language: locale.language, aiOverview: shown, items: items.length },
   };
 }

@@ -68,7 +68,7 @@ answers_per_question: 2       # 1 to 10; answers vary, so ask more than once
 caps:
   per_run_usd: 2              # one check never spends more than this
   per_month_usd: 10           # nor do all checks in a calendar month (UTC)
-market:                       # optional; where questions are asked from (ChatGPT, Perplexity, Claude)
+market:                       # optional; where questions are asked from (ChatGPT, Perplexity, Claude, Grok)
   country: GB                 # two letters; region, city and language if wanted
 search_console: sc-domain:example.com   # optional; Google Search data in each check
 content:
@@ -165,6 +165,7 @@ questions:
     source: "sales call notes" # optional
     topic: choosing           # optional; groups questions in the report
     tags: [small-shops]       # optional; report on one with --tag
+    market: { country: AE }   # optional; asked from this country, over answerkit.yaml's market
   - text: "Which bookkeeping app do online shops in Dubai use?"
     paused: true              # optional; kept, but not asked in new checks
   - "A question can also be written as plain text"
@@ -173,6 +174,22 @@ questions:
 A paused question stays in the file and in the checks that asked it, so
 its history still shows in reports; new checks skip it. Remove
 `paused: true` to ask it again.
+
+To word a question differently, run
+`npx answerkit questions --reword "<the question>" --text "<new words>"`
+rather than editing its text. It writes the question's `id` and its
+earlier wordings (`was:`) here, so its history stays with it; leave both
+as they are. Edited by hand without them, it's a new question with no
+history. Either way its rate starts again: two wordings are never
+compared.
+
+A question's own `market` holds a `country` (two letters), and a `region`,
+`city` and `language` if wanted. The same words with another country are
+another question, asked and paid for on its own. ChatGPT, Perplexity,
+Claude and Grok take it, and Google's AI answers take the country; Gemini
+and answers from memory have no such setting, and each of their answers
+says so. Changing a question's country starts a new series, as rewording
+does.
 
 `npx answerkit questions` proposes questions to add and to pause, each
 with its evidence. Adding one writes it here with

@@ -224,7 +224,7 @@ async function runCheck(workspace: string, loaded: Workspace, startNew: boolean,
 
   const planned = planFromWorkspace(loaded, { questions: options.questions });
   const resume = recent && latest!.status !== "done";
-  const run = resume ? mergeRun(latest!, planned) : createRun({ id: newCheckId(ids, now), ...planned, now });
+  const run = resume ? mergeRun(latest!, planned, await store.records(latest!.id)) : createRun({ id: newCheckId(ids, now), ...planned, now });
   const records = resume ? await store.records(run.id) : { calls: [], answers: [], extractions: [], failures: [], damaged: 0 };
   const inPlan = [...new Set(run.plan.map((item) => item.surface))];
   const { surfaces } = options.ask ? { surfaces: inPlan.map((key) => SURFACES[key]) } : await runnableSurfaces(inPlan);

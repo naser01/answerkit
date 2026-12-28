@@ -8,6 +8,9 @@ import type { FixWatch } from "../fixes/watch.ts";
 import type { Plan } from "../planning/plan.ts";
 import type { PublishRecord } from "../publishing/publish.ts";
 import type { Fact as BaseFact } from "../workspace/formats.ts";
+import type { Market, MarketUse } from "../providers/types.ts";
+import { countryName, countryOf, languageName, placeName } from "../locations.ts";
+import { placeKey, questionKey, seriesKey } from "../workspace/question-id.ts";
 import { chartEscape, OTHER_COLOR, RIVAL_COLORS } from "./charts.ts";
 import type { CitedPageRecord } from "./cited-pages.ts";
 import { claimsOf, indexFacts, type ProposedStatement } from "./claims.ts";
@@ -85,6 +88,27 @@ export type ModeRow = {
   cited: Tally;
   before: Tally | null;
   moved: Moved | null;
+};
+
+/** The answers of one country, or one language, on their own. */
+export type SplitRow = {
+  /** A two-letter country or a language code; empty when none was set. */
+  key: string;
+  name: string;
+  questions: number;
+  visibility: Tally;
+  cited: Tally;
+  before: Tally | null;
+  moved: Moved | null;
+  /** Of its answers, those from assistants that didn't take the country (they have no such setting, or ignored it). */
+  notTaken: number;
+};
+
+/** A question asked in other words, or from another place, over its life: each on its own, never compared. */
+export type QuestionHistory = {
+  /** Oldest first; the last is how it's asked now. */
+  wordings: { text: string; place: string | null; first: string; last: string; checks: number; you: Tally }[];
+  changes: { day: string; what: "wording" | "country" | "both"; from: string; to: string }[];
 };
 
 /** Google's AI Overviews: a search may show none, so naming you is counted both ways. */
@@ -226,11 +250,24 @@ export type AnswerView = {
   searches: string[];
   read: number;
   readOwn: number;
+  /** Where it was to be asked from, in words, and whether the assistant took it; null when no country was set. */
+  place: string | null;
+  marketUse: MarketUse | null;
 };
 
 export type QuestionView = {
   /** An anchor in the page. */
   id: string;
+  /** The question's own id, the same through a rewording. */
+  question: string;
+  /** Where it's asked from, in words; null when no country is set. */
+  place: string | null;
+  country: string | null;
+  language: string | null;
+  /** The question is asked differently now: these are the answers to an earlier wording (or place). */
+  earlier: boolean;
+  /** Null unless it was reworded or moved. */
+  history: QuestionHistory | null;
   text: string;
   intent: string | null;
   topic: string | null;
@@ -291,6 +328,8 @@ export type MovedQuestion = {
   /** Its anchor among the questions. */
   id: string;
   text: string;
+  /** Where it's asked from, when the question has a country of its own. */
+  place?: string;
   now: Tally;
   before: Tally;
   /** In points; the margin it passed. */
@@ -320,6 +359,8 @@ export type Alert = {
 
 /** A question proposed for pausing: eight weeks of answers that never name you, or always do, on every assistant. */
 export type PauseCandidate = {
+  /** The question's id. */
+  question: string;
   text: string;
   state: "never" | "always";
   answers: number;
@@ -337,7 +378,7 @@ export type Dashboard = {
   commands: boolean;
   check: { id: string; status: string };
   brand: { name: string; domains: string[] };
-  filter: { assistant: string | null; intent: string | null; topic: string | null; tag: string | null };
+  filter: { assistant: string | null; intent: string | null; topic: string | null; tag: string | null; country: string | null; language: string | null };
   /** The way of asking every added-up figure counts. */
   mode: Mode;
   /** Each way of asking in the period, the headline's first. */
@@ -388,8 +429,11 @@ export type Dashboard = {
   possible: { you: number; rivals: number };
   /** Topics, as questions.yaml gives them: questions and your rate in each. */
   topics: { name: string; questions: number; you: Tally }[];
+  /** Each country asked from, and each language, on its own. Empty when there's only one. */
+  countries: SplitRow[];
+  languages: SplitRow[];
   assistants: AssistantCard[];
-  grid: { keys: string[]; assistants: string[]; rows: { id: string; text: string; branded: boolean; topic: string | null; cells: Cell[]; all: Cell }[]; totals: Cell[]; all: Cell };
+  grid: { keys: string[]; assistants: string[]; rows: { id: string; text: string; /** Where it's asked from, or that it's an earlier wording; empty when neither. */ note: string; branded: boolean; topic: string | null; cells: Cell[]; all: Cell }[]; totals: Cell[]; all: Cell };
   questions: QuestionView[];
   sources: {
     /** Whose pages are cited: each kind of site's share of all citations. */
@@ -445,6 +489,9 @@ export type DashboardInput = {
   /** Only questions with this topic or this tag (questions.yaml). */
   topic?: string | null;
   tag?: string | null;
+  /** Only questions asked from this country (two letters) or in this language (a code). */
+  country?: string | null;
+  language?: string | null;
   /** The way of asking to count (default: the app's when the period has it, else the API with search, else memory). */
   mode?: Mode | null;
   now: Date;
@@ -471,8 +518,8 @@ export type DashboardInput = {
   profileText?: string;
   /** The brands as the workspace has them now (yours and your competitors): counted in every check in the period. Default: the check's own. */
   brands?: TrackedBrand[];
-  /** questions.yaml as it is now: past checks gain topics and tags by the question's text; proposals leave out what's there. */
-  questionTags?: { text: string; topic?: string | null; tags?: string[]; intent?: string | null; paused?: boolean }[];
+  /** questions.yaml as it is now: past checks gain topics and tags by the question's id or text; proposals leave out what's there. */
+  questionTags?: { id?: string; market?: Market; text: string; topic?: string | null; tags?: string[]; intent?: string | null; paused?: boolean }[];
   /** False: no alerts (answerkit.yaml's `alerts: false`). */
   alerts?: boolean;
   /**
@@ -484,7 +531,9 @@ export type DashboardInput = {
 
 /* ---------- Small helpers ---------- */
 
-const questionKey = (text: string) => text.trim().toLowerCase().replace(/\s+/g, " ");
+/** A plan's target question is this one: by its id, or by its words when it has no country of its own. */
+const isTarget = (target: { id: string | null; text: string }, question: Pick<CheckQuestion, "id" | "text" | "market">) =>
+  (target.id && target.id === question.id) || (!question.market && questionKey(target.text) === questionKey(question.text));
 
 /** The tones that judge a brand: neutral and unknown ones don't count toward sentiment. */
 const JUDGED = new Set(["favourable", "unfavourable", "mixed"]);
@@ -570,7 +619,14 @@ type Fact = {
   run: CheckRun;
   at: number;
   day: string;
+  /** Its series: these words, asked from this place. */
   qkey: string;
+  /** qkey on this assistant, from where it was really asked: only the same pair is ever compared. */
+  pair: string;
+  place: Market | null;
+  country: string | null;
+  language: string | null;
+  marketUse: MarketUse | null;
   question: CheckQuestion;
   branded: boolean;
   surface: string;
@@ -658,11 +714,20 @@ function readFact(run: CheckRun, row: ReturnType<typeof countedRows>[number], tr
     cites.push({ url: citation.url, domain: (citation.domain || domainOf(citation.url)).toLowerCase(), title: citation.title ?? null });
   }
   const { queries, read } = searchesOf(answer);
+  const place = question.market ?? run.market ?? null;
+  const qkey = seriesKey(question, run.market);
+  // Google's AI answers are asked from the keywords' location, unless the question has a country of its own.
+  const google = SURFACES[answer.surface]?.provider === "dataforseo" && !question.market ? (run.locale ?? { location: "United States", language: "en" }) : null;
   return {
     run,
     at: Date.parse(run.createdAt),
     day: dayOf(run.createdAt),
-    qkey: questionKey(question.text),
+    qkey,
+    pair: `${qkey}|${answer.surface}${google ? `|${google.location}|${google.language}`.toLowerCase() : ""}`,
+    place,
+    country: google ? countryOf(google.location) : (place?.country ?? null),
+    language: question.language ?? question.market?.language ?? run.locale?.language ?? null,
+    marketUse: answer.marketUse ?? (place ? (answer.market ? "taken" : "none") : null),
     question,
     branded: Boolean(self && textNames(question.text, self)),
     surface: answer.surface,
@@ -782,7 +847,7 @@ function scoreOf(facts: Fact[], count: Count) {
 function groupPairs(facts: Fact[]) {
   const map = new Map<string, Fact[]>();
   for (const fact of facts) {
-    const key = `${fact.qkey}|${fact.surface}`;
+    const key = fact.pair;
     const own = map.get(key);
     if (own) own.push(fact);
     else map.set(key, [fact]);
@@ -794,7 +859,7 @@ function groupPairs(facts: Fact[]) {
 function equalCount(facts: Fact[], count: Count): Count {
   const pairs = groupPairs(facts);
   return (fact) => {
-    const size = pairs.get(`${fact.qkey}|${fact.surface}`)?.length ?? 1;
+    const size = pairs.get(fact.pair)?.length ?? 1;
     const { x, w } = count(fact);
     return { x: x / size, w: w / size };
   };
@@ -828,17 +893,20 @@ function collect(input: DashboardInput) {
   const endAt = Date.parse(endRun.createdAt);
   const tracked = (input.brands?.some((brand) => brand.role === "self" && brand.name) ? input.brands : endRun.brands).filter((brand) => brand.name);
   const self = tracked.find((brand) => brand.role === "self");
-  const filter = { assistant: input.assistant || null, intent: input.intent || null, topic: input.topic || null, tag: input.tag || null };
+  const filter = { assistant: input.assistant || null, intent: input.intent || null, topic: input.topic || null, tag: input.tag || null, country: input.country?.toUpperCase() || null, language: input.language?.toLowerCase() || null };
+  const tagsById = new Map((input.questionTags ?? []).flatMap((question) => (question.id ? [[question.id, question] as const] : [])));
   const tagsByText = new Map((input.questionTags ?? []).map((question) => [questionKey(question.text), question]));
   const checks = input.checks.slice(0, endIndex + 1).filter((check) => Date.parse(check.run.createdAt) <= endAt);
   const facts: Fact[] = [];
   for (const check of checks) {
     for (const row of countedRows(check.run, check.records)) {
-      const fact = readFact(check.run, row, tracked, self, tagsByText.get(questionKey(row.question.text)));
+      const fact = readFact(check.run, row, tracked, self, tagsById.get(row.question.id) ?? tagsByText.get(questionKey(row.question.text)));
       if (filter.assistant && fact.surface !== filter.assistant) continue;
       if (filter.intent && (fact.question.intent ?? "") !== filter.intent) continue;
       if (filter.topic && (fact.topic ?? "").toLowerCase() !== filter.topic.toLowerCase()) continue;
       if (filter.tag && !fact.tags.some((tag) => tag.toLowerCase() === filter.tag!.toLowerCase())) continue;
+      if (filter.country && fact.country !== filter.country) continue;
+      if (filter.language && fact.language !== filter.language && fact.language?.split("-")[0] !== filter.language) continue;
       facts.push(fact);
     }
   }
@@ -876,6 +944,12 @@ export type AnswerRow = {
   tone: string | null;
   /** How the assistant was asked: app, search or memory. */
   mode: Mode;
+  /** The question's id, the same through a rewording. */
+  questionId: string;
+  language: string | null;
+  /** The country it was to be asked from, and whether the assistant took it, ignored it or has no such setting. */
+  country: string | null;
+  marketUse: MarketUse | null;
 };
 
 export function answerRows(input: DashboardInput): AnswerRow[] {
@@ -902,6 +976,10 @@ export function answerRows(input: DashboardInput): AnswerRow[] {
     tags: fact.tags,
     tone: fact.byKey.get(selfKey)?.tone ?? null,
     mode: fact.mode,
+    questionId: fact.question.id,
+    language: fact.language,
+    country: fact.country,
+    marketUse: fact.marketUse,
   }));
 }
 
@@ -933,7 +1011,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   const before = previous.filter(counts);
 
   // Like for like: question and assistant pairs asked in both periods.
-  const pair = (fact: Fact) => `${fact.qkey}|${fact.surface}`;
+  const pair = (fact: Fact) => fact.pair;
   const nowPairs = new Set(now.map(pair));
   const beforePairs = new Set(before.map(pair));
   const likeNow = now.filter((fact) => beforePairs.has(pair(fact)));
@@ -1102,7 +1180,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       const entry = untrackedMap.get(name.key) ?? { name: name.name, recommended: 0, named: 0, questions: 0, qs: new Set<string>() };
       entry.named += 1;
       if (name.recommended) entry.recommended += 1;
-      entry.qs.add(fact.qkey);
+      entry.qs.add(fact.question.id);
       untrackedMap.set(name.key, entry);
     }
   }
@@ -1184,16 +1262,51 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   });
 
   /* Questions, in the end check's order, then any asked only earlier in the period */
-  const questionOrder = new Map(endRun.questions.map((question, index) => [questionKey(question.text), index]));
+  const questionOrder = new Map(endRun.questions.map((question, index) => [seriesKey(question, endRun.market), index]));
+  // Every wording and place each question was asked in, oldest first; an earlier one comes right after how it's asked now.
+  const seriesOf = new Map<string, string[]>();
+  for (const fact of everyFact) {
+    const own = (seriesOf.get(fact.question.id) ?? []).filter((key) => key !== fact.qkey);
+    seriesOf.set(fact.question.id, [...own, fact.qkey]);
+  }
+  const isEarlier = (fact: Fact) => seriesOf.get(fact.question.id)!.at(-1) !== fact.qkey;
+  for (const question of endRun.questions) {
+    const index = questionOrder.get(seriesKey(question, endRun.market))!;
+    for (const key of seriesOf.get(question.id) ?? []) if (!questionOrder.has(key)) questionOrder.set(key, index + 0.5);
+  }
   const qkeys = [...new Set(all.map((fact) => fact.qkey))].sort((a, b) => (questionOrder.get(a) ?? 1e6) - (questionOrder.get(b) ?? 1e6) || (a < b ? -1 : 1));
   const cell = (set: Fact[]): Cell => ({ n: set.filter((fact) => fact.named).length, of: set.length, top: topNames(set, 1, false)[0]?.name ?? null });
   const pieces = (input.plan?.pieces ?? []).filter((piece) => piece.status !== "dismissed");
   const pieceFor = (fact: Fact) => {
-    const matches = pieces.filter((piece) => piece.targetQuestions.some((target) => (target.id && target.id === fact.question.id) || questionKey(target.text) === fact.qkey));
+    const matches = pieces.filter((piece) => piece.targetQuestions.some((target) => isTarget(target, fact.question)));
     const live = matches.find((piece) => piece.status !== "published") ?? matches[0];
     return live ? { id: live.id, title: live.title, status: live.status } : null;
   };
   const anchor = (index: number) => `question-${index + 1}`;
+  const placeText = (market: Market | null) => (market ? placeName(market) : null);
+  const historyOf = (id: string): QuestionHistory | null => {
+    const keys = seriesOf.get(id) ?? [];
+    if (keys.length < 2) return null;
+    const own = facts.filter((fact) => fact.question.id === id);
+    // Runs of checks asked the same way, in order: words gone back to are a change too, and one series.
+    const runs: Fact[] = [];
+    for (const fact of everyFact.filter((item) => item.question.id === id)) if (runs.at(-1)?.qkey !== fact.qkey) runs.push(fact);
+    const say = (fact: Fact, place: boolean) => (place ? (placeText(fact.place) ?? "no country set") : fact.question.text);
+    return {
+      wordings: keys.map((key) => {
+        const every = everyFact.filter((fact) => fact.qkey === key && fact.question.id === id);
+        const set = own.filter((fact) => fact.qkey === key && counts(fact));
+        return { text: every.at(-1)!.question.text, place: placeText(every[0].place), first: every[0].day, last: every.at(-1)!.day, checks: new Set(every.map((fact) => fact.run.id)).size, you: { n: set.filter((fact) => fact.named).length, of: set.length } };
+      }),
+      changes: runs.slice(1).map((fact, index) => {
+        const was = runs[index];
+        const words = questionKey(was.question.text) !== questionKey(fact.question.text);
+        const place = placeKey(was.place) !== placeKey(fact.place);
+        const both = (item: Fact) => `${say(item, false)} (${say(item, true)})`;
+        return { day: fact.day, what: words && place ? "both" : words ? "wording" : "country", from: words && place ? both(was) : say(was, place), to: words && place ? both(fact) : say(fact, place) };
+      }),
+    };
+  };
   const questions: QuestionView[] = qkeys.map((qkey, index) => {
     const every = all.filter((fact) => fact.qkey === qkey);
     const set = every.filter(inMode);
@@ -1204,6 +1317,12 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
     const beforeSet = likeBefore.filter((fact) => fact.qkey === qkey);
     return {
       id: anchor(index),
+      question: sample.question.id,
+      place: placeText(sample.place),
+      country: sample.place?.country ?? null,
+      language: sample.language,
+      earlier: isEarlier(sample),
+      history: isEarlier(sample) ? null : historyOf(sample.question.id),
       text: sample.question.text,
       intent: sample.question.intent,
       topic: sample.topic,
@@ -1232,6 +1351,8 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
           searches: fact.searches,
           read: fact.read.length,
           readOwn: fact.read.filter((url) => isOwnDomain(domainOf(url), ownDomains)).length,
+          place: placeText(fact.place),
+          marketUse: fact.marketUse,
         })),
     };
   });
@@ -1239,7 +1360,8 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   /* Grid: questions against assistants */
   const gridRows = questions.map((question, index) => {
     const set = period.filter((fact) => fact.qkey === qkeys[index]);
-    return { id: question.id, text: question.text, branded: question.branded && !everyBranded, topic: question.topic, cells: question.byAssistant, all: cell(set) };
+    const note = [question.place ?? "", question.earlier ? "asked differently since" : ""].filter(Boolean).join(", ");
+    return { id: question.id, text: question.text, note, branded: question.branded && !everyBranded, topic: question.topic, cells: question.byAssistant, all: cell(set) };
   });
   const grid = {
     keys: surfaces,
@@ -1266,7 +1388,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       const entry = siteMap.get(domain) ?? { url: fact.cites.find((cite) => cite.domain === domain)!.url, answers: new Set<Fact>(), named: 0, questions: new Set<string>(), assistants: new Set<string>(), recommends: new Map() };
       entry.answers.add(fact);
       if (fact.named) entry.named += 1;
-      entry.questions.add(fact.qkey);
+      entry.questions.add(fact.question.id);
       entry.assistants.add(fact.assistant);
       for (const name of fact.names) {
         if (!name.recommended) continue;
@@ -1281,12 +1403,12 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       entry.title ??= cite.title;
       entry.answers += 1;
       if (fact.named) entry.named += 1;
-      entry.questions.add(fact.qkey);
+      entry.questions.add(fact.question.id);
       pageMap.set(cite.url, entry);
       if (isOwnDomain(cite.domain, ownDomains)) {
         const own = ownMap.get(cite.url) ?? { cited: 0, read: 0, questions: new Set<string>() };
         own.cited += 1;
-        own.questions.add(fact.qkey);
+        own.questions.add(fact.question.id);
         ownMap.set(cite.url, own);
       }
     }
@@ -1294,7 +1416,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       if (!isOwnDomain(domainOf(url), ownDomains)) continue;
       const own = ownMap.get(url) ?? { cited: 0, read: 0, questions: new Set<string>() };
       own.read += 1;
-      own.questions.add(fact.qkey);
+      own.questions.add(fact.question.id);
       ownMap.set(url, own);
     }
   }
@@ -1497,12 +1619,36 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   for (const fact of now) {
     if (!fact.topic) continue;
     const entry = topicMap.get(fact.topic) ?? { questions: new Set<string>(), named: 0, of: 0 };
-    entry.questions.add(fact.qkey);
+    entry.questions.add(fact.question.id);
     entry.of += 1;
     if (fact.named) entry.named += 1;
     topicMap.set(fact.topic, entry);
   }
   const topics = [...topicMap.entries()].map(([name, entry]) => ({ name, questions: entry.questions.size, you: { n: entry.named, of: entry.of } })).sort((a, b) => b.you.of - a.you.of || (a.name < b.name ? -1 : 1));
+
+  /* Each country and each language, on its own */
+  const splitBy = (keyOf: (fact: Fact) => string | null, name: (key: string) => string): SplitRow[] => {
+    const keys = [...new Set(now.map((fact) => keyOf(fact) ?? ""))];
+    if (keys.length < 2) return [];
+    return keys
+      .map((key) => {
+        const own = (set: Fact[]) => set.filter((fact) => (keyOf(fact) ?? "") === key);
+        const [set, likeSet, beforeSet] = [own(now), own(likeNow), own(likeBefore)];
+        return {
+          key,
+          name: key ? name(key) : "Not set",
+          questions: new Set(set.map((fact) => fact.question.id)).size,
+          visibility: { n: set.filter((fact) => fact.named).length, of: set.length },
+          cited: { n: set.filter((fact) => fact.cites.some((cite) => isOwnDomain(cite.domain, ownDomains))).length, of: set.length },
+          before: beforeSet.length ? { n: beforeSet.filter((fact) => fact.named).length, of: beforeSet.length } : null,
+          moved: beforeSet.length ? rateMove(likeSet, beforeSet, namesYou) : null,
+          notTaken: set.filter((fact) => fact.marketUse === "none" || fact.marketUse === "ignored").length,
+        };
+      })
+      .sort((a, b) => b.visibility.of - a.visibility.of || (a.name < b.name ? -1 : 1));
+  };
+  const countries = splitBy((fact) => fact.country, countryName);
+  const languages = splitBy((fact) => fact.language, languageName);
 
   /* Over time */
   const lines = [
@@ -1551,12 +1697,17 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
   const donePages = (input.published ?? [])
     .filter((record) => record.live)
     .map((record) => {
-      const beforeTally = sumTally(record.baseline);
       const rechecks = record.rechecks.map((recheck) => ({ weeks: recheck.weeks, due: recheck.due, result: recheck.results ? sumTally(recheck.results) : null }));
       const latest = [...rechecks].reverse().find((recheck) => recheck.result);
+      // A question reworded since is in neither number.
+      const reworded = record.rechecks.filter((recheck) => recheck.changed?.length);
+      const left = new Set(record.rechecks.find((recheck) => recheck.weeks === latest?.weeks)?.changed ?? []);
+      const beforeTally = sumTally(record.baseline.filter((item) => !left.has(item.question)));
       const next = rechecks.find((recheck) => !recheck.result);
       const verdict = latest?.result
         ? `${latest.weeks} weeks on: named in ${latest.result.n} of ${latest.result.of}${beforeTally ? `, from ${beforeTally.n} of ${beforeTally.of}` : ""}.`
+        : reworded.length
+          ? "Its questions were reworded, or moved to another country, since it went live: nothing to compare."
         : next
           ? `Waiting for the ${next.weeks}-week re-check (${longDay(next.due)}).`
           : "No re-check scheduled.";
@@ -1700,6 +1851,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       const item: MovedQuestion = {
         id: anchor(index),
         text: question.text,
+        ...(question.market ? { place: placeName(question.market) } : {}),
         now: nowTally,
         before: beforeTally,
         change: move.change,
@@ -1709,7 +1861,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
         newlyRecommended: namesOnlyIn(recommendedNow, recommendedBefore),
         noLongerRecommended: namesOnlyIn(recommendedBefore, recommendedNow),
         live: wentLive
-          .filter((record) => piecesById.get(record.piece)?.targetQuestions.some((target) => (target.id && target.id === question.id) || questionKey(target.text) === qkey))
+          .filter((record) => piecesById.get(record.piece)?.targetQuestions.some((target) => isTarget(target, question)))
           .map((record) => ({ title: titleOf(record.piece), day: record.live!.date.slice(0, 10), url: record.live!.url || null })),
         models: modelChanges(nowSet, beforeSet),
         visible: false,
@@ -1722,16 +1874,17 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
 
   /* Questions worth pausing: eight weeks of answers that never name you, or always do, on every assistant */
   const onFile = input.questionTags?.length ? input.questionTags : null;
-  const pausedNow = new Set((onFile ?? []).filter((question) => question.paused).map((question) => questionKey(question.text)));
+  const pausedNow = (onFile ?? []).filter((question) => question.paused);
+  const isPaused = (question: CheckQuestion) => pausedNow.some((item) => item.id === question.id || (placeKey(item.market) === placeKey(question.market) && questionKey(item.text) === questionKey(question.text)));
   const keepAsking = new Set(decisions.keepAsking.map(questionKey));
-  const askedNow = endRun.questions.filter((question) => !pausedNow.has(questionKey(question.text)));
+  const askedNow = endRun.questions.filter((question) => !isPaused(question));
   const windowFacts = everyFact.filter((fact) => fact.at > endAt - PAUSE_DAYS * DAY_MS && fact.at <= endAt);
   const namedAnywhere = windowFacts.some((fact) => fact.named);
   const perAnswerUsd = allAnswers ? spend.total / allAnswers : 0;
   const pause: PauseCandidate[] = [];
   for (const question of askedNow) {
-    const qkey = questionKey(question.text);
-    if (keepAsking.has(qkey)) continue;
+    const qkey = seriesKey(question, endRun.market);
+    if (keepAsking.has(questionKey(question.text))) continue;
     const set = windowFacts.filter((fact) => fact.qkey === qkey);
     if (!set.length) continue;
     const first = set.reduce((a, b) => (a.at <= b.at ? a : b));
@@ -1748,6 +1901,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
     const assistants = [...new Set(set.map((fact) => fact.surface))].sort(bySurface).map(nameOf);
     const perCheck = set.filter((fact) => fact.run.id === last.run.id).length;
     pause.push({
+      question: question.id,
       text: question.text,
       state: never ? "never" : "always",
       answers: set.length,
@@ -1755,7 +1909,7 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       since: first.day,
       assistants,
       perCheckUsd: perCheck * perAnswerUsd,
-      evidence: `Asked in ${plural(checksAsked, "check")} since ${longDay(first.day)} on ${list(assistants)}: ${never ? `none of its ${set.length} answers named you` : `every one of its ${set.length} answers named you`}.`,
+      evidence: `Asked ${question.market ? `from ${placeName(question.market)} ` : ""}in ${plural(checksAsked, "check")} since ${longDay(first.day)} on ${list(assistants)}: ${never ? `none of its ${set.length} answers named you` : `every one of its ${set.length} answers named you`}.`,
     });
   }
   pause.splice(Math.max(1, Math.floor(askedNow.length / 4)));
@@ -1993,14 +2147,14 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
 
   /* The headline */
   const you = figures[0];
-  const unbrandedQuestions = new Set(now.map((fact) => fact.qkey)).size;
+  const unbrandedQuestions = new Set(now.map((fact) => fact.question.id)).size;
   const brandedSet = period.filter((fact) => fact.branded);
-  const brandedQuestions = new Set(brandedSet.map((fact) => fact.qkey)).size;
+  const brandedQuestions = new Set(brandedSet.map((fact) => fact.question.id)).size;
   const esc = chartEscape;
   const headlineParts: Dashboard["headlineParts"] = [];
   const say = (text: string, mark = false) => headlineParts.push(mark ? { text, mark: true } : { text });
   if (!now.length) {
-    say(`No answers were counted in the ${days} days to ${longDay(lastDay)}${filter.assistant || filter.intent || filter.topic || filter.tag ? " for this filter" : ""}.`);
+    say(`No answers were counted in the ${days} days to ${longDay(lastDay)}${Object.values(filter).some(Boolean) ? " for this filter" : ""}.`);
   } else {
     say(`${brandName} was named in `);
     say(you.value, true);
@@ -2071,13 +2225,21 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
       ...(possible.you + possible.rivals
         ? [`Possible mentions not counted: ${possible.you} of you and ${possible.rivals} of your competitors, where the name is in the text but it couldn't be told whether it means the brand.`]
         : []),
-      ...(filter.assistant || filter.intent || filter.topic || filter.tag
+      ...(questions.some((question) => question.history)
+        ? [`A question asked in other words, or from another country, starts again: its history shows both with the change marked, and the two are never compared.`]
+        : []),
+      ...(now.some((fact) => fact.marketUse === "none" || fact.marketUse === "ignored")
+        ? [`Asked from a country, ${plural(now.filter((fact) => fact.marketUse === "none" || fact.marketUse === "ignored").length, "answer")} came from assistants that didn't take it: ${list([...new Set(now.filter((fact) => fact.marketUse === "none" || fact.marketUse === "ignored").map((fact) => fact.assistant))])}. Each answer says so.`]
+        : []),
+      ...(Object.values(filter).some(Boolean)
         ? [
             `Only ${[
               filter.assistant ? `answers from ${SURFACES[filter.assistant]?.assistant ?? filter.assistant}` : "",
               filter.intent ? `questions with the intent "${filter.intent}"` : "",
               filter.topic ? `questions on the topic "${filter.topic}"` : "",
               filter.tag ? `questions tagged "${filter.tag}"` : "",
+              filter.country ? `questions asked from ${countryName(filter.country)}` : "",
+              filter.language ? `questions in ${languageName(filter.language)}` : "",
             ]
               .filter(Boolean)
               .join(" and ")}.`,
@@ -2126,6 +2288,8 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
     reading: { answers: period.length, toned: toned.length },
     possible,
     topics,
+    countries,
+    languages,
     assistants,
     grid,
     questions,
@@ -2236,7 +2400,7 @@ function todoList(params: {
 
   // Your own pages: planned pieces aimed at questions where you're missing, then gaps with no piece.
   const unnamedOn = (target: { id: string | null; text: string }) =>
-    period.filter((fact) => ((target.id && fact.question.id === target.id) || fact.qkey === questionKey(target.text)) && !fact.named);
+    period.filter((fact) => isTarget(target, fact.question) && !fact.named);
   // Furthest along first among equals: it's the nearest to done.
   const stage = (status: string) => Object.keys(NEXT_STEP).indexOf(status);
   const ranked = pieces
@@ -2263,11 +2427,13 @@ function todoList(params: {
     });
   }
   if (active.length < 3) {
-    const covered = new Set(pieces.flatMap((piece) => piece.targetQuestions.map((target) => questionKey(target.text))));
-    const gaps = new Map<string, { text: string; missed: number; rivals: Set<string> }>();
+    const covered = (fact: Fact) => pieces.some((piece) => piece.targetQuestions.some((target) => isTarget(target, fact.question)));
+    // A question reworded in the period is one gap, by its latest words.
+    const latest = new Map(now.map((fact) => [fact.question.id, fact.qkey]));
+    const gaps = new Map<string, { text: string; place: string | null; missed: number; rivals: Set<string> }>();
     for (const fact of now) {
-      if (fact.named || covered.has(fact.qkey)) continue;
-      const entry = gaps.get(fact.qkey) ?? { text: fact.question.text, missed: 0, rivals: new Set<string>() };
+      if (fact.named || latest.get(fact.question.id) !== fact.qkey || covered(fact)) continue;
+      const entry = gaps.get(fact.qkey) ?? { text: fact.question.text, place: fact.question.market ? placeName(fact.question.market) : null, missed: 0, rivals: new Set<string>() };
       entry.missed += 1;
       for (const name of fact.names) if (!name.self) entry.rivals.add(name.name);
       gaps.set(fact.qkey, entry);
@@ -2277,7 +2443,7 @@ function todoList(params: {
       const named = [...gap.rivals].slice(0, 3);
       items.push({
         group: "own-pages",
-        title: `Plan a page for “${gap.text}”`,
+        title: `Plan a page for “${gap.text}”${gap.place ? `, asked from ${gap.place}` : ""}`,
         evidence: `${plural(gap.missed, "answer")} didn't name you${named.length ? `; they named ${list(gap.rivals.size > 3 ? [...named, `${gap.rivals.size - 3} more`] : named)}` : ""}. No piece in the plan aims at it.`,
         how: "The plan turns questions like this into pieces, each with the reason and the evidence.",
         command: "npx answerkit plan",

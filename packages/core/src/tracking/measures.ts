@@ -1,4 +1,4 @@
-import type { Dashboard, Figure, Moved, Tally } from "./dashboard.ts";
+import type { Dashboard, Figure, Moved, SplitRow, Tally } from "./dashboard.ts";
 import { MODE_LABELS } from "../surfaces.ts";
 
 /* ---------------------------------------------------------------
@@ -8,7 +8,7 @@ import { MODE_LABELS } from "../surfaces.ts";
    --------------------------------------------------------------- */
 
 export type MeasureRow = {
-  group: "ways" | "figures" | "brands" | "overviews" | "health";
+  group: "ways" | "figures" | "countries" | "languages" | "brands" | "overviews" | "health";
   name: string;
   /** The way of asking it counts. */
   mode: string;
@@ -39,9 +39,17 @@ export function measureRows(d: Dashboard): MeasureRow[] {
   const mode = MODE_LABELS[d.mode];
   const figure = (item: Figure<string>): MeasureRow => ({ group: "figures", name: item.label, mode, value: item.value, detail: item.detail, n: item.tally?.n ?? null, of: item.tally?.of ?? null, before: item.before, ...moves(item.moved) });
   const rate = (group: MeasureRow["group"], name: string, tally: Tally, detail: string, way = mode): MeasureRow => ({ group, name, mode: way, value: percent(tally), detail, n: tally.n, of: tally.of, ...still });
+  const split = (group: "countries" | "languages", rows: SplitRow[]) =>
+    rows.map((row): MeasureRow => ({
+      ...rate(group, row.name, row.visibility, `named in ${row.visibility.n} of ${row.visibility.of} answers to ${row.questions} question${row.questions === 1 ? "" : "s"}; your site cited in ${row.cited.n}${row.notTaken && group === "countries" ? `; ${row.notTaken} from assistants that didn't take the country` : ""}`),
+      before: row.before ? percent(row.before) : null,
+      ...moves(row.moved),
+    }));
   return [
     ...d.modes.map((row): MeasureRow => ({ ...rate("ways", `Visibility, ${row.assistants.join(", ") || "no assistant"}`, row.visibility, `named in ${row.visibility.n} of ${row.visibility.of} answers${row.headline ? "; what the headline counts" : ""}`, row.label), before: row.before ? percent(row.before) : null, ...moves(row.moved) })),
     ...[...d.figures, ...d.moreFigures].map(figure),
+    ...split("countries", d.countries),
+    ...split("languages", d.languages),
     ...d.brands.flatMap((brand): MeasureRow[] => {
       const value = (name: string, text: string, detail: string): MeasureRow => ({ group: "brands", name: `${brand.name}: ${name}`, mode, value: text, detail, n: null, of: null, ...still });
       return [

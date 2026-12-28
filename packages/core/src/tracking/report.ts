@@ -1,5 +1,7 @@
 import { headlineMode, modeOf, SURFACES, type Mode } from "../surfaces.ts";
 import { widen, type Unit } from "./margins.ts";
+import type { Market } from "../providers/types.ts";
+import { seriesKey } from "../workspace/question-id.ts";
 import { nameKey } from "./mentions.ts";
 import { recordsByJob, type CheckRecords, type CheckRun, type CheckStore, type MentionRecord } from "./store.ts";
 
@@ -29,6 +31,8 @@ export type Report = {
   brand: { name: string; domains: string[] };
   /** Only when the check asked in more than one way: the one counted here. `assistants` lists them all. */
   mode?: Mode;
+  /** Where the check asked from, when a country was set. */
+  market?: Market;
   assistants: {
     key: string;
     assistant: string;
@@ -41,12 +45,16 @@ export type Report = {
   totals: { answers: number; named: number; questions: number; samples: number };
   leaderboard: { name: string; answers: number; share: number; avgPosition: number; isSelf: boolean }[];
   sites: { domain: string; answers: number; isOwn: boolean }[];
-  questions: { id: string; text: string; intent: string | null; named: number; total: number; answers: ReportAnswer[] }[];
+  /** `market`: the question's own country, when it has one. */
+  questions: { id: string; text: string; intent: string | null; market?: Market; named: number; total: number; answers: ReportAnswer[] }[];
 };
 
 type AssistantStats = Report["assistants"][number] & { positions: number[] };
 type BoardEntry = { name: string; answers: number; positions: number[]; isSelf: boolean };
 type QuestionEntry = Report["questions"][number];
+
+/** A report question's series: its words and the place asked from. Two numbers are compared only when it's the same. */
+export const seriesOf = (report: Pick<Report, "market">, question: Pick<QuestionEntry, "text" | "market">) => seriesKey(question, report.market);
 
 export const isOwnDomain = (domain: string, own: string[]) => own.some((site) => domain === site || domain.endsWith(`.${site}`));
 
@@ -98,9 +106,12 @@ export function countedRows(run: CheckRun, records: CheckRecords) {
 /** The way of asking a report counts. */
 export const reportMode = (report: Pick<Report, "mode" | "assistants">): Mode => report.mode ?? headlineMode(report.assistants.map((item) => item.key));
 
-/** `mode`: count this way of asking instead of the headline's, as when comparing with a report that counts it. */
-export function buildReport(run: CheckRun, records: CheckRecords, options: { mode?: Mode } = {}): Report {
-  const all = countedRows(run, records);
+/**
+ * `mode`: count this way of asking instead of the headline's, as when
+ * comparing with a report that counts it. `without`: leave these questions out.
+ */
+export function buildReport(run: CheckRun, records: CheckRecords, options: { mode?: Mode; without?: ReadonlySet<string> } = {}): Report {
+  const all = countedRows(run, records).filter((row) => !options.without?.has(row.question.id));
   const mode = options.mode ?? headlineMode(all.map((row) => row.answer.surface));
   const rows = all.filter((row) => modeOf(row.answer.surface) === mode);
   const brand = run.brands.find((item) => item.role === "self");
@@ -180,6 +191,7 @@ export function buildReport(run: CheckRun, records: CheckRecords, options: { mod
       id: row.question.id,
       text: row.question.text,
       intent: row.question.intent,
+      ...(row.question.market ? { market: row.question.market } : {}),
       named: 0,
       total: 0,
       answers: [],
@@ -224,6 +236,7 @@ export function buildReport(run: CheckRun, records: CheckRecords, options: { mod
     check: { id: run.id, label: run.label, createdAt: run.createdAt, finishedAt: run.finishedAt, status: run.status },
     brand: { name: brand?.name || "Your brand", domains: ownDomains },
     ...(rows.length < all.length ? { mode } : {}),
+    ...(run.market ? { market: run.market } : {}),
     assistants,
     totals: {
       answers: total,
@@ -324,7 +337,29 @@ export type Comparison = {
   leaderboard: { name: string; isSelf: boolean; now: number; before: number | null; shareNow: number; shareBefore: number | null }[];
   sites: { added: string[]; dropped: string[] };
   ownSiteCited: { now: number; before: number };
+  /** Questions reworded, or moved to another country, between the two checks: in neither side of the comparison. */
+  changed?: { id: string; text: string; before: string }[];
 };
+
+export type CheckToCompare = { run: CheckRun; records: CheckRecords };
+
+/**
+ * What moved since the previous check, like for like: a question asked in
+ * other words or from another country than before is left out of both
+ * sides. Null when nothing is left to compare.
+ */
+export function compareChecks(current: CheckToCompare, previous: CheckToCompare, options: { mode?: Mode } = {}): Comparison | null {
+  const [now, before] = [buildReport(current.run, current.records, options), buildReport(previous.run, previous.records, options)];
+  const changed = now.questions.flatMap((question) => {
+    const then = before.questions.find((item) => item.id === question.id);
+    return then && seriesOf(before, then) !== seriesOf(now, question) ? [{ id: question.id, text: question.text, before: then.text }] : [];
+  });
+  if (!changed.length) return compareReports(now, before);
+  const mode = options.mode ?? reportMode(now);
+  const without = new Set(changed.map((question) => question.id));
+  const [likeNow, likeBefore] = [buildReport(current.run, current.records, { mode, without }), buildReport(previous.run, previous.records, { mode, without })];
+  return likeNow.totals.answers && likeBefore.totals.answers ? { ...compareReports(likeNow, likeBefore), changed } : null;
+}
 
 /** The change in a rate made of several questions, its margin worked out across them. */
 export function questionsChange(questions: { id: string; now: Rate | null; before: Rate | null }[]) {
@@ -333,7 +368,7 @@ export function questionsChange(questions: { id: string; now: Rate | null; befor
   return widen(rateChange(add("now"), add("before")), units("now"), units("before"), 100);
 }
 
-/** What moved since the previous check. Both should count the same way of asking (reportMode). */
+/** What moved between two reports. Both should count the same way of asking (reportMode); compareChecks also keeps two wordings, and two countries, apart. */
 export function compareReports(current: Report, previous: Report): Comparison {
   const rate = (named: number, answers: number): Rate => ({ named, answers });
   const overallNow = rate(current.totals.named, current.totals.answers);
@@ -342,8 +377,11 @@ export function compareReports(current: Report, previous: Report): Comparison {
   // Each question's own numbers in both checks, for the margins.
   const paired = (count: (question: QuestionEntry) => Rate) => {
     const sides = new Map<string, { id: string; now: Rate | null; before: Rate | null }>();
-    for (const question of current.questions) sides.set(question.id, { id: question.id, now: count(question), before: null });
-    for (const question of previous.questions) sides.set(question.id, { ...(sides.get(question.id) ?? { id: question.id, now: null }), before: count(question) });
+    for (const question of current.questions) sides.set(seriesOf(current, question), { id: seriesOf(current, question), now: count(question), before: null });
+    for (const question of previous.questions) {
+      const series = seriesOf(previous, question);
+      sides.set(series, { ...(sides.get(series) ?? { id: series, now: null }), before: count(question) });
+    }
     return questionsChange([...sides.values()]);
   };
   const onAssistant = (key: string) => (question: QuestionEntry): Rate => {
@@ -359,7 +397,7 @@ export function compareReports(current: Report, previous: Report): Comparison {
   });
 
   const questions = current.questions.map((question) => {
-    const before = previous.questions.find((item) => item.id === question.id);
+    const before = previous.questions.find((item) => item.id === question.id && seriesOf(previous, item) === seriesOf(current, question));
     return { id: question.id, text: question.text, now: rate(question.named, question.total), before: before ? rate(before.named, before.total) : null };
   });
 

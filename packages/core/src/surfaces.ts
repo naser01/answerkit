@@ -1,7 +1,8 @@
 import { loadEnv } from "./env.ts";
 import { ask as askOpenAI } from "./providers/openai.ts";
 import { ask as askOpenRouter, openRouterBalance, takesMarket } from "./providers/openrouter.ts";
-import type { AskResult, Market, WebMode } from "./providers/types.ts";
+import type { AskResult, Market, MarketUse, WebMode } from "./providers/types.ts";
+import { countryName, countryOf, googleLocationCode } from "./locations.ts";
 import { askGoogle, GOOGLE_AI_PRICES, type GoogleLocale } from "./providers/dataforseo.ts";
 import { typicalUsd, worstCaseUsd } from "./pricing.ts";
 
@@ -173,6 +174,29 @@ export function marketTaken(surface: Surface) {
   if (surface.provider === "openai") return surface.web === "tool";
   if (surface.provider === "openrouter") return takesMarket(surface);
   return false;
+}
+
+/** Where a question is to be asked from: its own market, else the check's. */
+export type AskFrom = { locale?: GoogleLocale; market?: Market | null; own?: Market | null; language?: string | null };
+
+/**
+ * Where an assistant is really asked from, and what it does with the
+ * market. Google's AI answers take the country of a question that has its
+ * own (Google's own location code; a region or city isn't passed on);
+ * otherwise they keep the keywords' location, as every check has.
+ */
+export function askedFrom(surface: Surface, from: AskFrom): { market: Market | null; locale?: GoogleLocale; use: MarketUse | null } {
+  const wanted = from.own ?? from.market ?? null;
+  if (surface.provider !== "dataforseo") {
+    const market = wanted && marketTaken(surface) ? wanted : null;
+    return { market, locale: from.locale, use: !wanted ? null : market ? "taken" : "none" };
+  }
+  const code = from.own ? googleLocationCode(from.own.country) : null;
+  if (from.own && code) {
+    const language = (from.own.language ?? from.language ?? from.locale?.language ?? "en").split("-")[0];
+    return { market: { country: from.own.country, region: null, city: null, language }, locale: { location: countryName(from.own.country), language, code }, use: "taken" };
+  }
+  return { market: null, locale: from.locale, use: !wanted ? null : countryOf(from.locale?.location ?? "United States") === wanted.country && !from.own ? "taken" : "ignored" };
 }
 
 export function askOn(surface: Surface, question: string, locale?: GoogleLocale, market?: Market | null): Promise<AskResult> {

@@ -9,6 +9,8 @@ import {
   CheckBusy,
   CheckFileError,
   costHistory,
+  changedSince,
+  countryName,
   createRun,
   extractRoute,
   fetchExtras,
@@ -111,6 +113,8 @@ function reportName(id: string, options: ReportOptions) {
     ...(options.intent ? [slug(options.intent)] : []),
     ...(options.topic ? [`topic-${slug(options.topic)}`] : []),
     ...(options.tag ? [`tag-${slug(options.tag)}`] : []),
+    ...(options.country ? [slug(options.country)] : []),
+    ...(options.language ? [`in-${slug(options.language)}`] : []),
     ...(options.mode ? [options.mode] : []),
   ].join("-");
 }
@@ -191,9 +195,9 @@ export async function check(options: CheckOptions, style: Style) {
   const latestId = ids.at(-1);
   const latest = latestId ? await store.loadCheck(latestId) : null;
   const continuing = Boolean(latest && !options.new && ageInDays(latest) < REUSE_DAYS);
-  const run: CheckRun = continuing ? mergeRun(latest!, planned) : createRun({ id: newCheckId(ids), ...planned });
-
   const all = await allRecords(store, ids);
+  const run: CheckRun = continuing ? mergeRun(latest!, planned, all.get(latest!.id)) : createRun({ id: newCheckId(ids), ...planned });
+
   const records: CheckRecords = all.get(run.id) ?? { calls: [], answers: [], extractions: [], failures: [], damaged: 0 };
 
   // What can be asked right now.
@@ -219,6 +223,8 @@ export async function check(options: CheckOptions, style: Style) {
       ? `Check ${run.id}: continuing the check started ${run.createdAt.slice(0, 10)} (${stored} of ${states.length} answers stored). Use --new to start a fresh one.`
       : `Check ${run.id}: a new check.`,
   );
+  const changed = continuing ? changedSince(run, planned) : [];
+  if (changed.length) console.log(`  ${plural(changed.length, "question")} reworded or moved to another country since this check asked ${changed.length === 1 ? "it" : "them"}: asked the new way by the next new check (--new starts one now).`);
   const questionCount = run.questions.length;
   console.log(
     `  ${plural(questionCount, "question")} × ${plural(inPlan.length, "assistant")} × up to ${Math.max(...run.plan.map((item) => item.attempts))} answers each = ${plural(states.length, "answer")}`,
@@ -367,7 +373,7 @@ export async function pickCheck(store: FileCheckStore, wanted: string | undefine
   return latest;
 }
 
-export type ReportCommandOptions = { dir?: string; json?: boolean; period?: string; assistant?: string; intent?: string; topic?: string; tag?: string; mode?: string; summary?: boolean; csv?: boolean };
+export type ReportCommandOptions = { dir?: string; json?: boolean; period?: string; assistant?: string; intent?: string; topic?: string; tag?: string; country?: string; language?: string; mode?: string; summary?: boolean; csv?: boolean };
 
 /** The period and filter asked for, checked against what the check has. */
 async function reportOptions(store: FileCheckStore, id: string, options: ReportCommandOptions): Promise<ReportOptions> {
@@ -392,12 +398,22 @@ async function reportOptions(store: FileCheckStore, id: string, options: ReportC
     if (topic && !topics.some((value) => value.toLowerCase() === topic.toLowerCase())) throw new CliError(topics.length ? `No question has the topic "${topic}". Topics: ${topics.join(", ")}.` : "No question has a topic yet: add `topic:` to questions.yaml.", 2);
     if (tag && !tags.some((value) => value.toLowerCase() === tag.toLowerCase())) throw new CliError(tags.length ? `No question has the tag "${tag}". Tags: ${tags.join(", ")}.` : "No question has tags yet: add `tags:` to questions.yaml.", 2);
   }
+  // Countries and languages: as the checks up to this one asked in them.
+  const country = options.country?.trim().toUpperCase() || null;
+  const language = options.language?.trim().toLowerCase() || null;
+  if (country || language) {
+    const rows = await loadAnswerRows(store, id, { days });
+    const countries = [...new Set(rows.map((row) => row.country).filter((value): value is string => Boolean(value)))].sort();
+    const languages = [...new Set(rows.map((row) => row.language).filter((value): value is string => Boolean(value)))].sort();
+    if (country && !countries.includes(country)) throw new CliError(countries.length ? `No answer in the period was asked from "${country}". Countries: ${countries.map((code) => `${code} (${countryName(code)})`).join(", ")}.` : "No question was asked from a country yet: add `market:` to a question in questions.yaml, or to answerkit.yaml for all of them.", 2);
+    if (language && !languages.some((code) => code === language || code.split("-")[0] === language)) throw new CliError(languages.length ? `No question in the period is in "${language}". Languages: ${languages.join(", ")}.` : "No question says its language yet: add `language:` in questions.yaml.", 2);
+  }
   const mode = options.mode?.trim() || null;
   if (mode) {
     if (!MODES.includes(mode as Mode)) throw new CliError(`--mode should be one of: ${MODES.join(", ")}.`, 2);
     if (assistant && modeOf(assistant) !== mode) throw new CliError(`${assistant} is asked through ${modeOf(assistant)}, not ${mode}: leave --mode out.`, 2);
   }
-  return { days, assistant, intent, topic, tag, mode: mode as Mode | null };
+  return { days, assistant, intent, topic, tag, country, language, mode: mode as Mode | null };
 }
 
 export async function report(id: string | undefined, options: ReportCommandOptions, style: Style) {
@@ -425,13 +441,13 @@ export async function report(id: string | undefined, options: ReportCommandOptio
       files.written.push(file);
     }
   }
-  appendLog(workspace, { command: "report", check: view.report.check.id, ...(wanted.days ? { days: wanted.days } : {}), ...(wanted.assistant ? { assistant: wanted.assistant } : {}), ...(wanted.intent ? { intent: wanted.intent } : {}), ...(wanted.topic ? { topic: wanted.topic } : {}), ...(wanted.tag ? { tag: wanted.tag } : {}), ...(wanted.mode ? { mode: wanted.mode } : {}) });
+  appendLog(workspace, { command: "report", check: view.report.check.id, ...(wanted.days ? { days: wanted.days } : {}), ...(wanted.assistant ? { assistant: wanted.assistant } : {}), ...(wanted.intent ? { intent: wanted.intent } : {}), ...(wanted.topic ? { topic: wanted.topic } : {}), ...(wanted.tag ? { tag: wanted.tag } : {}), ...(wanted.country ? { country: wanted.country } : {}), ...(wanted.language ? { language: wanted.language } : {}), ...(wanted.mode ? { mode: wanted.mode } : {}) });
   printHeadline(view, style);
   const period = view.dashboard;
-  if (period.period.checks.length > 1 || wanted.days || wanted.assistant || wanted.intent || wanted.topic || wanted.tag) {
+  if (period.period.checks.length > 1 || wanted.days || wanted.assistant || wanted.intent || wanted.topic || wanted.tag || wanted.country || wanted.language) {
     const you = period.figures[0];
     console.log(
-      `Over the ${period.period.days} days to ${period.period.end} (${plural(period.period.checks.length, "check")}${wanted.assistant ? `, ${SURFACES[wanted.assistant]?.assistant ?? wanted.assistant} only` : ""}${wanted.intent ? `, intent ${wanted.intent}` : ""}${wanted.topic ? `, topic ${wanted.topic}` : ""}${wanted.tag ? `, tag ${wanted.tag}` : ""}): named in ${you.tally?.n ?? 0} of ${you.tally?.of ?? 0} (${you.value}).`,
+      `Over the ${period.period.days} days to ${period.period.end} (${plural(period.period.checks.length, "check")}${wanted.assistant ? `, ${SURFACES[wanted.assistant]?.assistant ?? wanted.assistant} only` : ""}${wanted.intent ? `, intent ${wanted.intent}` : ""}${wanted.topic ? `, topic ${wanted.topic}` : ""}${wanted.tag ? `, tag ${wanted.tag}` : ""}${wanted.country ? `, asked from ${countryName(wanted.country)}` : ""}${wanted.language ? `, in ${wanted.language}` : ""}): named in ${you.tally?.n ?? 0} of ${you.tally?.of ?? 0} (${you.value}).`,
     );
   }
   for (const issue of view.statementIssues) {

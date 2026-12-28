@@ -756,6 +756,30 @@ and why, raises alerts and proposes the questions worth asking.
   52% of simulated periods; the new one in under 5%. With three questions
   or more the margin comes from how differently they moved; with fewer,
   from the quarters of each period. It is never narrower than before.
+- A question keeps its identity when it's reworded. `npx answerkit
+  questions --reword "<question>" --text "<new words>"` (and
+  `rewordQuestion`) writes its `id` and its earlier wordings (`was:`) to
+  questions.yaml, so its history, topic and the pieces aimed at it stay
+  with it. The id is its first wording's, as checks have always stored it.
+  Reports show each wording on its own, with the day it changed, and no
+  comparison mixes two: not the figures, a question's own change, the last
+  check, re-checks, alerts or `answerkit proof`. A check that has asked a
+  question already keeps to that wording; the next new check asks the new
+  one.
+- A question can have a country of its own (`market:` on it in
+  questions.yaml, or `questions --add <n> --country DE`), over the
+  workspace's. The same words in two countries are two questions. Google's
+  AI answers take it too, by Google's own location code (the country only).
+  Each answer says what became of the country (`marketUse`: taken,
+  ignored, or none where the assistant has no such setting).
+- Reports break down by country and by language when there's more than one
+  of either, and `report --country` and `--language` show one. Answers from
+  two countries are never paired. The answers and questions CSVs gain the
+  question's id, language and country.
+- For code: `questionIdOf` (a question's id; `questionId(text)` is still a
+  wording's), `seriesKey`, `compareChecks` (two checks, like for like),
+  `resultOf`, `askedFrom`; an `Asker` is also given where to ask from.
+  Reports of checks made before this read exactly as they did.
 - What these change in a report already made: a check that asked both with
   search and from memory (or in the app) no longer adds them up, so its
   counts are of one; and a change on several questions can have a wider

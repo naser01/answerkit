@@ -1,9 +1,12 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { checkingUsd, extractionUsd } from "../pricing.ts";
 import type { AskResult, Market } from "../providers/types.ts";
-import { NO_AI_OVERVIEW } from "../providers/dataforseo.ts";
-import { askOn, getSurface, marketTaken, SURFACES, typicalFor, worstCaseFor, type Surface } from "../surfaces.ts";
+import { NO_AI_OVERVIEW, type GoogleLocale } from "../providers/dataforseo.ts";
+import { askedFrom, askOn, getSurface, SURFACES, typicalFor, worstCaseFor, type Surface } from "../surfaces.ts";
 import type { Workspace } from "../workspace/load.ts";
+import { questionIdOf, seriesKey } from "../workspace/question-id.ts";
+
+export { questionId } from "../workspace/question-id.ts";
 import {
   checkMentions,
   DEFAULT_EXTRACT_MODEL,
@@ -53,12 +56,6 @@ export const REUSE_DAYS = 7;
 /** Tries per job in one run of the queue (each provider call also retries on its own). */
 const MAX_TRIES = 3;
 
-/** A stable id for a question: the same text gets the same id in every check. */
-export function questionId(text: string) {
-  const normal = text.trim().toLowerCase().replace(/\s+/g, " ");
-  return `q-${createHash("sha256").update(normal).digest("hex").slice(0, 8)}`;
-}
-
 /** Your brand (from profile.yaml) and your competitors (from competitors.yaml). */
 export function brandsFromWorkspace(workspace: Pick<Workspace, "profile" | "competitors">): TrackedBrand[] {
   const profile = workspace.profile;
@@ -97,12 +94,13 @@ export const askedQuestions = (workspace: Pick<Workspace, "questions">) => works
 export function planFromWorkspace(workspace: Workspace, options: PlanOptions = {}) {
   const active = askedQuestions(workspace);
   const questions: CheckQuestion[] = active.slice(0, options.questions ?? active.length).map((question) => ({
-    id: questionId(question.text),
+    id: questionIdOf(question),
     text: question.text,
     intent: question.intent,
     language: question.language,
     ...(question.topic ? { topic: question.topic } : {}),
     ...(question.tags?.length ? { tags: question.tags } : {}),
+    ...(question.market ? { market: question.market } : {}),
   }));
   const surfaces = options.surfaces ?? workspace.settings.assistants;
   const attempts = options.answers ?? workspace.settings.answersPerQuestion;
@@ -163,11 +161,18 @@ export function createRun(params: {
 /**
  * Adds questions and assistants to a check that is being continued.
  * Nothing is removed: what was asked stays part of the check. The brands
- * are refreshed for answers not yet parsed.
+ * are refreshed for answers not yet parsed. A check asks a question in one
+ * wording, from one country: one changed since is asked as it is now only
+ * if this check has no answer to it yet (`records`); otherwise the next
+ * new check asks it (changedSince lists those).
  */
-export function mergeRun(run: CheckRun, add: { questions: CheckQuestion[]; plan: PlanItem[]; brands: TrackedBrand[] }): CheckRun {
+export function mergeRun(run: CheckRun, add: { questions: CheckQuestion[]; plan: PlanItem[]; brands: TrackedBrand[] }, records?: Pick<CheckRecords, "answers">): CheckRun {
   const questions = [...run.questions];
-  for (const question of add.questions) if (!questions.some((known) => known.id === question.id)) questions.push(question);
+  for (const question of add.questions) {
+    const known = questions.findIndex((item) => item.id === question.id);
+    if (known < 0) questions.push(question);
+    else if (records && !records.answers.some((answer) => answer.question === question.id)) questions[known] = question;
+  }
   const plan = run.plan.map((item) => ({ ...item, questions: [...item.questions] }));
   for (const item of add.plan) {
     const existing = plan.find((known) => known.surface === item.surface);
@@ -180,6 +185,10 @@ export function mergeRun(run: CheckRun, add: { questions: CheckQuestion[]; plan:
   }
   return { ...run, questions, plan, brands: add.brands };
 }
+
+/** Questions this check asked in other words, or from another country, than they have now. */
+export const changedSince = (run: Pick<CheckRun, "questions">, planned: { questions: CheckQuestion[] }) =>
+  planned.questions.filter((question) => run.questions.some((known) => known.id === question.id && seriesKey(known) !== seriesKey(question)));
 
 export type Job = { job: string; question: CheckQuestion; surface: string; attempt: number };
 export type JobState = Job & { state: "todo" | "parse" | "done" };
@@ -444,7 +453,8 @@ export async function countMentions(
   };
 }
 
-export type Asker = (surface: Surface, question: string) => Promise<AskResult>;
+/** `from`: where this assistant is to be asked from (askedFrom). */
+export type Asker = (surface: Surface, question: string, from?: { market: Market | null; locale?: GoogleLocale }) => Promise<AskResult>;
 export type Extractor = (params: { model: string; question: string; answer: string; brands: BrandToFind[] }) => Promise<{ mentions: Mention[]; costUsd: number; model?: string }>;
 
 export type ProcessOptions = {
@@ -492,7 +502,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 export async function processCheck(store: CheckStore, id: string, options: ProcessOptions): Promise<ProcessResult> {
   const log = options.log ?? (() => {});
   const now = options.now ?? (() => new Date());
-  const ask: Asker = options.ask ?? ((surface, question) => askOn(surface, question, run.locale, run.market));
+  const ask: Asker = options.ask ?? ((surface, question, from) => askOn(surface, question, from?.locale, from?.market));
   // An AI Overview Google didn't show names nobody: no need to pay to read it.
   const extract = options.extract ?? ((params) => (params.answer === NO_AI_OVERVIEW ? Promise.resolve({ mentions: [], costUsd: 0, model: "none" }) : extractMentions(params)));
   const check = options.check ?? (options.extract ? null : checkMentions);
@@ -610,7 +620,9 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
         let text = answerText.get(job.job);
         if (job.state === "todo") {
           const result = await call(job, "answer", worstCaseFor(surface), async (callRef) => {
-            const answer = await ask(surface, job.question.text);
+            const from = askedFrom(surface, { locale: run.locale, market: run.market, own: job.question.market, language: job.question.language });
+            const answer = await ask(surface, job.question.text, from);
+            const use = from.use === "taken" && answer.marketIgnored ? "ignored" : from.use;
             await store.addAnswer(id, {
               call: callRef,
               job: job.job,
@@ -627,7 +639,8 @@ export async function processCheck(store: CheckStore, id: string, options: Proce
               costSource: answer.costSource,
               latencyMs: answer.latencyMs,
               raw: answer.raw,
-              ...(run.market && marketTaken(surface) ? { market: run.market } : {}),
+              ...(from.market && use !== "ignored" ? { market: from.market } : {}),
+              ...(use ? { marketUse: use } : {}),
             });
             return answer;
           });

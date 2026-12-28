@@ -24,6 +24,13 @@ export type Usage = {
  */
 export type Market = { country: string; region: string | null; city: string | null; language: string | null };
 
+/**
+ * What became of the country a question was to be asked from: the assistant
+ * took it, was sent it (or has a location of its own) but answered from
+ * elsewhere, or has no such setting.
+ */
+export type MarketUse = "taken" | "ignored" | "none";
+
 export type AskParams = { model: string; question: string; web: WebMode; market?: Market | null };
 
 /** The approximate location assistants' search tools take, from a market. */
@@ -42,6 +49,8 @@ export type AskResult = {
   /** "provider" when the provider reported the charge, "estimate" when computed from list prices. */
   costSource: "provider" | "estimate";
   latencyMs: number;
+  /** The provider was sent a market and its reply shows it wasn't used. */
+  marketIgnored?: true;
   /** Trimmed provider response kept for audit. */
   raw: Record<string, unknown>;
 };
