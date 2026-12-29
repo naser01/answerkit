@@ -1,0 +1,40 @@
+// Copies your approved articles' covers and charts from the content API into
+// public/article-images/, so your site serves its own copies (they keep
+// working whatever happens to your account). Run it before
+// every build: "build": "node scripts/article-images.mjs && <your build>".
+import fs from "node:fs/promises";
+import path from "node:path";
+
+const API = process.env.CONTENT_API_URL ?? "{{API}}";
+const key = process.env.CONTENT_API_KEY;
+const folder = path.join("public", "article-images");
+
+if (!key) {
+  console.error("Set CONTENT_API_KEY to your key (Website page → Your own code).");
+  process.exit(1);
+}
+
+async function get(url) {
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${key}` } });
+    if (response.status === 429 && attempt < 5) {
+      await new Promise((resolve) => setTimeout(resolve, Number(response.headers.get("retry-after") ?? 10) * 1000));
+      continue;
+    }
+    if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+    return response;
+  }
+}
+
+const { articles } = await (await get(`${API}/articles?include=content`)).json();
+await fs.mkdir(folder, { recursive: true });
+const wanted = new Set();
+for (const article of articles) {
+  for (const image of article.images) {
+    wanted.add(image.name);
+    await fs.writeFile(path.join(folder, image.name), Buffer.from(await (await get(image.url)).arrayBuffer()));
+  }
+}
+// Images of articles no longer approved go too.
+for (const name of await fs.readdir(folder)) if (!wanted.has(name)) await fs.rm(path.join(folder, name));
+console.log(`Article images: ${wanted.size} in ${folder}`);

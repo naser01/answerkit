@@ -1,0 +1,64 @@
+// Your brand's approved articles, from the content API.
+// Read on the server or when the site is built: never in the browser,
+// where the key would be public and AI crawlers would see no article.
+
+const API = process.env.CONTENT_API_URL ?? "{{API}}";
+
+export type ArticleImage = {
+  name: string; // the file name your site keeps it under
+  kind: "cover" | "chart";
+  alt: string;
+  width: number;
+  height: number;
+  src: string; // where the article's HTML points for it: /article-images/<name>
+  url: string; // where to fetch it, with the key
+};
+
+export type Article = {
+  slug: string;
+  title: string; // the page's heading
+  metaTitle: string; // for <title>
+  description: string;
+  language: string;
+  published: string; // YYYY-MM-DD
+  modified: string;
+  url: string | null; // its address on your site
+  html: string; // the body, without the heading, charts after their tables
+  markdown: string;
+  schema: Record<string, unknown> | null; // JSON-LD
+  cover: ArticleImage | null;
+  images: ArticleImage[];
+};
+
+async function read(path: string): Promise<Response> {
+  const key = process.env.CONTENT_API_KEY;
+  if (!key) throw new Error("Set CONTENT_API_KEY to your key (Website page → Your own code).");
+  for (let attempt = 0; ; attempt++) {
+    // no-store: read afresh at every build (Next.js would otherwise keep the answer in .next/cache for the next one).
+    const response = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${key}` }, cache: "no-store" });
+    // Over the minute's limit: wait as long as it says, then ask again.
+    if (response.status === 429 && attempt < 3) {
+      await new Promise((resolve) => setTimeout(resolve, Number(response.headers.get("retry-after") ?? 10) * 1000));
+      continue;
+    }
+    return response;
+  }
+}
+
+/** Every approved article, newest first. */
+export async function getArticles(): Promise<Article[]> {
+  const response = await read("/articles?include=content");
+  if (!response.ok) throw new Error(`The content API answered ${response.status}`);
+  return ((await response.json()) as { articles: Article[] }).articles;
+}
+
+/** One article, or null when it isn't (or is no longer) approved. */
+export async function getArticle(slug: string): Promise<Article | null> {
+  const response = await read(`/articles/${encodeURIComponent(slug)}`);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`The content API answered ${response.status}`);
+  return (await response.json()) as Article;
+}
+
+/** The article's structured data, safe to put in a <script type="application/ld+json">. */
+export const schemaJson = (article: Article) => (article.schema ? JSON.stringify(article.schema).replace(/</g, "\\u003c") : null);

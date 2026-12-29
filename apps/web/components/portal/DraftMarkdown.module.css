@@ -1,0 +1,138 @@
+/* ---------------------------------------------------------------
+   A draft as it will read on the site (DraftMarkdown): the article's
+   own type, its tables, the lines to confirm and the image notes.
+   --------------------------------------------------------------- */
+
+.draft {
+  max-width: 44rem;
+  margin-top: 1.25rem;
+  font-size: 16px;
+  line-height: 1.7;
+  color: var(--color-graphite);
+}
+
+.draft > * + * {
+  margin-top: 1rem;
+}
+
+.draft h2 {
+  margin-top: 0.25rem;
+  font-size: clamp(1.6rem, 3vw, 2.1rem);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+  color: var(--color-obsidian);
+}
+
+.draft h3 {
+  margin-top: 2rem;
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--color-obsidian);
+}
+
+.draft h4,
+.draft h5 {
+  margin-top: 1.5rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--color-obsidian);
+}
+
+.draft ul,
+.draft ol {
+  display: grid;
+  gap: 0.35rem;
+  padding-left: 1.3rem;
+}
+
+.draft ul {
+  list-style: disc;
+}
+
+.draft ol {
+  list-style: decimal;
+}
+
+.draft a {
+  color: var(--color-cobalt);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.draft strong {
+  font-weight: 600;
+  color: var(--color-obsidian);
+}
+
+.draft code {
+  padding: 0.1rem 0.3rem;
+  border-radius: 6px;
+  background: var(--color-porcelain);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+}
+
+.draft pre {
+  overflow: auto;
+  padding: 0.9rem;
+  border-radius: 12px;
+  background: var(--color-porcelain);
+  font-size: 14px;
+}
+
+.draft pre code {
+  padding: 0;
+  background: none;
+}
+
+.draft blockquote {
+  padding-left: 1rem;
+  border-left: 3px solid var(--color-stone);
+  color: var(--color-ink-soft);
+}
+
+.draft hr {
+  border: 0;
+  border-top: 1px solid rgb(10 10 11 / 0.1);
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.tableWrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.tableWrap th,
+.tableWrap td {
+  padding: 0.55rem 0.7rem;
+  border-bottom: 1px solid rgb(10 10 11 / 0.08);
+  text-align: left;
+  vertical-align: top;
+}
+
+.tableWrap th {
+  font-weight: 600;
+  color: var(--color-obsidian);
+}
+
+.confirm {
+  padding: 0 0.25rem;
+  border-radius: 4px;
+  background: #ffe9a8;
+  font-weight: 600;
+  color: #6b4a00;
+}
+
+.imageNote {
+  font-size: 0.9em;
+  font-style: italic;
+  color: var(--color-ink-muted);
+}

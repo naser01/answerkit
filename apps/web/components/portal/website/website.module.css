@@ -1,0 +1,378 @@
+/* =========================================================
+   Settings → Website: where approved drafts go,
+   connected in a guided side panel, and the search data read
+   for the brand. The portal's look: white cards on porcelain,
+   lime for what to click, cobalt for links.
+   ========================================================= */
+
+.screen {
+  display: grid;
+  gap: 1rem;
+  max-width: 52rem;
+}
+
+.muted {
+  color: var(--color-ink-muted);
+}
+
+.small {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-ink-muted);
+}
+
+.text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--color-ink-soft);
+}
+
+.link {
+  color: var(--color-cobalt);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.inlineForm {
+  display: inline-flex;
+}
+
+/* ---------- Where is your site built? ---------- */
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14.5rem, 1fr));
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choice {
+  display: grid;
+  gap: 0.2rem;
+  height: 100%;
+  padding: 0.85rem 1rem;
+  border: 1px solid rgb(10 10 11 / 0.1);
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+  text-decoration: none;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.choice:hover {
+  border-color: rgb(10 10 11 / 0.3);
+  box-shadow: 0 2px 10px -6px rgb(10 10 11 / 0.3);
+}
+
+.choice:focus-visible {
+  outline: 2px solid var(--color-cobalt);
+  outline-offset: 1px;
+}
+
+.choiceName {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.choiceNote {
+  font-size: 13px;
+  color: var(--color-ink-muted);
+}
+
+/* ---------- Connected ---------- */
+
+.connected {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.connectedHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+
+.connectedName {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.25rem 1rem;
+  margin: 0;
+  font-size: 13.5px;
+}
+
+.facts dt {
+  color: var(--color-ink-muted);
+}
+
+.facts dd {
+  margin: 0;
+  word-break: break-word;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.divider {
+  margin: 0.4rem 0;
+  border: 0;
+  border-top: 1px solid rgb(10 10 11 / 0.07);
+}
+
+/* ---------- The guided steps ---------- */
+
+.steps {
+  display: grid;
+  gap: 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.step {
+  display: grid;
+  gap: 0.55rem;
+  counter-increment: step;
+}
+
+.stepTitle {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.stepTitle::before {
+  content: counter(step);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--color-obsidian);
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.picture {
+  width: 100%;
+  max-width: 400px;
+  height: auto;
+}
+
+.pWindow {
+  fill: #fff;
+  stroke: rgb(10 10 11 / 0.18);
+}
+
+.pLine {
+  stroke: rgb(10 10 11 / 0.1);
+}
+
+.pDot {
+  fill: rgb(10 10 11 / 0.14);
+}
+
+.pOff {
+  fill: rgb(10 10 11 / 0.04);
+}
+
+.pOn {
+  fill: rgb(10 10 11 / 0.1);
+}
+
+.pClick {
+  fill: var(--color-signal, #c8ff3d);
+  stroke: var(--color-obsidian);
+  stroke-width: 1;
+}
+
+.pPanel {
+  fill: rgb(10 10 11 / 0.02);
+  stroke: rgb(10 10 11 / 0.08);
+}
+
+.pField {
+  fill: #fff;
+  stroke: rgb(10 10 11 / 0.16);
+}
+
+.pMark {
+  fill: #fff;
+  stroke: var(--color-obsidian);
+  stroke-width: 1.4;
+  stroke-dasharray: 3 2;
+}
+
+.pTitle {
+  font-size: 10px;
+  font-weight: 600;
+  fill: var(--color-obsidian);
+}
+
+.pText {
+  font-size: 8.5px;
+  fill: var(--color-ink-soft, #3a3a3f);
+}
+
+.pTextOn {
+  font-size: 8.5px;
+  font-weight: 600;
+  fill: var(--color-obsidian);
+}
+
+.pPointer {
+  fill: var(--color-obsidian);
+  stroke: #fff;
+  stroke-width: 1;
+}
+
+/* ---------- Forms ---------- */
+
+.form {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--color-obsidian);
+}
+
+.input {
+  height: 2.4rem;
+  padding: 0 0.65rem;
+  border: 1px solid rgb(10 10 11 / 0.18);
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--color-obsidian);
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--color-cobalt);
+  outline-offset: 1px;
+}
+
+.hint {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--color-ink-muted);
+}
+
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.inline .field {
+  flex: 1 1 16rem;
+}
+
+/* ---------- Search data ---------- */
+
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  background: var(--color-porcelain, #f4f3ef);
+}
+
+.account code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  word-break: break-all;
+}
+
+.source {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.sourceHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+
+.sourceName {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+/* ---------- For developers ---------- */
+
+.developers > summary {
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.developers[open] > summary {
+  margin-bottom: 0.75rem;
+}
+
+.keys {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+}
+
+.keys li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.subhead {
+  margin: 0.9rem 0 0.4rem;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}

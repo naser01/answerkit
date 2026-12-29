@@ -1,0 +1,515 @@
+/* =========================================================
+   Results. Sections as white cards on porcelain,
+   as Visibility's; every row stacks at 360 px, with no sideways
+   scroll (tables scroll inside their own box).
+   ========================================================= */
+
+.stack {
+  display: grid;
+  gap: 1rem;
+}
+
+.muted {
+  color: var(--color-ink-muted);
+}
+
+.small {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-ink-muted);
+}
+
+.caveat {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--color-ink-muted);
+  font-style: italic;
+}
+
+.subhead {
+  margin: 0.25rem 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-ink-soft);
+}
+
+.url {
+  overflow-wrap: anywhere;
+  color: var(--color-cobalt);
+}
+
+.n {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---------- A change in points ---------- */
+
+.moved {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.up {
+  color: #1c6b33;
+}
+
+.down {
+  color: #a3221b;
+}
+
+.flat {
+  color: var(--color-ink-soft);
+}
+
+.delta {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-ink-muted);
+}
+
+/* ---------- Since you started ---------- */
+
+.lead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 0.75rem;
+}
+
+.leadFigure,
+.leadVerdict {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid rgb(10 10 11 / 0.08);
+  border-radius: 12px;
+}
+
+.leadVerdict {
+  background: rgb(10 10 11 / 0.03);
+}
+
+.leadVerdict p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.leadLabel {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-ink-soft);
+}
+
+.leadValue {
+  margin: 0;
+  font-size: 2.1rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.leadDetail {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--color-ink-muted);
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.caption {
+  padding-bottom: 0.35rem;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--color-ink-soft);
+}
+
+.table th,
+.table td {
+  padding: 0.45rem 0.6rem;
+  border-bottom: 1px solid rgb(10 10 11 / 0.07);
+  text-align: left;
+  font-weight: 400;
+}
+
+.table thead th {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+}
+
+.table th.n,
+.table td.n {
+  text-align: right;
+}
+
+.more summary {
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.questions {
+  display: grid;
+  gap: 0;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.questions li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid rgb(10 10 11 / 0.07);
+  font-size: 13.5px;
+}
+
+.question {
+  min-width: 0;
+  flex: 1 1 18rem;
+}
+
+.questionFigures {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Published articles ---------- */
+
+.pieces {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.piece {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid rgb(10 10 11 / 0.08);
+  border-radius: 12px;
+}
+
+.pieceHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.pieceTitle {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+
+.pieceTitle a {
+  font-weight: 600;
+  color: var(--color-obsidian);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.pieceTitle a:hover {
+  color: var(--color-cobalt);
+}
+
+.rechecks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recheck {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 8px;
+  background: rgb(10 10 11 / 0.035);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.recheckWeeks {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-ink-soft);
+}
+
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 1.5rem;
+  margin: 0;
+}
+
+.figures dt {
+  font-size: 12px;
+  color: var(--color-ink-muted);
+}
+
+.figures dd {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.figureLink {
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.figureLink a {
+  color: var(--color-cobalt);
+}
+
+/* ---------- Fixes ---------- */
+
+.fixes,
+.plainList {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fixes li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.35rem 1rem;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid rgb(10 10 11 / 0.07);
+  font-size: 13.5px;
+}
+
+.fixes li > div:first-child {
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+
+.fixFigures {
+  display: grid;
+  justify-items: end;
+  gap: 0.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.plainList li {
+  position: relative;
+  padding: 0.5rem 0 0.5rem 1rem;
+  border-bottom: 1px solid rgb(10 10 11 / 0.07);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.plainList li::before {
+  content: "";
+  position: absolute;
+  top: 1.05rem;
+  left: 0.1rem;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--color-ink-soft);
+}
+
+/* ---------- Search and AI visits ---------- */
+
+.searchGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 0.75rem;
+}
+
+.searchCard {
+  display: grid;
+  align-content: start;
+  gap: 0.65rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid rgb(10 10 11 / 0.08);
+  border-radius: 12px;
+}
+
+.pages {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pages li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid rgb(10 10 11 / 0.07);
+  font-size: 13px;
+}
+
+.pages li > span:first-child {
+  min-width: 0;
+}
+
+/* ---------- One article, day by day ---------- */
+
+.chart {
+  margin: 0;
+}
+
+.chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.chartGrid {
+  stroke: #e6e4dd;
+  stroke-width: 1;
+}
+
+.chartAxis {
+  font-size: 11px;
+  fill: var(--color-ink-muted);
+}
+
+.chartLine {
+  fill: none;
+  stroke: var(--color-obsidian);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.chartArea {
+  fill: rgb(200 255 61 / 0.35);
+}
+
+.chartDot {
+  fill: var(--color-obsidian);
+  stroke: #fff;
+  stroke-width: 2;
+}
+
+.chartEnd {
+  font-size: 12px;
+  font-weight: 600;
+  fill: var(--color-obsidian);
+  dominant-baseline: middle;
+}
+
+.chartHit {
+  fill: transparent;
+}
+
+.chartHit:hover {
+  fill: rgb(10 10 11 / 0.05);
+}
+
+.meters {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.meterHead {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13.5px;
+}
+
+.meter {
+  display: block;
+  height: 6px;
+  margin-top: 0.3rem;
+  border-radius: 3px;
+  background: rgb(10 10 11 / 0.07);
+}
+
+.meter span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--color-obsidian);
+}
+
+.cites {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cites li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid rgb(10 10 11 / 0.07);
+  font-size: 13.5px;
+}
+
+.cites li > span:first-child {
+  min-width: 0;
+  flex: 1 1 18rem;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 1rem;
+}
+
+@media (max-width: 900px) {
+  .lead,
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rechecks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .figureLink {
+    margin-left: 0;
+  }
+}

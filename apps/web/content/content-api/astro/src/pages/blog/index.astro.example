@@ -1,0 +1,28 @@
+---
+// The index: every approved article, read when the site is built.
+import { getArticles } from "../../lib/articles";
+
+const articles = await getArticles();
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Blog</title>
+  </head>
+  <body>
+    <main>
+      <h1>Blog</h1>
+      <ul>
+        {
+          articles.map((article) => (
+            <li>
+              <a href={`/blog/${article.slug}/`}>{article.title}</a>
+              <p>{article.description}</p>
+            </li>
+          ))
+        }
+      </ul>
+    </main>
+  </body>
+</html>

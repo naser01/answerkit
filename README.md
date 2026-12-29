@@ -394,6 +394,7 @@ docs/                  getting started, costs, commands, troubleshooting
 examples/plausible/    a real workspace, made by following setup.md
 packages/core/         @answerkit/core: the engine, with no database, and the Growth Avenue look
 packages/cli/          answerkit: the command
+apps/web/              the portal: the kit in a browser, for a team or for clients (AGPL-3.0, its own README)
 wordpress/answerkit-llms/  the WordPress plugin that serves llms.txt and Markdown copies from live content
 scripts/smoke.mjs      the clean-machine check
 scripts/kit-check.mjs  the kit against Kit Standard v1
@@ -409,11 +410,13 @@ npm test          # builds, type-checks and runs every test offline
 npm run smoke     # packs both packages and runs them with npx in an empty folder
 ```
 
-CI runs both on Windows, macOS and Linux.
+CI runs both on Windows, macOS and Linux. The portal in `apps/web` has its own
+install and suites, and CI runs them when it or the core changes.
 
 ## Licence
 
-The code is [MIT](LICENSE)-licensed. The Growth Avenue name and wordmark are
+The code is [MIT](LICENSE)-licensed, except the portal in `apps/web`,
+which is [AGPL-3.0](apps/web/LICENSE): the kit never needs it. The Growth Avenue name and wordmark are
 not covered by that licence: please don't use them for your own fork or
 product.
 

@@ -1,0 +1,31 @@
+---
+// One page per approved article, made when the site is built.
+import { getArticles, schemaJson, type Article } from "../../lib/articles";
+
+export async function getStaticPaths() {
+  return (await getArticles()).map((article) => ({ params: { slug: article.slug }, props: { article } }));
+}
+
+const { article } = Astro.props as { article: Article };
+const schema = schemaJson(article);
+---
+
+<html lang={article.language}>
+  <head>
+    <meta charset="utf-8" />
+    <title>{article.metaTitle}</title>
+    <meta name="description" content={article.description} />
+    {article.url && <link rel="canonical" href={article.url} />}
+    {schema && <script is:inline type="application/ld+json" set:html={schema} />}
+  </head>
+  <body>
+    <main>
+      <article>
+        <h1>{article.title}</h1>
+        <p><time datetime={article.published}>{article.published}</time></p>
+        {article.cover && <img src={article.cover.src} alt={article.cover.alt} width={article.cover.width} height={article.cover.height} />}
+        <Fragment set:html={article.html} />
+      </article>
+    </main>
+  </body>
+</html>

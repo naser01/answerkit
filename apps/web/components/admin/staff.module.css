@@ -1,0 +1,618 @@
+/* ---------------------------------------------------------------
+   The staff screens (Agency: brands, suggestions, question mentions,
+   sign-ups, plans). Buttons, tabs,
+   pills, panels and headers are the shared parts
+   (components/portal/ui/parts); these are the screens' own layouts.
+   --------------------------------------------------------------- */
+
+.h4 {
+  margin-top: 1rem;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-ink-soft);
+}
+
+.muted {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-ink-muted);
+}
+
+.empty {
+  margin-top: 1rem;
+  font-size: 14px;
+  color: var(--color-ink-muted);
+}
+
+.filters {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.chip,
+.chipActive {
+  padding: 0.3rem 0.75rem;
+  border: 1px solid rgb(10 10 11 / 0.12);
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+.chip:hover {
+  border-color: rgb(10 10 11 / 0.3);
+}
+
+.chipActive {
+  border-color: var(--color-obsidian);
+  background: var(--color-obsidian);
+  color: var(--color-porcelain);
+}
+
+.inlineForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgb(10 10 11 / 0.07);
+}
+
+.inlineForm .muted,
+.inlineForm p {
+  margin: 0;
+}
+
+.field {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-ink-soft);
+}
+
+.input,
+.textarea {
+  width: 100%;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid rgb(10 10 11 / 0.16);
+  border-radius: 12px;
+  background: var(--color-paper);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--color-obsidian);
+}
+
+.input:focus,
+.textarea:focus {
+  border-color: var(--color-cobalt);
+  outline: none;
+  box-shadow: 0 0 0 4px rgb(54 83 212 / 0.14);
+}
+
+.textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+/* Positioned, so it also holds what's placed absolutely inside it (the hidden "Settings" heading): otherwise that
+   escapes the scroll and widens the whole page on a phone. */
+.tableWrap {
+  position: relative;
+  margin-top: 1rem;
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.table th,
+.table td {
+  padding: 0.7rem 0.5rem;
+  border-bottom: 1px solid rgb(10 10 11 / 0.07);
+  text-align: left;
+  vertical-align: baseline;
+}
+
+.table thead th {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-ink-muted);
+}
+
+.table tbody th {
+  font-weight: 600;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  text-align: right !important;
+}
+
+.num a {
+  color: var(--color-cobalt);
+}
+
+.rowLink:hover {
+  text-decoration: underline;
+}
+
+.kind {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--color-ink-muted);
+}
+
+.drop {
+  font-weight: 600;
+  color: #b42318;
+}
+
+.attentionList {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  font-size: 14px;
+}
+
+.attentionList a {
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.flag {
+  color: #b42318;
+}
+
+.flagSoft {
+  color: #c2410c;
+}
+
+.queue {
+  display: grid;
+  margin-top: 1rem;
+}
+
+.queueRow {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.85rem 0.5rem;
+  border-top: 1px solid rgb(10 10 11 / 0.07);
+  border-radius: 12px;
+}
+
+.queueRow:hover {
+  background: var(--color-porcelain);
+}
+
+.score {
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--color-porcelain);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.queueMain {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.queueMeta {
+  font-size: 12px;
+  color: var(--color-ink-muted);
+}
+
+.queueTitle {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.queueWhy {
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--color-ink-soft);
+}
+
+@media (max-width: 560px) {
+  .queueRow {
+    grid-template-columns: 2.5rem minmax(0, 1fr);
+  }
+  .queueRow > :last-child {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
+.headerMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-top: 1rem;
+  font-size: 13px;
+  color: var(--color-ink-muted);
+}
+
+.headerMeta a {
+  color: var(--color-cobalt);
+}
+
+.detailGrid {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (min-width: 960px) {
+  .detailGrid {
+    grid-template-columns: minmax(0, 1fr) 22rem;
+  }
+}
+
+.detailMain,
+.detailSide {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.briefForm {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.briefForm > button {
+  justify-self: start;
+}
+
+.previewToggle {
+  margin-top: 1rem;
+  font-size: 14px;
+}
+
+.previewToggle summary {
+  color: var(--color-cobalt);
+  cursor: pointer;
+}
+
+.moveForm {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.85rem;
+}
+
+.moveForm > button,
+.detailSide form > button {
+  justify-self: start;
+}
+
+.clientNoteText {
+  margin-top: 0.5rem;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.evidenceLine {
+  margin-top: 0.75rem;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.compact {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.compact a {
+  color: var(--color-cobalt);
+  overflow-wrap: anywhere;
+}
+
+.timeline {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+}
+
+.timeline li {
+  display: grid;
+  gap: 0.15rem;
+  padding-left: 0.85rem;
+  border-left: 2px solid rgb(10 10 11 / 0.1);
+}
+
+.timelineWhat {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.timelineNote {
+  font-size: 13px;
+  font-style: italic;
+  color: var(--color-ink-soft);
+}
+
+.markdown {
+  margin-top: 1rem;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--color-ink-soft);
+}
+
+.markdown h2 {
+  margin: 0.25rem 0 0.75rem;
+  font-size: 1.35rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  color: var(--color-obsidian);
+}
+
+.markdown h3 {
+  margin: 1.5rem 0 0.4rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--color-obsidian);
+}
+
+.markdown h4 {
+  margin: 1rem 0 0.3rem;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-obsidian);
+}
+
+.markdown p {
+  margin: 0.5rem 0;
+}
+
+.markdown ul {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.4rem 0 0.75rem;
+  padding-left: 1.2rem;
+  list-style: disc;
+}
+
+.markdown strong {
+  color: var(--color-obsidian);
+}
+
+.markdown a {
+  color: var(--color-cobalt);
+  overflow-wrap: anywhere;
+}
+
+.heatmap {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: separate;
+  border-spacing: 2px;
+  font-size: 13px;
+}
+
+.heatmap thead th {
+  padding: 0.4rem 0.3rem;
+  font-size: 12px;
+  font-weight: 500;
+  vertical-align: bottom;
+  text-align: center;
+  color: var(--color-ink-soft);
+}
+
+.heatmap tbody th {
+  padding: 0.5rem 0.6rem 0.5rem 0;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.questionCol {
+  width: 34%;
+  min-width: 15rem;
+  text-align: left !important;
+}
+
+.heatmap td {
+  min-width: 4.5rem;
+  padding: 0.55rem 0.3rem;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--color-cobalt) var(--share), #f3f4fb);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--color-obsidian);
+}
+
+.heatmap td.cellDark {
+  color: #fff;
+}
+
+.selfCol {
+  color: var(--color-obsidian) !important;
+  font-weight: 600 !important;
+}
+
+.selfCell {
+  box-shadow: inset 0 0 0 2px var(--color-obsidian);
+}
+
+.youTag {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--color-obsidian);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--color-signal);
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.9rem;
+  font-size: 12px;
+  color: var(--color-ink-muted);
+}
+
+.legendRamp {
+  width: 10rem;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #f3f4fb, color-mix(in oklab, var(--color-cobalt) 85%, #f3f4fb));
+}
+
+.decisionForm {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.85rem;
+}
+
+.decisionForm > button {
+  width: 100%;
+}
+
+.settingsList {
+  display: grid;
+  margin-top: 1rem;
+}
+
+.settingsList > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 0.25rem;
+  border-top: 1px solid rgb(10 10 11 / 0.07);
+}
+
+.settingsMain {
+  display: grid;
+  flex: 1 1 18rem;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.settingsTitle {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.paused .settingsTitle {
+  color: var(--color-ink-muted);
+  text-decoration: line-through;
+  text-decoration-color: rgb(10 10 11 / 0.25);
+}
+
+.brandRow {
+  align-items: end !important;
+}
+
+.brandForm {
+  display: grid;
+  flex: 2 1 26rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+@media (max-width: 640px) {
+  .brandForm {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.addForm {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  align-items: end;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgb(10 10 11 / 0.07);
+}
+
+.addForm > button {
+  justify-self: start;
+}
+
+.checks {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 0.4rem;
+  font-size: 14px;
+}
+
+.checks legend {
+  margin-bottom: 0.4rem;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-ink-soft);
+}
+
+.checks label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  line-height: 1.4;
+}
+
+.input:disabled {
+  color: var(--color-ink-soft);
+  background: var(--color-porcelain);
+}
+
+.manageLink {
+  font-size: 13px;
+  color: var(--color-cobalt);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.rationale {
+  display: block;
+  flex-basis: 100%;
+  margin-top: 0.5rem;
+  max-width: 60rem;
+}

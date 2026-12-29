@@ -1,0 +1,49 @@
+# A throwaway WordPress on this machine, for npm run test:connections.
+# Only on 127.0.0.1; nothing in it matters. Removed with:
+#   docker compose -f hosted/tests/wordpress/compose.yaml down -v
+name: answerkit-wordpress-test
+
+x-database: &database
+  WORDPRESS_DB_HOST: db
+  WORDPRESS_DB_USER: wordpress
+  WORDPRESS_DB_PASSWORD: wordpress
+  WORDPRESS_DB_NAME: wordpress
+
+services:
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: wordpress
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - db:/var/lib/mysql
+
+  wordpress:
+    image: wordpress:6-apache
+    depends_on:
+      - db
+    ports:
+      - "127.0.0.1:8089:80"
+    environment:
+      <<: *database
+      # Application passwords over plain http, on this machine only.
+      WORDPRESS_CONFIG_EXTRA: "define('WP_ENVIRONMENT_TYPE', 'local');"
+    volumes:
+      - site:/var/www/html
+
+  cli:
+    image: wordpress:cli
+    profiles: [cli]
+    user: "33:33"
+    depends_on:
+      - wordpress
+    environment:
+      <<: *database
+    volumes:
+      - site:/var/www/html
+
+volumes:
+  db:
+  site:

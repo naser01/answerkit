@@ -1,0 +1,105 @@
+/* ---------------------------------------------------------------
+   Connecting the kit and the website: the one-time connect code
+   (ConnectCode) and the content API's keys (ContentApi).
+   --------------------------------------------------------------- */
+
+.pass {
+  color: #2f6b12;
+}
+
+.fail {
+  color: #b42318;
+}
+
+.muted {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-ink-muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.code {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+  min-width: 0;
+}
+
+.command,
+.secret {
+  display: block;
+  max-width: 100%;
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.command {
+  background: var(--color-obsidian);
+  color: #fff;
+}
+
+.secret {
+  border: 1px solid rgb(10 10 11 / 0.12);
+  background: var(--color-porcelain);
+  color: var(--color-obsidian);
+}
+
+.inlineCheck {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 14px;
+}
+
+.form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.form > :not(.field) {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.form > button {
+  justify-self: start;
+}
+
+.field {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-ink-soft);
+}
+
+.input {
+  width: 100%;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid rgb(10 10 11 / 0.16);
+  border-radius: 12px;
+  background: var(--color-paper);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--color-obsidian);
+}
+
+.input:focus {
+  border-color: var(--color-cobalt);
+  outline: none;
+  box-shadow: 0 0 0 4px rgb(54 83 212 / 0.14);
+}

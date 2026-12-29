@@ -1,0 +1,23 @@
+// For a build hook that is your own endpoint: checks a call came from
+// the content API (the Standard Webhooks way). `body` is the request's raw
+// text; `secret` is the signing secret shown when you saved the hook.
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export function fromContentApi(headers, body, secret) {
+  const id = headers["webhook-id"];
+  const timestamp = headers["webhook-timestamp"];
+  const signatures = headers["webhook-signature"];
+  if (!id || !timestamp || !signatures) return false;
+  // Older than five minutes (or from the future): refused, so a call can't be replayed.
+  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;
+  const expected = Buffer.from(
+    createHmac("sha256", Buffer.from(secret.replace(/^whsec_/, ""), "base64"))
+      .update(`${id}.${timestamp}.${body}`)
+      .digest("base64"),
+  );
+  return signatures.split(" ").some((entry) => {
+    const [version, signature] = entry.split(",");
+    const given = Buffer.from(signature ?? "");
+    return version === "v1" && given.length === expected.length && timingSafeEqual(given, expected);
+  });
+}

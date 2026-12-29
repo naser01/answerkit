@@ -1,0 +1,35 @@
+name: Portal
+
+on:
+  push:
+    branches: [main]
+    paths: ["apps/web/**", "packages/core/**", "examples/**", ".github/workflows/web.yml"]
+  pull_request:
+    paths: ["apps/web/**", "packages/core/**", "examples/**", ".github/workflows/web.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  portal:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/web/package-lock.json
+      # The app installs a copy of the core, so the core is built first.
+      - run: npm ci && npm run build
+      - run: npm ci
+        working-directory: apps/web
+      - run: npm run typecheck && npm run lint
+        working-directory: apps/web
+      - run: npm run build
+        working-directory: apps/web
+      # Every database suite, on a Postgres in Docker. No keys and no AI.
+      - run: npm run test:plain
+        working-directory: apps/web

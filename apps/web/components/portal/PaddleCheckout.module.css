@@ -1,0 +1,8 @@
+/* The checkout button's message when Paddle can't open. */
+
+.alert {
+  margin: 0.5rem 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-ink-muted);
+}

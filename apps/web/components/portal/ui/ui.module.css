@@ -1,0 +1,195 @@
+/* =========================================================
+   The portal's shared parts: toasts and loading
+   outlines. Values follow the frame's scale (Shell.module.css).
+   ========================================================= */
+
+/* ---------- Toasts ---------- */
+
+.toasts {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 60;
+  display: grid;
+  gap: 0.5rem;
+  width: min(24rem, calc(100vw - 2rem));
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.8rem 0.8rem 0.8rem 1rem;
+  border: 1px solid rgb(10 10 11 / 0.1);
+  border-radius: 10px;
+  background: var(--color-obsidian);
+  box-shadow: 0 12px 32px -12px rgb(10 10 11 / 0.45);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--color-paper);
+  pointer-events: auto;
+  animation: toastIn 220ms var(--ease-standard) both;
+}
+
+.toast span {
+  flex: 1;
+}
+
+.toastClose {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-size: 18px;
+  line-height: 1;
+  color: rgb(251 250 247 / 0.7);
+  cursor: pointer;
+}
+
+.toastClose:hover {
+  background: rgb(251 250 247 / 0.1);
+  color: var(--color-paper);
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* ---------- Loading outlines ---------- */
+
+.bar {
+  display: block;
+  max-width: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgb(10 10 11 / 0.06), rgb(10 10 11 / 0.1), rgb(10 10 11 / 0.06));
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.skPage {
+  display: grid;
+  gap: 1rem;
+}
+
+.skHeader {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.25rem 0.25rem 0.5rem;
+}
+
+.skCard {
+  display: grid;
+  align-content: start;
+  gap: 0.7rem;
+  min-width: 0;
+  padding: 1.25rem;
+  border: 1px solid rgb(10 10 11 / 0.08);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.skTall {
+  min-height: 16rem;
+}
+
+.skTiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.75rem;
+}
+
+.skColumns {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 900px) {
+  .skColumns {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+}
+
+.skRow {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.55rem 0;
+  border-top: 1px solid rgb(10 10 11 / 0.06);
+}
+
+.skRowMain {
+  display: grid;
+  flex: 1;
+  gap: 0.45rem;
+}
+
+.skPill {
+  flex: none;
+  border-radius: 999px;
+}
+
+.skChips {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.skArticle {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 1000px) {
+  .skArticle {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
+}
+
+.skRail {
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+}
+
+.skTableRow {
+  display: flex;
+  gap: 1.5rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid rgb(10 10 11 / 0.06);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar,
+  .toast {
+    animation: none;
+  }
+}
+
+/* ---------- An action's notice, without JavaScript (the toaster says it with it) ---------- */
+
+.notice {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--color-signal) 40%, white);
+  font-size: 14px;
+  color: var(--color-obsidian);
+}
+
+:global(html[data-js]) .notice {
+  display: none;
+}

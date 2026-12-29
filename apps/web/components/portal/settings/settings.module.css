@@ -1,0 +1,690 @@
+/* Settings → Notifications, in the look of Settings → Content. */
+
+.grid {
+  display: grid;
+  gap: 1rem;
+  max-width: 46rem;
+}
+
+.form {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.check {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.6rem;
+  font-size: 14px;
+}
+
+.check input {
+  margin-top: 0.2rem;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--color-obsidian);
+}
+
+.check > span {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.note {
+  font-size: 12.5px;
+  color: var(--color-ink-muted);
+}
+
+/* =========================================================
+   Settings → Brand, Team, Billing, Workspace; the
+   account page; getting started (welcome) and the first run's
+   live list. The look of the cards around them.
+   ========================================================= */
+
+.wide {
+  display: grid;
+  gap: 1rem;
+  max-width: 60rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--color-obsidian);
+}
+
+.fieldNote {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--color-ink-muted);
+}
+
+.fieldNote a {
+  color: var(--color-cobalt);
+}
+
+.input,
+.select {
+  width: 100%;
+  height: 2.4rem;
+  padding: 0 0.75rem;
+  border: 1px solid rgb(10 10 11 / 0.16);
+  border-radius: 8px;
+  background: var(--color-paper);
+  font: inherit;
+  font-size: 14px;
+}
+
+.textarea {
+  width: 100%;
+  min-height: 4.5rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid rgb(10 10 11 / 0.16);
+  border-radius: 8px;
+  background: var(--color-paper);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.input:focus,
+.select:focus,
+.textarea:focus {
+  outline: 2px solid var(--color-cobalt);
+  outline-offset: 1px;
+}
+
+.two {
+  display: grid;
+  gap: 0.9rem;
+}
+
+@media (min-width: 760px) {
+  .two {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.spread {
+  justify-content: space-between;
+}
+
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.inline > .field,
+.inline > .input {
+  flex: 1 1 14rem;
+}
+
+.muted {
+  font-size: 13px;
+  color: var(--color-ink-muted);
+}
+
+.warn {
+  font-size: 12.5px;
+  color: #8a5300;
+}
+
+/* ---------- Lists of rows (questions, competitors, facts, people) ---------- */
+
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.4rem 1rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid rgb(10 10 11 / 0.07);
+}
+
+.item:first-child {
+  border-top: 0;
+  padding-top: 0.2rem;
+}
+
+.itemMain {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.itemTitle {
+  font-size: 14px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.paused .itemTitle {
+  color: var(--color-ink-muted);
+}
+
+.itemMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  font-size: 12.5px;
+  color: var(--color-ink-muted);
+}
+
+.itemEnd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+
+.itemEnd form {
+  display: contents;
+}
+
+/* An item's own change, opened in place (reword a question, correct a fact, change a role). */
+.more {
+  grid-column: 1 / -1;
+}
+
+.more > summary {
+  display: inline-flex;
+  font-size: 12.5px;
+  color: var(--color-cobalt);
+  cursor: pointer;
+  list-style: none;
+}
+
+.more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.more[open] > summary {
+  margin-bottom: 0.5rem;
+}
+
+.moreBody {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.75rem;
+  border-radius: 8px;
+  background: rgb(10 10 11 / 0.03);
+}
+
+.sectionHead {
+  margin: 0.4rem 0 0.1rem;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
+
+.sectionHead:first-child {
+  margin-top: 0;
+}
+
+.tally {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Chips (competitors at the welcome step) ---------- */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: 2rem;
+  padding: 0 0.35rem 0 0.75rem;
+  border: 1px solid rgb(10 10 11 / 0.14);
+  border-radius: 999px;
+  background: #fff;
+  font-size: 13.5px;
+}
+
+.chipRemove,
+.rowRemove {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-ink-muted);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chipRemove:hover,
+.rowRemove:hover {
+  background: rgb(10 10 11 / 0.07);
+  color: var(--color-obsidian);
+}
+
+.rows {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.rowLine {
+  display: grid;
+  grid-template-columns: 1.6rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.rowNumber {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--color-ink-muted);
+  text-align: right;
+}
+
+/* ---------- Welcome ---------- */
+
+.welcome {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (min-width: 1040px) {
+  .welcome {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin: 0 0 0.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: grid;
+  gap: 0.45rem;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+}
+
+.step::before {
+  content: "";
+  height: 4px;
+  border-radius: 999px;
+  background: rgb(10 10 11 / 0.1);
+}
+
+.step span {
+  font-size: 12.5px;
+}
+
+.step b {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.stepDone::before {
+  background: var(--color-obsidian);
+}
+
+.stepNow {
+  color: var(--color-obsidian);
+}
+
+.stepNow::before {
+  background: var(--color-signal);
+  box-shadow: inset 0 0 0 1px var(--color-obsidian);
+}
+
+.step:focus-visible {
+  outline: 2px solid var(--color-cobalt);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.aside {
+  display: grid;
+  gap: 1rem;
+}
+
+.figure {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 2.2rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.figure span {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--color-ink-muted);
+  letter-spacing: 0;
+}
+
+.reading {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(10 10 11 / 0.08);
+}
+
+.reading::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  border-radius: 999px;
+  background: var(--color-obsidian);
+  animation: reading 1.6s ease-in-out infinite;
+}
+
+@keyframes reading {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reading::after {
+    width: 100%;
+    opacity: 0.35;
+    animation: none;
+  }
+}
+
+.next {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.next li {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  gap: 0.6rem;
+}
+
+.next b {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+  padding-top: 0.15rem;
+}
+
+/* ---------- The first run, live ---------- */
+
+.live {
+  display: grid;
+  gap: 0.7rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.liveItem {
+  display: grid;
+  grid-template-columns: 1.4rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.6rem;
+  font-size: 14px;
+  color: var(--color-ink-muted);
+}
+
+.liveMark {
+  display: inline-grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 1px solid rgb(10 10 11 / 0.16);
+  border-radius: 999px;
+  font-size: 11px;
+}
+
+.liveDone {
+  color: var(--color-obsidian);
+}
+
+.liveDone .liveMark {
+  border-color: var(--color-obsidian);
+  background: var(--color-obsidian);
+  color: var(--color-paper);
+}
+
+.liveNow {
+  color: var(--color-obsidian);
+  font-weight: 500;
+}
+
+.liveNow .liveMark {
+  border-color: var(--color-obsidian);
+  background: var(--color-signal);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    box-shadow: 0 0 0 4px rgb(10 10 11 / 0.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liveNow .liveMark {
+    animation: none;
+  }
+}
+
+.liveDetail {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--color-ink-muted);
+}
+
+/* ---------- Billing ---------- */
+
+.planLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.planName {
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.usage {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0;
+}
+
+@media (min-width: 760px) {
+  .usage {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.usage div {
+  display: grid;
+  align-content: start;
+  gap: 0.3rem;
+}
+
+.usage dt {
+  font-size: 12.5px;
+  color: var(--color-ink-muted);
+}
+
+.usage dd {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.assistantList {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assistantList li {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.8rem 0;
+  border-top: 1px solid rgb(10 10 11 / 0.07);
+}
+
+.assistantList p {
+  margin: 0;
+}
+
+.assistantLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.meter {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(10 10 11 / 0.08);
+}
+
+.meter span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-obsidian);
+}
+
+.plans {
+  display: grid;
+  gap: 0.75rem;
+}
+
+@media (min-width: 900px) {
+  .plans {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.plan {
+  display: grid;
+  align-content: start;
+  gap: 0.6rem;
+  padding: 1rem;
+  border: 1px solid rgb(10 10 11 / 0.1);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.planCurrent {
+  border-color: var(--color-obsidian);
+  box-shadow: inset 0 0 0 1px var(--color-obsidian);
+}
+
+.planHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
+.planPrice {
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.planPrice span {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--color-ink-muted);
+}
+
+.planDiff {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--color-ink-soft);
+}
+
+.planDiff li::before {
+  content: "+ ";
+  color: var(--color-ink-muted);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

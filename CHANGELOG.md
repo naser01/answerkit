@@ -843,6 +843,10 @@ and why, raises alerts and proposes the questions worth asking.
   assistant at once instead of waiting for a queue.
 - The report's cards for the assistants read through DataForSEO no longer
   carry the setup note about needing an account.
+- The portal is here: `apps/web`, the kit in a browser for a team or for
+  clients, with its database suites. It has its own licence (AGPL-3.0; the
+  kit stays MIT) and its own install, and the packages don't need it. A
+  guide to running your own is still to come.
 
 ## 0.11.0
 

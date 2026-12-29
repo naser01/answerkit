@@ -1,0 +1,468 @@
+/* =========================================================
+   Site health: what stops the site being found
+   and read, and getting each thing fixed. The same look as the
+   rest of the app: white cards on porcelain, obsidian ink, lime
+   for what's yours to do now, cobalt for links.
+   ========================================================= */
+
+.screen {
+  display: grid;
+  gap: 1rem;
+}
+
+.muted {
+  color: var(--color-ink-muted);
+}
+
+.small {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-ink-muted);
+}
+
+.link {
+  color: var(--color-cobalt);
+}
+
+/* ---------- The header ---------- */
+
+.score {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.outOf {
+  font-size: 0.55em;
+  font-weight: 500;
+  color: var(--color-ink-muted);
+}
+
+.scoreLine {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--color-obsidian);
+}
+
+.checkAgain {
+  display: grid;
+  justify-items: end;
+  gap: 0.3rem;
+}
+
+.checkWhy {
+  max-width: 18rem;
+  font-size: 12px;
+  text-align: right;
+  color: var(--color-ink-muted);
+}
+
+.crawling {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  padding: 0.7rem 1rem;
+  border: 1px solid rgb(10 10 11 / 0.08);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.crawlingNote {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--color-ink-muted);
+}
+
+.pulse {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--color-cobalt);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse {
+    animation: none;
+  }
+}
+
+/* ---------- Filters ---------- */
+
+.filters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgb(10 10 11 / 0.06);
+}
+
+.filters a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--color-ink-soft);
+  text-decoration: none;
+}
+
+.filters a[aria-current="page"] {
+  background: #fff;
+  color: var(--color-obsidian);
+  box-shadow: 0 1px 2px rgb(10 10 11 / 0.08);
+}
+
+.filterCount {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-muted);
+}
+
+/* ---------- Today's fix ---------- */
+
+.todayHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+
+.todayTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.steps {
+  max-height: 22rem;
+  overflow: auto;
+  margin: 0.6rem 0 0;
+  padding: 0.8rem 0.9rem;
+  border-radius: 8px;
+  background: var(--color-porcelain, #f4f3ef);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.75rem;
+}
+
+/* ---------- The fix list ---------- */
+
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid rgb(10 10 11 / 0.08);
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.row + .row {
+  border-top: 1px solid rgb(10 10 11 / 0.07);
+}
+
+.rowHead {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.25rem 1rem;
+  padding: 0.85rem 1.1rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.rowHead:hover {
+  background: rgb(10 10 11 / 0.025);
+}
+
+.rowHead:focus-visible {
+  outline: 2px solid var(--color-cobalt);
+  outline-offset: -2px;
+}
+
+.rowOpen .rowHead {
+  background: rgb(200 255 61 / 0.1);
+}
+
+.rowTitle {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.rowMeta {
+  margin: 0.2rem 0 0;
+  font-size: 13px;
+  color: var(--color-ink-muted);
+}
+
+.rowState {
+  font-size: 12.5px;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--color-ink-soft);
+}
+
+.rowBody {
+  display: grid;
+  gap: 0.9rem;
+  padding: 0.2rem 1.1rem 1.1rem calc(7.5rem + 2.1rem);
+}
+
+.part h3 {
+  margin: 0 0 0.3rem;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
+
+.part p {
+  margin: 0;
+  max-width: 72ch;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.pages {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+}
+
+.pages a {
+  color: var(--color-cobalt);
+  word-break: break-all;
+}
+
+.watch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.5rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 8px;
+  background: var(--color-porcelain, #f4f3ef);
+  font-size: 13.5px;
+}
+
+.watch strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.inlineForm {
+  display: inline-flex;
+}
+
+@media (max-width: 720px) {
+  .rowHead {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rowState {
+    text-align: left;
+  }
+
+  .rowBody {
+    padding-left: 1.1rem;
+  }
+}
+
+/* ---------- AI crawlers ---------- */
+
+.lede {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.table th,
+.table td {
+  padding: 0.55rem 0.6rem;
+  border-bottom: 1px solid rgb(10 10 11 / 0.07);
+  text-align: left;
+  vertical-align: top;
+}
+
+.table th {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+}
+
+.blockedRow {
+  background: rgb(255 92 92 / 0.06);
+}
+
+.rule {
+  display: inline-block;
+  margin-top: 0.3rem;
+  padding: 0.15rem 0.4rem;
+  border-radius: 5px;
+  background: var(--color-porcelain, #f4f3ef);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+/* ---------- llms.txt ---------- */
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.stack {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+}
+
+.stateText {
+  margin: 0;
+  font-size: 14px;
+}
+
+.file {
+  max-height: 34rem;
+  overflow: auto;
+  margin: 0;
+  padding: 0.9rem 1rem;
+  border-radius: 8px;
+  background: var(--color-porcelain, #f4f3ef);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ways {
+  display: grid;
+  gap: 0.7rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+}
+
+.ways strong {
+  display: block;
+  margin-bottom: 0.1rem;
+  font-weight: 600;
+}
+
+.ways span {
+  color: var(--color-ink-soft);
+}
+
+.more summary {
+  margin-top: 0.5rem;
+  font-size: 13px;
+  color: var(--color-cobalt);
+  cursor: pointer;
+}
+
+.code {
+  margin: 0.25rem 0 0;
+  padding: 0.5rem 0.6rem;
+  border-radius: 6px;
+  background: var(--color-porcelain, #f4f3ef);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* ---------- What changed ---------- */
+
+.changes {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.changes > li {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.changeHead {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.changes details summary {
+  font-size: 13px;
+  color: var(--color-cobalt);
+  cursor: pointer;
+}
+
+.changes details ul {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0.35rem 0 0;
+  padding-left: 1rem;
+  font-size: 13px;
+  color: var(--color-ink-soft);
+  word-break: break-all;
+}

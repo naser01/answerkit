@@ -1,0 +1,25 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { getArticles } from "@/lib/articles";
+
+export const metadata: Metadata = { title: "Blog" };
+// Made once, at the build, though the articles are read with no-store (afresh at every build).
+export const dynamic = "force-static";
+
+/** The index: every approved article, read when the site is built. */
+export default async function Blog() {
+  const articles = await getArticles();
+  return (
+    <main>
+      <h1>Blog</h1>
+      <ul>
+        {articles.map((article) => (
+          <li key={article.slug}>
+            <Link href={`/blog/${article.slug}`}>{article.title}</Link>
+            <p>{article.description}</p>
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+}

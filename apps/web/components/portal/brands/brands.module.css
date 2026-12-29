@@ -1,0 +1,196 @@
+/* =========================================================
+   The brand list: a table in a white card; on a
+   phone each row is a card of its own, its cells labelled.
+   ========================================================= */
+
+.muted {
+  color: var(--color-ink-muted);
+}
+
+.up {
+  font-weight: 600;
+  color: #1c6b33;
+}
+
+.down {
+  font-weight: 600;
+  color: #a3221b;
+}
+
+.flat {
+  color: var(--color-ink-soft);
+}
+
+.n {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.filters label {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.search {
+  flex: 1 1 16rem;
+}
+
+.label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-ink-muted);
+}
+
+.filters input,
+.filters select {
+  width: 100%;
+  height: 2.2rem;
+  padding: 0 0.65rem;
+  border: 1px solid rgb(10 10 11 / 0.16);
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-size: 14px;
+  color: var(--color-obsidian);
+}
+
+.filterActions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.wrap {
+  overflow-x: auto;
+  border: 1px solid rgb(10 10 11 / 0.08);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.table th,
+.table td {
+  padding: 0.65rem 0.8rem;
+  border-bottom: 1px solid rgb(10 10 11 / 0.07);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.table thead th {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+}
+
+.table th.n,
+.table td.n {
+  text-align: right;
+}
+
+.brand {
+  font-weight: 400;
+}
+
+.brand a {
+  font-weight: 600;
+  color: var(--color-obsidian);
+  text-decoration: none;
+}
+
+.brand a:hover {
+  color: var(--color-cobalt);
+}
+
+.sub {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--color-ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.waiting {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.6rem;
+  height: 1.6rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--color-signal);
+  font-weight: 600;
+  color: var(--color-obsidian);
+  text-decoration: none;
+}
+
+@media (max-width: 760px) {
+  .wrap {
+    overflow: visible;
+    border: 0;
+    background: transparent;
+  }
+
+  .table thead {
+    display: none;
+  }
+
+  .table,
+  .table tbody,
+  .table tr,
+  .table th,
+  .table td {
+    display: block;
+    width: 100%;
+  }
+
+  .table tr {
+    margin-bottom: 0.65rem;
+    padding: 0.4rem 0;
+    border: 1px solid rgb(10 10 11 / 0.08);
+    border-radius: 12px;
+    background: #fff;
+  }
+
+  .table th,
+  .table td {
+    padding: 0.4rem 0.9rem;
+    border-bottom: 0;
+  }
+
+  .table td {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    text-align: right;
+  }
+
+  .table td::before {
+    content: attr(data-label);
+    font-size: 12.5px;
+    color: var(--color-ink-muted);
+    text-align: left;
+  }
+
+  .table td .sub {
+    display: inline;
+    margin-left: 0.35rem;
+  }
+}

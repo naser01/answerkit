@@ -1,0 +1,41 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { getArticle, getArticles, schemaJson } from "@/lib/articles";
+
+// One page per approved article, made when the site is built; any other address is a 404.
+// force-static: made once, at the build, though the articles are read with no-store (afresh at every build).
+export const dynamic = "force-static";
+export const dynamicParams = false;
+
+export async function generateStaticParams() {
+  return (await getArticles()).map((article) => ({ slug: article.slug }));
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const article = await getArticle((await params).slug);
+  if (!article) return {};
+  return {
+    title: article.metaTitle,
+    description: article.description,
+    ...(article.url ? { alternates: { canonical: article.url } } : {}),
+  };
+}
+
+export default async function ArticlePage({ params }: { params: Promise<{ slug: string }> }) {
+  const article = await getArticle((await params).slug);
+  if (!article) notFound();
+  const schema = schemaJson(article);
+  return (
+    <main>
+      <article lang={article.language}>
+        <h1>{article.title}</h1>
+        <p>
+          <time dateTime={article.published}>{article.published}</time>
+        </p>
+        {article.cover && <img src={article.cover.src} alt={article.cover.alt} width={article.cover.width} height={article.cover.height} />}
+        <div dangerouslySetInnerHTML={{ __html: article.html }} />
+      </article>
+      {schema && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: schema }} />}
+    </main>
+  );
+}
