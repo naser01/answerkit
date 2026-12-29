@@ -9,7 +9,9 @@ version, and so does the kit (`kit.md`).
 - A server of your own that sells no plans no longer shows any. Admin →
   Plans is Admin → Limits, with the limits alone; prices, Paddle and the
   Billing page appear once Paddle is set up. A number that's reached says to
-  ask whoever runs the server, not to buy a bigger plan.
+  ask whoever runs the server, not to buy a bigger plan. Admin → Sign-ups
+  and the filters for free checks and trials are gone too, unless the
+  server lets strangers sign up.
 - The README shows the portal.
 
 ## 0.12.0

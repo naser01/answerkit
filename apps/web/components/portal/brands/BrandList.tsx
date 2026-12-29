@@ -3,7 +3,8 @@ import Link from "next/link";
 import { buttonClass, EmptyState, PageHeader, Pill, type Tone } from "@/components/portal/ui/parts";
 import type { OrgListItem } from "@/hosted/portal-data.ts";
 import styles from "./brands.module.css";
-import { filterBrands, KINDS, STATES, type BrandQuery } from "@/hosted/brand-list.ts";
+import { filterBrands, filtersFor, KINDS, STATES, type BrandQuery } from "@/hosted/brand-list.ts";
+import { instance } from "@/instance.config";
 
 export type { BrandQuery } from "@/hosted/brand-list.ts";
 
@@ -44,6 +45,7 @@ function Change({ moved }: { moved: OrgListItem["moved"] }) {
 
 export default function BrandList({ orgs, staff, query, base = "/portal" }: { orgs: OrgListItem[]; staff: boolean; query: BrandQuery; base?: string }) {
   const shown = filterBrands(orgs, query);
+  const { kinds, states } = filtersFor(orgs, instance.signUps, query);
   const filtered = Boolean(query.q || query.kind in KINDS || query.state in STATES);
   const searchable = staff || orgs.length > 6;
   return (
@@ -60,7 +62,7 @@ export default function BrandList({ orgs, staff, query, base = "/portal" }: { or
               <span className={styles.label}>Kind</span>
               <select name="kind" defaultValue={query.kind in KINDS ? query.kind : ""}>
                 <option value="">Every kind</option>
-                {Object.entries(KINDS).map(([value, label]) => (
+                {kinds.map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
                   </option>
@@ -72,7 +74,7 @@ export default function BrandList({ orgs, staff, query, base = "/portal" }: { or
             <span className={styles.label}>State</span>
             <select name="state" defaultValue={query.state in STATES ? query.state : ""}>
               <option value="">Any state</option>
-              {Object.entries(STATES).map(([value, label]) => (
+              {states.map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
                 </option>

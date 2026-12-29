@@ -56,7 +56,7 @@ const digest = await import("../digest.ts");
 const tracking = await import("../tracking.ts");
 const viewAs = await import("../view-as.ts");
 const drafts = await import("../drafts.ts");
-const { filterBrands } = await import("../brand-list.ts");
+const { filterBrands, filtersFor } = await import("../brand-list.ts");
 const { workspacesRoot } = await import("../workspaces.ts");
 const { copyExample, EXAMPLE } = await import("./example.ts");
 
@@ -369,6 +369,11 @@ try {
     check(pick("", "prospect") === "lead" && pick("", "client") === "acme,bolt,cora,dune,echo" && pick("", "nonsense") === list.map((item) => item.slug).join(","), "kind: clients or free checks; anything else is ignored");
     check(pick("", "", "needs") === "acme,bolt" && pick("", "", "paused") === "cora" && pick("", "", "trial") === "dune,echo" && pick("", "", "setup") === "dune", "state: needs you (drafts or alerts), paused, on a trial, setting up");
     check(pick("o", "client", "needs") === "acme,bolt" && pick("bolt", "prospect") === "", "together, all of them apply", [pick("o", "client", "needs"), pick("bolt", "prospect")]);
+    const offered = (orgs: typeof list, signUps: boolean, kind = "", state = "") => { const { kinds, states } = filtersFor(orgs, signUps, { kind, state }); return [...kinds, ...states].map(([key]) => key).join(","); };
+    const clients = list.filter((item) => item.kind === "client" && item.plan !== "trial");
+    const all = "client,prospect,agency,needs,paused,trial,setup";
+    check(clients.length > 0 && offered(clients, false) === "client,agency,needs,paused", "where nobody may sign up, no filter speaks of free checks or trials", offered(clients, false));
+    check(offered(clients, true) === all && offered(list, false) === all && offered(clients, false, "prospect", "trial") === all, "with sign-ups, a brand that has one, or one already chosen, they are offered");
 
     /* ---------- 7 ---------- */
     section("7. Seeing a brand as its client");

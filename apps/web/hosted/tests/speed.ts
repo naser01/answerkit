@@ -56,6 +56,7 @@ import { workOutResults } from "../results.ts";
 import { addArticle } from "../articles.ts";
 import { openChrome } from "./chrome.ts";
 import { copyExample, EXAMPLE, reviewDraft } from "./example.ts";
+import { instance } from "../../instance.config.ts";
 
 const { values: args } = parseArgs({ options: { port: { type: "string", default: "3320" }, rounds: { type: "string", default: "6" }, verbose: { type: "boolean", default: false } } });
 loadEnv();
@@ -271,13 +272,22 @@ try {
       ["Brands, filtered", `/portal?q=speed&state=needs`],
       ["Agency", "/portal/admin"],
       ["Question mentions", `/portal/admin/mentions?brand=${slug}`],
-      ["Sign-ups", "/portal/admin/signups"],
+      ...(instance.signUps ? [["Sign-ups", "/portal/admin/signups"] as const] : []),
       ["Brand settings", `/portal/admin/brands/${slug}`],
       ["Home, as staff", `/portal/${slug}`],
       ["Visibility, as staff", `/portal/${slug}/visibility`],
     ],
     "staff",
   );
+
+  section("Sign-ups: only where strangers may sign up");
+  {
+    const cookie = [...staff.cookies].map(([key, value]) => `${key}=${value}`).join("; ");
+    const menu = await (await fetch(`${SITE}/portal/admin`, { headers: { cookie } })).text();
+    const page = await (await fetch(`${SITE}/portal/admin/signups`, { headers: { cookie } })).text();
+    check(menu.includes("/portal/admin/mentions") && menu.includes("/portal/admin/signups") === instance.signUps, `the agency's menu ${instance.signUps ? "has" : "doesn't have"} it`);
+    check(page.includes("Where they came from") === instance.signUps, `its page ${instance.signUps ? "opens" : "isn't found"}`);
+  }
 
   section("Moving between pages, in Chrome");
   await clicksInChrome(slug, browser.cookies, piece ?? null, org.id as string);

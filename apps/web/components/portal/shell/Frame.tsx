@@ -100,14 +100,14 @@ export function brandNav(frame: BrandFrame, base: string, options: { home?: stri
   return sections;
 }
 
-/** The agency's places, for staff. Plans and payments are the owner's. */
+/** The agency's places, for staff. Plans and payments are the owner's; sign-ups, only where strangers may sign up. */
 export function adminNav(base: string, owner: boolean): NavSection[] {
   return [
     {
       items: [
         { href: `${base}/admin`, label: "Brands", icon: "grid", exact: true },
         { href: `${base}/admin/mentions`, label: "Question mentions", icon: "list" },
-        { href: `${base}/admin/signups`, label: "Sign-ups", icon: "users" },
+        ...(instance.signUps ? [{ href: `${base}/admin/signups`, label: "Sign-ups", icon: "users" as const }] : []),
         ...(owner ? [{ href: `${base}/admin/plans`, label: sellsPlans() ? "Plans" : "Limits", icon: sellsPlans() ? ("card" as const) : ("settings" as const) }] : []),
       ],
     },
