@@ -298,6 +298,7 @@ try {
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nEvery page answered within its flights and size, and every click showed its page at once.");
+process.exitCode = failures ? 1 : 0;
 
 /* ---------- A phone's width ---------- */
 
@@ -400,6 +401,38 @@ async function clicksInChrome(slug: string, cookies: Map<string, string>, piece:
       }
       check(result.ms >= 0 && result.ms <= OUTLINE_MS, `${label}: ${result.outline ? "its outline" : "the page"} showed ${result.ms} ms after the click, then the page ${loaded} ms later`);
       check(result.sameFrame, `${label}: the frame stayed as it was`);
+    }
+
+    // Sources: a kind's form is drawn when it's opened, and correcting one holds.
+    await chrome.navigate(`${SITE}/portal/${slug}/visibility/sources`, 4000);
+    const fixed = await evaluate<{ before: number; kinds: number; site: string; to: string } | null>(`(async () => {
+      const row = document.querySelector('#sites tbody tr');
+      const fold = row?.querySelector('details');
+      if (!fold) return null;
+      const before = document.querySelectorAll('#sites form, #pages form').length;
+      fold.querySelector('summary').click();
+      await new Promise((r) => setTimeout(r, 500));
+      const select = fold.querySelector('select[name="kind"]');
+      if (!select) return { before, kinds: 0, site: '', to: '' };
+      const other = [...select.options].find((option) => !option.selected);
+      select.value = other.value;
+      const result = { before, kinds: select.options.length, site: row.querySelector('td').textContent, to: other.textContent };
+      fold.querySelector('button[type="submit"]').click();
+      return result;
+    })()`);
+    check(fixed !== null && fixed.before === 0 && fixed.kinds > 1, `Sources: a kind's form comes when it's opened (${fixed?.before ?? "?"} before, then ${fixed?.kinds ?? 0} kinds to choose from)`);
+    if (fixed?.kinds) {
+      const held = await evaluate<boolean>(`(async () => {
+        const start = performance.now();
+        while (performance.now() - start < 20000) {
+          const row = [...document.querySelectorAll('#sites tbody tr')].find((tr) => tr.querySelector('td').textContent === ${JSON.stringify(fixed.site)});
+          if (row?.querySelector('summary')?.textContent === ${JSON.stringify(fixed.to)}) return true;
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        return false;
+      })()`);
+      await shot("sources-corrected");
+      check(held, `${fixed.site} corrected to “${fixed.to}”: the page says so`);
     }
 
     // While a revision holds the workspace, the draft's page says so, and redraws itself when it's done: no reload.
