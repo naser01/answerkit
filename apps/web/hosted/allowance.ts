@@ -1,3 +1,4 @@
+import { planWords, sellsPlans } from "./selling.ts";
 import { loadFixes, loadWorkspace, FILES } from "@answerkit/core";
 import { withRetry, type Sql } from "./lib/db.ts";
 import { DraftRefused, noLinks } from "./drafts.ts";
@@ -133,7 +134,8 @@ export function checkQuestionRoom(allowance: Allowance, here: number) {
   if (here < allowance.questionsHere) return;
   const { questions } = allowance.limits;
   const asked = questions - allowance.questionsHere + here;
-  throw new DraftRefused(`Your plan asks ${questions} ${questions === 1 ? "question" : "questions"} a day${across(allowance.sites.length)}, and ${asked} are asked. Pause one first, or move to a plan that asks more.`);
+  const words = planWords();
+  throw new DraftRefused(`${words.your} ${sellsPlans() ? "asks" : "is"} ${questions} ${questions === 1 ? "question" : "questions"} a day${across(allowance.sites.length)}, and ${asked} are asked. Pause one first, or ${words.more("asks")}.`);
 }
 
 /** A question's place as the plans count it: its own country and language, or the brand's home one. */
@@ -144,6 +146,13 @@ export function checkPlaces(limits: Limits, questions: { market?: { country: str
   const place = placeOf({ market: added.country ? { country: added.country } : null, language: added.language });
   const places = new Set(["|", ...questions.filter((question) => !question.paused).map(placeOf)]);
   if (places.has(place) || places.size < limits.places) return;
+  if (!sellsPlans()) {
+    throw new DraftRefused(
+      limits.places === 1
+        ? "Your limit is one country and language. Ask whoever runs this server for more."
+        : `Your limit is ${limits.places} countries and languages, and ${places.size} are in use, the usual one included. Pause the questions in one of them first, or ask whoever runs this server for more.`,
+    );
+  }
   throw new DraftRefused(
     limits.places === 1
       ? "Your plan asks in one country and language. Move to Growth or Pro to ask from others too."
@@ -154,7 +163,8 @@ export function checkPlaces(limits: Limits, questions: { market?: { country: str
 /** Refuses one more competitor than the plan tracks. */
 export function checkCompetitorRoom(limits: Limits, tracked: number) {
   if (limits.competitors === null || tracked < limits.competitors) return;
-  throw new DraftRefused(`Your plan tracks ${limits.competitors} competitors, and ${tracked} are tracked. Remove one first, or move to a plan that tracks more.`);
+  const words = planWords();
+  throw new DraftRefused(`${words.your} ${sellsPlans() ? "tracks" : "is"} ${limits.competitors} competitors, and ${tracked} are tracked. Remove one first, or ${words.more("tracks")}.`);
 }
 
 /** The allowance, asked by the server for a brand whose plan it has to look up. */

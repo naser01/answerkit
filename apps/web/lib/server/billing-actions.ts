@@ -1,7 +1,8 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { addSite, BillingRefused, billingPortal, cancelPlan, changePlan, confirmCheckout, keepPlan, savePlanSetting, startCheckout } from "@/hosted/billing.ts";
+import { addSite, BillingRefused, billingPortal, cancelPlan, changePlan, confirmCheckout, keepPlan, saveLimits, savePlanSetting, startCheckout } from "@/hosted/billing.ts";
+import { sellsPlans } from "@/hosted/selling.ts";
 import { PaddleError } from "@/hosted/paddle.ts";
 import { requireViewer } from "./auth";
 import { billingProvider, isOwner } from "./billing";
@@ -170,7 +171,26 @@ export async function savePlanSettingAction(formData: FormData) {
     if (!(await isOwner(viewer))) throw new Error("Not allowed");
     const run = Number(field(formData, "cap_run", 12));
     const month = Number(field(formData, "cap_month", 12));
-    const saved = await savePlanSetting(
+    const limits = {
+      questions: whole(field(formData, "questions", 6)),
+      assistants: formData.getAll("assistants").map(String),
+      answersPerQuestion: whole(field(formData, "answers", 2)),
+      checks: field(formData, "checks", 10),
+      perWeek: whole(field(formData, "per_week", 2)),
+      fixes: formData.get("fixes") === "on",
+      crawlPages: whole(field(formData, "crawl_pages", 5)),
+      citedPages: whole(field(formData, "cited_pages", 4)),
+      reportDays: whole(field(formData, "report_days", 4)),
+      sites: whole(field(formData, "sites", 2)),
+      places: whole(field(formData, "places", 2)),
+      competitors: whole(field(formData, "competitors", 2)),
+      answersPerMonth: whole(field(formData, "answers_month", 6)),
+      articlesPerMonth: whole(field(formData, "articles_month", 3)),
+      improvementsPerMonth: whole(field(formData, "improvements_month", 3)),
+      caps: { perRunUsd: run, perMonthUsd: month },
+    };
+    // Without plans to sell the form has limits alone, and a price sent with it is ignored.
+    const saved = !sellsPlans() ? await saveLimits(db(), key, limits, viewer.userId) : await savePlanSetting(
       db(),
       billingProvider(),
       {
@@ -182,28 +202,11 @@ export async function savePlanSettingAction(formData: FormData) {
         shown: formData.get("shown") === "on",
         position: Number(field(formData, "position", 4) || 0),
         providerPriceId: field(formData, "price_id", 40) || null,
-        limits: {
-          questions: whole(field(formData, "questions", 6)),
-          assistants: formData.getAll("assistants").map(String),
-          answersPerQuestion: whole(field(formData, "answers", 2)),
-          checks: field(formData, "checks", 10),
-          perWeek: whole(field(formData, "per_week", 2)),
-          fixes: formData.get("fixes") === "on",
-          crawlPages: whole(field(formData, "crawl_pages", 5)),
-          citedPages: whole(field(formData, "cited_pages", 4)),
-          reportDays: whole(field(formData, "report_days", 4)),
-          sites: whole(field(formData, "sites", 2)),
-          places: whole(field(formData, "places", 2)),
-          competitors: whole(field(formData, "competitors", 2)),
-          answersPerMonth: whole(field(formData, "answers_month", 6)),
-          articlesPerMonth: whole(field(formData, "articles_month", 3)),
-          improvementsPerMonth: whole(field(formData, "improvements_month", 3)),
-          caps: { perRunUsd: run, perMonthUsd: month },
-        },
+        limits,
       },
       viewer.userId,
     );
-    notice = `${saved.name} saved${saved.shown ? "" : " (hidden: not offered)"}.`;
+    notice = `${saved.name} saved${saved.shown || !sellsPlans() ? "" : " (hidden: not offered)"}.`;
   } catch (error) {
     notice = friendly(error);
   }

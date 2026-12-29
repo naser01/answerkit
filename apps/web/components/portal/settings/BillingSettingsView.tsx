@@ -7,6 +7,7 @@ import { Banner, ButtonLink, Card, Note, PageHeader, Pill } from "@/components/p
 import { limitLines, money } from "@/components/plans/plan-lines";
 import type { BillingScreen, OfferedPlan } from "@/hosted/billing.ts";
 import { addSiteAction, billingPortalAction, cancelPlanAction, changePlanAction, keepPlanAction } from "@/lib/server/billing-actions";
+import { sellsPlans } from "@/hosted/selling.ts";
 import { requestHandoverAction } from "@/lib/server/bridge-actions";
 import styles from "./settings.module.css";
 import { Meter } from "./UsageView";
@@ -169,10 +170,11 @@ function Sites({ data, slug, preview }: { data: BillingScreen; slug: string; pre
   const { sites } = data;
   if (!sites) return null;
   const room = sites.used < sites.covers;
+  const selling = sellsPlans();
   return (
     <Card
       id="sites"
-      title="Sites on this plan"
+      title={selling ? "Sites on this plan" : "Sites sharing these limits"}
       action={
         <span className={styles.muted}>
           {sites.used} of {sites.covers}
@@ -181,13 +183,13 @@ function Sites({ data, slug, preview }: { data: BillingScreen; slug: string; pre
     >
       <div className={styles.form}>
         <p className={styles.fieldNote}>
-          Each site has its own reports, articles and team. Together they share your plan&apos;s questions, answers, articles and improvements. <Link href={`/portal/${slug}/settings/usage`}>See what&apos;s used →</Link>
+          Each site has its own reports, articles and team. Together they share {selling ? <>your plan&apos;s</> : "one set of"} questions, answers, articles and improvements. <Link href={`/portal/${slug}/settings/usage`}>See what&apos;s used →</Link>
         </p>
         <ul className={styles.list}>
           <li className={styles.item}>
             <div className={styles.itemMain}>
               <span className={styles.itemTitle}>{data.org.name}</span>
-              <span className={styles.itemMeta}>Pays for the plan</span>
+              <span className={styles.itemMeta}>{selling ? "Pays for the plan" : "The first site"}</span>
             </div>
           </li>
           {sites.open.map((site) => (
@@ -214,7 +216,7 @@ function Sites({ data, slug, preview }: { data: BillingScreen; slug: string; pre
             <Submit pending="Adding…">Add the site</Submit>
           </form>
         )}
-        {!room && <Note>Your plan covers {sites.covers} sites. Write to us if you need more, or to take one off.</Note>}
+        {!room && <Note>{selling ? `Your plan covers ${sites.covers} sites. Write to us if you need more, or to take one off.` : `The limit is ${sites.covers} sites.`}</Note>}
       </div>
     </Card>
   );
@@ -329,6 +331,17 @@ function Managed({ data, slug, preview }: { data: BillingScreen; slug: string; p
 
 export default function BillingSettingsView({ data, slug, notice, openTransaction = null, preview = false }: { data: BillingScreen; slug: string; notice?: string | string[]; openTransaction?: string | null; preview?: boolean }) {
   // A Paddle link (?_ptxn=) opens on the first plan card's checkout.
+  if (!sellsPlans()) {
+    return (
+      <>
+        <PageHeader eyebrow="Settings" title="Sites" meta={`The sites that share ${data.org.name}'s limits`} />
+        <Notice text={notice} />
+        <div className={styles.wide}>
+          <Sites data={data} slug={slug} preview={preview} />
+        </div>
+      </>
+    );
+  }
   const opening = openTransaction && /^txn_[a-z0-9]{26}$/.test(openTransaction) ? openTransaction : null;
   return (
     <>

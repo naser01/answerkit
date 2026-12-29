@@ -4,6 +4,14 @@ Answerkit's releases. Each one is a git tag (`v<version>`) with a GitHub
 release; both packages, `answerkit` and `@answerkit/core`, share the
 version, and so does the kit (`kit.md`).
 
+## Unreleased
+
+- A server of your own that sells no plans no longer shows any. Admin →
+  Plans is Admin → Limits, with the limits alone; prices, Paddle and the
+  Billing page appear once Paddle is set up. A number that's reached says to
+  ask whoever runs the server, not to buy a bigger plan.
+- The README shows the portal.
+
 ## 0.12.0
 
 The portal, open source: `npx answerkit open` shows a workspace in your

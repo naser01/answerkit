@@ -1,3 +1,4 @@
+import { sellsPlans } from "@/hosted/selling.ts";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Card, PageHeader } from "@/components/portal/ui/parts";
@@ -45,6 +46,7 @@ function Used({ label, used, of, here, note }: { label: string; used: number; of
 export default function UsageView({ data, base }: { data: UsageScreen; base: string }) {
   const { answers, articles, improvements, questions, pages, cost } = data;
   const several = data.sites > 1;
+  const selling = sellsPlans();
   const here = (value: number) => (several ? value : null);
   // What a finished number stops, said once it has: nothing is charged past it.
   const reached = (item: { used: number; of: number | null }) => Boolean(item.of) && item.used >= item.of!;
@@ -53,7 +55,7 @@ export default function UsageView({ data, base }: { data: UsageScreen; base: str
     <>
       <PageHeader eyebrow="Settings" title="Usage" meta={`${monthFormat.format(data.since)}, in UTC. The counts start again on ${dayFormat.format(data.until)}`} />
       <div className={styles.grid}>
-        <Card id="usage" title={several ? `This month, across the plan's ${data.sites} sites` : "This month"} action={data.rights.billing ? <Link href={`${base}/settings/billing`}>Your plan →</Link> : undefined}>
+        <Card id="usage" title={several ? `This month, across ${selling ? "the plan's " : ""}${data.sites} sites` : "This month"} action={data.rights.billing && (selling || data.covers > 1) ? <Link href={`${base}/settings/billing`}>{selling ? "Your plan" : "Its sites"} →</Link> : undefined}>
           <dl className={styles.usage}>
             <Used label="Answers" used={answers.used} of={answers.of} here={here(answers.here)} note={reached(answers) ? `This month's answers are used, so checks wait. ${again}` : "Each question on each assistant, each time it's asked. Those still on their way count too."} />
             <Used label="Questions asked" used={questions.used} of={questions.of} here={here(questions.here)} note="Asked now, the paused ones left out." />
@@ -62,14 +64,14 @@ export default function UsageView({ data, base }: { data: UsageScreen; base: str
               used={articles.used}
               of={articles.of}
               here={here(articles.here)}
-              note={articles.of === 0 ? "This plan doesn't write articles." : reached(articles) ? `All of them are written. ${again}` : "New articles written. A revision doesn't count again."}
+              note={articles.of === 0 ? selling ? "This plan doesn't write articles." : "The limits have no articles." : reached(articles) ? `All of them are written. ${again}` : "New articles written. A revision doesn't count again."}
             />
             <Used
               label="Page improvements"
               used={improvements.used}
               of={improvements.of}
               here={here(improvements.here)}
-              note={improvements.of === 0 && !improvements.used ? "This plan doesn't include them." : reached(improvements) ? `All of them are made. ${again}` : `${improvements.refreshes} ${improvements.refreshes === 1 ? "page" : "pages"} updated and approved, ${improvements.fixes} ${improvements.fixes === 1 ? "fix" : "fixes"} from the audit made.`}
+              note={improvements.of === 0 && !improvements.used ? selling ? "This plan doesn't include them." : "The limits have none." : reached(improvements) ? `All of them are made. ${again}` : `${improvements.refreshes} ${improvements.refreshes === 1 ? "page" : "pages"} updated and approved, ${improvements.fixes} ${improvements.fixes === 1 ? "fix" : "fixes"} from the audit made.`}
             />
             <div>
               <dt>Pages in the last audit</dt>

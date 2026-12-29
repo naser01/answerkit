@@ -1,3 +1,4 @@
+import { planWords, sellsPlans } from "@/hosted/selling.ts";
 import Link from "next/link";
 import Notice from "@/components/portal/ui/Notice";
 import ConnectCode from "@/components/portal/ConnectCode";
@@ -99,7 +100,7 @@ function WhatHappens({ trial }: { trial: SetupScreen["trial"] }) {
       </li>
       <li>
         <b>On start</b>
-        <span>{trial ? "We ask ChatGPT and Google your questions and see who they recommend." : "We ask the assistants on your plan your questions and see who they recommend."}</span>
+        <span>{trial ? "We ask ChatGPT and Google your questions and see who they recommend." : `We ask the assistants ${planWords().on} your questions and see who they recommend.`}</span>
       </li>
       <li>
         <b>~10 min</b>
@@ -139,7 +140,7 @@ function FromKit({ data, notice, preview }: { data: SetupScreen; notice?: string
               </li>
             ))}
           </ul>
-          {kit.questions > data.maxQuestions && <Note>Each check on your plan asks the first {data.maxQuestions} questions; the others are kept for a bigger plan.</Note>}
+          {kit.questions > data.maxQuestions && <Note>{sellsPlans() ? `Each check on your plan asks the first ${data.maxQuestions} questions; the others are kept for a bigger plan.` : `Each check asks the first ${data.maxQuestions} questions; the others are kept.`}</Note>}
           {data.trial && <Note>The trial writes {data.trial.articles} new articles; the drafts you brought don&apos;t count towards them.</Note>}
         </Card>
         {!preview && (

@@ -8,8 +8,11 @@ import { MAX_AUDIT_PAGES, MAX_CITED_PAGES, MIN_CRAWL_PAGES, PICKABLE_ASSISTANTS,
 import { savePlanSettingAction } from "@/lib/server/billing-actions";
 import styles from "./staff.module.css";
 
+import { sellsPlans } from "@/hosted/selling.ts";
+
 /* ---------------------------------------------------------------
-   Admin → Plans (the owner): each plan's name, price, whether it's
+   Admin → Limits, on a server that sells no plans: each set's limits alone.
+   Admin → Plans (the owner), on one that does: each plan's name, price, whether it's
    offered, its Paddle price and its limits; who pays for what; and
    Paddle's latest notices. A hidden plan disappears from every page
    that lists plans, with no code change. Limits are checked on save and
@@ -23,12 +26,13 @@ const dollars = (cents: number | null) => (cents === null ? "" : (cents / 100).t
 function PlanForm({ plan, preview }: { plan: PlanSetting; preview: boolean }) {
   const { limits } = plan;
   const defaults = PLANS[plan.key];
+  const selling = sellsPlans();
   return (
     <Card
       id={`plan-${plan.key}`}
       title={
         <>
-          {plan.name} <span className={styles.muted}>({plan.key}, {plan.shown ? "shown" : "hidden"})</span>
+          {plan.name} <span className={styles.muted}>({plan.key}{selling && (plan.shown ? ", shown" : ", hidden")})</span>
         </>
       }
     >
@@ -40,6 +44,7 @@ function PlanForm({ plan, preview }: { plan: PlanSetting; preview: boolean }) {
       {plan.limitsProblem && <Banner tone="amber">The saved limits can&apos;t be used ({plan.limitsProblem}); the defaults apply until they&apos;re saved again.</Banner>}
       <form action={preview ? undefined : savePlanSettingAction} className={styles.addForm}>
         <input type="hidden" name="key" value={plan.key} />
+        {selling && (<>
         <label className={styles.field}>
           Name
           <input className={styles.input} name="name" defaultValue={plan.name} required minLength={2} maxLength={40} />
@@ -69,6 +74,7 @@ function PlanForm({ plan, preview }: { plan: PlanSetting; preview: boolean }) {
           What it gives, in a line
           <textarea className={styles.textarea} name="summary" defaultValue={plan.summary} maxLength={300} rows={2} />
         </label>
+        </>)}
 
         <label className={styles.field}>
           Questions checked (default {defaults.questions})
@@ -165,20 +171,29 @@ function PlanForm({ plan, preview }: { plan: PlanSetting; preview: boolean }) {
 }
 
 export default function PlansView({ data, notice, preview = false }: { data: PlansAdmin; notice?: string | string[]; preview?: boolean }) {
+  const selling = sellsPlans();
   return (
     <>
       <Notice text={notice} />
-      <Card title="Payments">
+      {!selling && (
+        <Card title="How limits work">
+          <p className={styles.muted}>
+            Each brand has one of these three sets: how much is asked and written for it, and the most a run and a month may spend with your AI providers. Change them as you like; a change applies from the brand&apos;s next run. Give a brand another set with npm run workspaces -- plan --org &lt;brand&gt; --plan growth.
+          </p>
+        </Card>
+      )}
+      {selling && <Card title="Payments">
         <p className={styles.muted}>
           {data.configured
             ? `Paddle, ${data.environment === "production" ? "live" : "sandbox (test mode)"}.`
             : "Paddle isn't set up on this server: the plans show “Payments open soon”. See docs/self-hosting.md."}{" "}
           A price change here needs a Paddle price for the same amount (npm run billing -- setup makes one for a plan without a price id).
         </p>
-      </Card>
+      </Card>}
       {data.plans.map((plan) => (
         <PlanForm key={plan.key} plan={plan} preview={preview} />
       ))}
+      {selling && (<>
       <Card title="Who pays">
         {data.subscriptions.length ? (
           <div className={styles.tableWrap}>
@@ -238,6 +253,7 @@ export default function PlansView({ data, notice, preview = false }: { data: Pla
         )}
         <p className={styles.muted}>Refunds: npm run billing -- refund --org &lt;slug&gt; --reason &quot;…&quot; refunds the latest payment in full and ends the plan now.</p>
       </Card>
+      </>)}
     </>
   );
 }

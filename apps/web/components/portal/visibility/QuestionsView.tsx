@@ -1,3 +1,4 @@
+import { planWords } from "@/hosted/selling.ts";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { answerMarkers, answerParts, type Dashboard, type QuestionView } from "@answerkit/core";
@@ -105,7 +106,7 @@ export default function QuestionsView({
             <b>
               {active} of {limit}
             </b>{" "}
-            questions on your plan are asked each check{full ? ": pause one to add another." : "."}
+            questions {planWords().on} are asked each check{full ? ": pause one to add another." : "."}
           </p>
           <RateBar value={limit ? active / limit : 0} />
         </div>

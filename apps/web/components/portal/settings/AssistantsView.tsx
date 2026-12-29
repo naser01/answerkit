@@ -1,3 +1,4 @@
+import { sellsPlans } from "@/hosted/selling.ts";
 import Link from "next/link";
 import { Card, EmptyState, PageHeader, Pill } from "@/components/portal/ui/parts";
 import { ageWords } from "@/components/portal/visibility/parts";
@@ -24,7 +25,7 @@ export default function AssistantsView({ data, base }: { data: AssistantsScreen;
     <>
       <PageHeader eyebrow="Settings" title="Assistants" meta={`Who ${org.name}'s questions are put to, and how`} />
       <div className={styles.grid}>
-        <Card id="assistants" title={org.plan === "local" ? "In your settings" : "On your plan"} action={<Link href={`${base}/visibility`}>What they say →</Link>}>
+        <Card id="assistants" title={org.plan === "local" ? "In your settings" : sellsPlans() ? "On your plan" : "Asked for you"} action={<Link href={`${base}/visibility`}>What they say →</Link>}>
           {assistants.length ? (
             <div className={styles.form}>
               <p className={styles.fieldNote}>

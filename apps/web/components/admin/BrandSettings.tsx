@@ -1,3 +1,4 @@
+import { instance } from "@/instance.config";
 import Link from "next/link";
 import { Card } from "@/components/portal/ui/parts";
 import type { BrandSettings } from "@/hosted/portal-data.ts";
@@ -377,7 +378,8 @@ const PLAN_WORDS: Record<string, string> = { trial: "the free trial", starter: "
 function Handover({ settings, strategists }: { settings: BrandSettings; strategists: { id: string; email: string }[] | null }) {
   const { plan, handover } = settings;
   const hosted = plan in PLAN_WORDS;
-  if (!hosted && !handover.managedSince) return null;
+  // Offered only where the people who run the server take brands over.
+  if (!handover.managedSince && (!hosted || !instance.managed)) return null;
   const slug = <input type="hidden" name="slug" value={settings.org.slug} />;
   return (
     <Card id="handover" title="Managed">

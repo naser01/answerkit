@@ -1,3 +1,4 @@
+import { sellsPlans } from "@/hosted/selling.ts";
 import Link from "next/link";
 import { buttonClass, EmptyState, PageHeader, Pill, type Tone } from "@/components/portal/ui/parts";
 import type { OrgListItem } from "@/hosted/portal-data.ts";
@@ -96,7 +97,7 @@ export default function BrandList({ orgs, staff, query, base = "/portal" }: { or
             <thead>
               <tr>
                 <th scope="col">Brand</th>
-                {staff && <th scope="col">Plan</th>}
+                {staff && <th scope="col">{sellsPlans() ? "Plan" : "Limits"}</th>}
                 <th scope="col">State</th>
                 <th scope="col" className={styles.n}>Named in</th>
                 <th scope="col" className={styles.n}>Change</th>
@@ -118,7 +119,7 @@ export default function BrandList({ orgs, staff, query, base = "/portal" }: { or
                         {org.website?.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") ?? org.slug}
                       </span>
                     </th>
-                    {staff && <td data-label="Plan">{org.plan ? (PLAN_LABEL[org.plan] ?? org.plan) : "–"}</td>}
+                    {staff && <td data-label={sellsPlans() ? "Plan" : "Limits"}>{org.plan ? (PLAN_LABEL[org.plan] ?? org.plan) : "–"}</td>}
                     <td data-label="State">
                       <Pill tone={state.tone}>{state.text}</Pill>
                     </td>

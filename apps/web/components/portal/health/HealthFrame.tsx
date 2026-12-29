@@ -1,3 +1,4 @@
+import { planWords } from "@/hosted/selling.ts";
 import type { ReactNode } from "react";
 import Notice from "@/components/portal/ui/Notice";
 import LiveStatus from "@/components/portal/ui/LiveStatus";
@@ -43,12 +44,12 @@ export default function HealthFrame({
   const meta = latest ? (
     <span>
       Last crawl {dayWords(latest.day)}, {plural(latest.pagesAudited, "page")}
-      {data.nextCrawl ? ` · next crawl ${dayWords(data.nextCrawl)}` : data.audits ? "" : " · your plan doesn't include the weekly audit"}
+      {data.nextCrawl ? ` · next crawl ${dayWords(data.nextCrawl)}` : data.audits ? "" : ` · ${planWords().your.toLowerCase()} doesn't include the weekly audit`}
     </span>
   ) : data.audits ? (
     <span>{data.site ? data.site.replace(/^https?:\/\//, "").replace(/\/$/, "") : "No website set yet"}</span>
   ) : (
-    <span>Your plan doesn&apos;t include the weekly audit</span>
+    <span>{planWords().your} doesn&apos;t include the weekly audit</span>
   );
 
   const action =
@@ -112,7 +113,7 @@ export default function HealthFrame({
       {latest || tab === "llms" ? (
         children
       ) : (
-        <EmptyState title={data.audits ? "No audit yet" : "The site audit isn't on your plan"}>
+        <EmptyState title={data.audits ? "No audit yet" : `The site audit isn't ${planWords().on}`}>
           {data.audits
             ? "The audit reads your site as search engines and AI crawlers do: what they may read, every page's basics and its structured data. Then it lists what to fix, most at stake first, with the exact change for each. It runs each week; the first one appears here."
             : `The weekly audit, a fix a day and llms.txt come with the self-serve plans. Your ${instance.name} team looks after your site's health with you.`}

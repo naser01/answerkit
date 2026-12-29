@@ -1,3 +1,4 @@
+import { sellsPlans } from "@/hosted/selling.ts";
 import Notice from "@/components/portal/ui/Notice";
 import { Card, Note, PageHeader } from "@/components/portal/ui/parts";
 import Submit from "@/components/portal/ui/Submit";
@@ -47,7 +48,7 @@ export default function ContentSettingsView({ data, notice, preview = false }: {
                     </option>
                   ))}
                 </select>
-                <span className={styles.fieldNote}>Your plan writes up to {plural(limit.perWeek, "article")} a week. Fewer, better pages do more than many thin ones.</span>
+                <span className={styles.fieldNote}>{sellsPlans() ? "Your plan writes" : "Your limits allow"} up to {plural(limit.perWeek, "article")} a week. Fewer, better pages do more than many thin ones.</span>
               </label>
               <fieldset className={styles.days}>
                 <legend>Writing days</legend>

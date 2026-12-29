@@ -5,6 +5,7 @@ import type { BrandFrame } from "@/hosted/shell.ts";
 import type { NavSection } from "./Sidebar";
 import styles from "./Shell.module.css";
 import { instance } from "@/instance.config";
+import { sellsPlans } from "@/hosted/selling.ts";
 
 /* ---------------------------------------------------------------
    The portal's frame. app/portal/layout.tsx draws
@@ -82,7 +83,7 @@ export function brandNav(frame: BrandFrame, base: string, options: { home?: stri
     ...(frame.can.plan ? [{ href: `${base}/settings/website`, label: "Website", icon: "globe" as const }] : []),
     ...(frame.can.members ? [{ href: `${base}/settings/team`, label: "Team", icon: "users" as const }] : []),
     ...(frame.plan === "local" ? [] : [{ href: `${base}/settings/notifications`, label: "Notifications", icon: "inbox" as const }]),
-    ...(frame.can.billing ? [{ href: `${base}/settings/billing`, label: "Billing", icon: "card" as const }] : []),
+    ...(frame.can.billing && sellsPlans() ? [{ href: `${base}/settings/billing`, label: "Billing", icon: "card" as const }] : []),
     ...(frame.can.plan ? [{ href: `${base}/settings/usage`, label: "Usage", icon: "results" as const }] : []),
     ...(frame.can.plan ? [{ href: `${base}/settings/workspace`, label: "Workspace", icon: "file" as const }] : []),
   ];
@@ -107,7 +108,7 @@ export function adminNav(base: string, owner: boolean): NavSection[] {
         { href: `${base}/admin`, label: "Brands", icon: "grid", exact: true },
         { href: `${base}/admin/mentions`, label: "Question mentions", icon: "list" },
         { href: `${base}/admin/signups`, label: "Sign-ups", icon: "users" },
-        ...(owner ? [{ href: `${base}/admin/plans`, label: "Plans", icon: "card" as const }] : []),
+        ...(owner ? [{ href: `${base}/admin/plans`, label: sellsPlans() ? "Plans" : "Limits", icon: sellsPlans() ? ("card" as const) : ("settings" as const) }] : []),
       ],
     },
     { label: "Portal", items: [{ href: base, label: "All brands", icon: "back", exact: true }] },
@@ -118,7 +119,10 @@ const shortDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "shor
 
 /** The foot of the brand's sidebar: its plan, and where a trial stands or why work is paused. */
 export function PlanLine({ frame, base }: { frame: BrandFrame; base: string }) {
-  const name = PLAN_NAMES[frame.plan ?? ""] ?? (frame.kind === "agency" ? instance.name : "No plan");
+  const selling = sellsPlans();
+  const known = PLAN_NAMES[frame.plan ?? ""] ?? (frame.kind === "agency" ? instance.name : "No plan");
+  // Where no plan is sold there is none to name: the way to what's used, for those who may see it.
+  const name = selling || (frame.plan && !known.endsWith(" plan")) ? known : frame.can.plan ? "Usage and limits" : null;
   const trial = frame.trial;
   const state = frame.paused
     ? frame.pausedBy === "billing"
@@ -140,12 +144,12 @@ export function PlanLine({ frame, base }: { frame: BrandFrame; base: string }) {
   const warn = frame.paused || Boolean(trial?.state.over);
   const content = (
     <>
-      <span className={styles.footPlan}>{name}</span>
+      {name && <span className={styles.footPlan}>{name}</span>}
       {state && <span className={warn ? styles.footWarn : styles.footState}>{state}</span>}
     </>
   );
-  return frame.can.billing ? (
-    <Link href={`${base}/settings/billing`} className={styles.footLink}>
+  return (selling ? frame.can.billing : frame.can.plan && frame.plan !== "local") ? (
+    <Link href={`${base}/settings/${selling ? "billing" : "usage"}`} className={styles.footLink}>
       {content}
     </Link>
   ) : (

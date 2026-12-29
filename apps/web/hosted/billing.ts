@@ -258,6 +258,28 @@ export async function savePlanSetting(sql: Sql, provider: BillingProvider | null
   return planFrom(row);
 }
 
+/**
+ * Saves one set of limits on a server that doesn't sell plans (the owner,
+ * from Admin → Limits). Its name, price and place in the shop stay as they
+ * are, ready for the day it does.
+ */
+export async function saveLimits(sql: Sql, key: string, input: unknown, userId: string | null) {
+  if (!isPaid(key)) throw new BillingRefused("That isn't one of the sets of limits.");
+  let limits: Limits;
+  try {
+    limits = parseLimits(input as PlanSettingInput["limits"], PLANS[key]);
+  } catch (error) {
+    if (error instanceof LimitsError) throw new BillingRefused(error.message);
+    throw error;
+  }
+  const overrides = limitOverrides(limits, PLANS[key]);
+  const [row] = await sql`
+    update billing_plans set limits = ${overrides ? sql.json(overrides as never) : null}, updated_at = now(), updated_by = ${userId}
+    where key = ${key}
+    returning *`;
+  return planFrom(row);
+}
+
 /* ---------- What the provider says ---------- */
 
 export type Applied = { applied: boolean; outcome: string; organizationId: string | null };

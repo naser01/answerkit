@@ -1,4 +1,5 @@
 import { PICKABLE_ASSISTANTS, type Limits } from "@/hosted/plans.ts";
+import { sellsPlans } from "@/hosted/selling.ts";
 
 /* What a plan gives, in plain words, and its price. Shared by the pricing
    page, the portal's Billing page and Admin → Plans, so all three say the
@@ -24,7 +25,7 @@ export function limitLines(limits: Limits) {
     limits.perWeek > 0 ? `${articles(limits)}, sent to your site as drafts` : "No new articles",
     limits.fixes ? (limits.improvementsPerMonth === null ? "A page improvement every day" : `Up to ${limits.improvementsPerMonth} page improvements a month`) : null,
     limits.audit ? `A weekly audit of up to ${limits.crawlPages.toLocaleString("en-US")} pages` : null,
-    limits.sites > 1 ? `Up to ${limits.sites} sites, sharing the plan` : null,
+    limits.sites > 1 ? `Up to ${limits.sites} sites, sharing ${sellsPlans() ? "the plan" : "these limits"}` : null,
     limits.places > 1 ? `Questions asked in up to ${limits.places} countries and languages` : "Questions asked in one country and language",
     limits.competitors === null ? null : `${limits.competitors} competitors tracked${limits.sites > 1 ? " on each site" : ""}`,
     `Reports over up to ${limits.reportDays === 365 ? "a year" : `${limits.reportDays} days`}`,

@@ -21,6 +21,19 @@ Use it whichever way suits you, on the same files:
 
 You bring your own API keys, and nothing is published without your OK.
 
+![Visibility: how often AI assistants name a brand, its share of voice, its position and who is named instead](docs/images/visibility.webp)
+
+| | |
+|---|---|
+| ![Competitors: every tracked brand side by side](docs/images/competitors.webp) | ![A draft waiting for review, with why it was written and a box to ask for changes](docs/images/review.webp) |
+| **Who AI names instead of you,** and how often | **Drafts to approve, edit or send back,** each with its reason |
+| ![Home: what needs you, and the figures that matter](docs/images/home.webp) | ![Site health: which AI crawlers can read the site](docs/images/site-health.webp) |
+| **What needs you today** | **Whether AI crawlers can read your site** |
+
+The pictures show the [example workspace](examples/plausible/README.md), made from
+Plausible Analytics' public website. `npx answerkit open --demo` opens it on
+your computer.
+
 > **Status: early.** This release sets a business up (it creates the
 > workspace, learns from the website and the owner, and drafts the brand
 > files), audits its website for search engines and AI crawlers, and
@@ -418,7 +431,7 @@ kit.md                 the kit's header and guide (Kit Standard v1)
 skills/                Agent Skills
 visuals/               the kit's artwork for catalogues (scripts/visuals.mjs draws it)
 setup.md               what the one-prompt setup sends an agent to
-docs/                  getting started, costs, running a server, commands, troubleshooting
+docs/                  getting started, costs, running a server, commands, troubleshooting (images/: the pictures above)
 examples/plausible/    a real workspace, made by following setup.md
 packages/core/         @answerkit/core: the engine, with no database, and the Growth Avenue look
 packages/cli/          answerkit: the command

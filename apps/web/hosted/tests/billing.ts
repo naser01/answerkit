@@ -331,6 +331,9 @@ try {
     // A plan.json in A's workspace, to show cancelling keeps it.
     fs.writeFileSync(path.join(workspaceDir(A.id), "plan.json"), JSON.stringify({ format: 1, updatedAt: new Date().toISOString(), basedOn: { check: null }, pace: { perWeek: 7, days: [] }, facts: [], pieces: [] }));
 
+    // This suite is a server that sells plans (its provider is a stand-in; these reach nothing).
+    process.env.PADDLE_API_KEY = process.env.PADDLE_CLIENT_TOKEN = "stand-in";
+
     /* ---------- Plans as settings ---------- */
     section("Starter, Growth and Pro are settings");
     const listed = await billing.listPlans(tx);
@@ -391,6 +394,38 @@ try {
     console.error = quiet;
     check(fallback.questions === plans.PLANS.starter.questions, "limits saved some other way that can't be used: the defaults apply, never the odd value");
     await tx`update billing_plans set limits = null where key = 'starter'`;
+
+    section("A server that sells no plans has limits, and nothing about paying");
+    {
+      const { sellsPlans } = await import("../selling.ts");
+      const { checkCompetitorRoom, checkPlaces } = await import("../allowance.ts");
+      const paddle = { key: process.env.PADDLE_API_KEY, token: process.env.PADDLE_CLIENT_TOKEN };
+      const refusals = async () => [
+        await outcome(async () => checkCompetitorRoom(plans.PLANS.starter, 3)),
+        await outcome(async () => checkPlaces(plans.PLANS.starter, [], { country: "DE", language: null })),
+      ];
+      process.env.PADDLE_API_KEY = process.env.PADDLE_CLIENT_TOKEN = "stand-in";
+      const sold = await refusals();
+      check(sellsPlans() && sold.every((line) => /plan/i.test(line) || /Growth or Pro/.test(line)), "with Paddle set up it sells plans, and a refusal names a bigger one", sold);
+      delete process.env.PADDLE_CLIENT_TOKEN;
+      const half = sellsPlans();
+      delete process.env.PADDLE_API_KEY;
+      const { instance } = await import("../../instance.config.ts");
+      check(sellsPlans() === instance.signUps && half === instance.signUps, "without it, or with half of it, only open sign-ups make it a shop");
+      if (!sellsPlans()) {
+        const limited = await refusals();
+        check(limited.every((line) => /[Ll]imit/.test(line) && /ask whoever runs this server/i.test(line) && !/plan|Growth|Pro\b/.test(line)), "then a refusal speaks of limits and names no plan", limited);
+      }
+      const before = (await billing.listPlans(tx)).find((plan) => plan.key === "pro")!;
+      const after = await billing.saveLimits(tx, "pro", { ...editable(before.limits), questions: 77 }, owner);
+      const kept = ({ name, summary, priceCents, regularPriceCents, shown, position, providerPriceId }: typeof before) => JSON.stringify([name, summary, priceCents, regularPriceCents, shown, position, providerPriceId]);
+      check(after.limits.questions === 77 && kept(after) === kept(before), "saving limits changes the limits alone: the price, its Paddle price and the rest stay", after);
+      check((await outcome(() => billing.saveLimits(tx, "pro", { ...editable(before.limits), questions: 9999 }, owner))).includes("questions must be"), "limits out of range are refused there too");
+      check((await outcome(() => billing.saveLimits(tx, "managed", editable(before.limits), owner))).includes("isn't one of"), "and so is a set that doesn't exist");
+      await billing.saveLimits(tx, "pro", editable(before.limits), owner);
+      if (paddle.key) process.env.PADDLE_API_KEY = paddle.key;
+      if (paddle.token) process.env.PADDLE_CLIENT_TOKEN = paddle.token;
+    }
 
     section("Hiding a plan takes it off the page, with no code change");
     await billing.savePlanSetting(tx, provider, input("pro", { providerPriceId: priceOf.pro, shown: false }), owner);

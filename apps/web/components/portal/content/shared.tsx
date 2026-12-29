@@ -1,3 +1,4 @@
+import { sellsPlans } from "@/hosted/selling.ts";
 import type { PlanItem } from "@/hosted/drafts.ts";
 import { Pill, type Tone } from "@/components/portal/ui/parts";
 import { instance } from "@/instance.config";
@@ -57,7 +58,11 @@ export function dueWords(item: Pick<PlanItem, "date" | "status">, paused: boolea
 }
 
 const PLAN_NAMES: Record<string, string> = { starter: "Starter plan", growth: "Growth plan", pro: "Pro plan", managed: `Managed by ${instance.name}`, free_check: "Free check", trial: "Free trial", local: "On this computer" };
-export const planName = (plan: string | null) => PLAN_NAMES[plan ?? ""] ?? "Your workspace";
+export const planName = (plan: string | null) => {
+  const name = PLAN_NAMES[plan ?? ""];
+  // Which set of limits a brand has is for the people who run the server, where no plan is sold.
+  return name && (sellsPlans() || !name.endsWith(" plan")) ? name : "Your workspace";
+};
 
 const WEEKDAY_NAMES: Record<string, string> = { monday: "Mondays", tuesday: "Tuesdays", wednesday: "Wednesdays", thursday: "Thursdays", friday: "Fridays", saturday: "Saturdays", sunday: "Sundays" };
 const WEEK = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];

@@ -1,3 +1,4 @@
+import { planWords } from "@/hosted/selling.ts";
 import Link from "next/link";
 import Notice from "@/components/portal/ui/Notice";
 import Submit from "@/components/portal/ui/Submit";
@@ -95,7 +96,7 @@ function Questions({ data, preview }: { data: BrandScreen; preview: boolean }) {
             </div>
           </form>
         )}
-        {!room && <Note>All {data.questionLimit} questions on your plan are asked{across}. Pause one to add another, or move to a plan that asks more.</Note>}
+        {!room && <Note>All {data.questionLimit} questions {planWords().on} are asked{across}. Pause one to add another, or {planWords().more("asks")}.</Note>}
         {data.questions.length === 0 ? (
           <Note>No questions yet.</Note>
         ) : (

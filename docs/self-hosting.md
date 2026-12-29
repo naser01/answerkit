@@ -71,7 +71,7 @@ And these are worth setting:
 | Setting | Without it |
 |---|---|
 | `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, or both | No question is asked and nothing is written |
-| `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` | ChatGPT and Gemini as people see them in the app, and Google's AI answers, can't be asked. The plans ask those until you [choose others](#4-the-first-brand) |
+| `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` | ChatGPT and Gemini as people see them in the app, and Google's AI answers, can't be asked. The limits ask those until you [choose others](#4-the-first-brand) |
 | `RESEND_API_KEY`, `EMAIL_FROM` | No email is sent. You give people their links yourself, and nobody can reset a password alone. The domain in `EMAIL_FROM` has to be verified in [Resend](https://resend.com/domains) |
 | `NEXT_PUBLIC_INSTANCE_NAME`, `NEXT_PUBLIC_SUPPORT_EMAIL` | It's called Answerkit, and says no address to write to |
 
@@ -111,13 +111,17 @@ docker compose exec web npm run check:server
 
 ## 4. The first brand
 
-Every plan has limits: how many questions, which assistants, how much
-writing, and a cap in dollars that a run can't pass. They're yours to
-change: sign in, open **Admin, Plans**, and set each plan as you want it.
+Every brand has limits: how many questions, which assistants, how much
+writing, and a cap in dollars that a run can't pass. There are three sets,
+Starter, Growth and Pro, and you pick one for each brand. They're yours to
+change, and nobody pays you or us for them: sign in, open **Admin, Limits**,
+and set each as you want it.
 
-**Without a DataForSEO account, do this first:** on the plan you'll use, tick
+![Admin, Limits: what each set allows, and the form that changes it](images/limits.webp)
+
+**Without a DataForSEO account, do this first:** on the set you'll use, tick
 other assistants (each says when it needs that account) and untick those
-that need it, since the plans as they come ask the apps through DataForSEO.
+that need it, since the sets as they come ask the apps through DataForSEO.
 Asked through an API, a question costs more (about $0.02), so ask fewer, or
 weekly.
 
@@ -139,7 +143,7 @@ docker compose exec web npm run workspaces -- restore --org acme --from /tmp/acm
 ```
 
 The next morning the daily job takes over. To run a brand now:
-`npm run workspaces -- run --org acme` (it spends, within the plan's caps).
+`npm run workspaces -- run --org acme` (it spends, within its caps).
 
 ## 5. The daily job, backups and updates
 
@@ -206,7 +210,9 @@ write to `/data`.
   `transaction.completed`, `transaction.paid`, `adjustment.*`) to
   `<SITE_URL>/api/billing/paddle`, set its default payment link to
   `<SITE_URL>/pay`, then `npm run billing -- setup` makes a price for each
-  plan. `signUps` in `apps/web/instance.config.ts` opens the free trial at
+  plan. Until Paddle is set up there are no prices or payment screens
+  anywhere; from then on **Admin, Limits** is **Admin, Plans**, with a price
+  on each, and each brand has a Billing page. `signUps` in `apps/web/instance.config.ts` opens the free trial at
   `/start` to anyone: it spends your keys, so read what it does first.
 
 ## What to know first

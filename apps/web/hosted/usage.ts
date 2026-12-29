@@ -125,6 +125,8 @@ export type UsageScreen = {
   questions: { used: number; of: number | null; here: number };
   /** Sites sharing the plan (1: this one alone). */
   sites: number;
+  /** How many sites the plan lets share it. */
+  covers: number;
   /** Pages the latest audit read, and how many it may. */
   pages: { used: number | null; of: number | null };
   /** On a trial the articles are for the whole trial, not a month. */
@@ -148,7 +150,7 @@ export async function loadUsage(sql: Sql, slug: string, now = new Date()): Promi
   const sites = allowance?.sites.length ?? 1;
   const mine = allowance?.sites.find((site) => site.id === org.id);
   const questions = { used: allowance?.used.questions ?? 0, of: limits && Number.isFinite(limits.questions) ? limits.questions : null, here: mine?.questions ?? 0 };
-  const base = { org, rights, since, until, trial, sites, questions };
+  const base = { org, rights, since, until, trial, sites, covers: limits && Number.isFinite(limits.sites) ? limits.sites : 1, questions };
   if (!hasWorkspace(org.id)) {
     return {
       ...base,

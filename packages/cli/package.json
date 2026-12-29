@@ -1,7 +1,7 @@
 {
   "name": "answerkit",
   "version": "0.12.0",
-  "description": "GEO and SEO for your coding agent: find out what AI assistants and Google say about your business, fix what blocks you, and track what moved.",
+  "description": "Open-source GEO and SEO: measure what AI assistants and Google say about your business, fix what blocks you, write what is missing, and track what moved. From your terminal, your coding agent or your browser.",
   "license": "MIT",
   "type": "module",
   "bin": {
