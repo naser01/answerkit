@@ -1,0 +1,22 @@
+# What `docker build -f apps/web/Dockerfile .` leaves out of the image: keys
+# and data first, then what the build makes again or doesn't need.
+**/.env
+**/.env.*
+!**/.env.example
+**/secrets
+**/.workspaces
+**/*.key.json
+**/*.pem
+/answerkit
+
+**/.git
+**/node_modules
+**/dist
+**/.next
+**/.pack
+**/*.tgz
+**/*.tsbuildinfo
+**/logs
+/context.md
+/visuals
+/wordpress

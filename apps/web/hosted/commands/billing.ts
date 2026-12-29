@@ -54,7 +54,7 @@ try {
     }
 
     case "setup": {
-      if (!provider.configured) throw new Error("Set PADDLE_API_KEY and PADDLE_CLIENT_TOKEN in .env first (see DEPLOY.md).");
+      if (!provider.configured) throw new Error("Set PADDLE_API_KEY and PADDLE_CLIENT_TOKEN in .env first (see docs/self-hosting.md).");
       console.log(`Paddle ${provider.checkout?.environment}:`);
       for (const plan of await listPlans(sql)) {
         if (plan.providerPriceId) {

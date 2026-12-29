@@ -4,8 +4,8 @@ import { db } from "@/lib/server/db";
 import { closedLocally } from "@/lib/server/closed";
 
 /* ---------------------------------------------------------------
-   Is this server ready to take requests? Railway asks before a new
-   deploy takes over (DEPLOY.md); an uptime monitor can too. It answers
+   Is this server ready to take requests? A host can ask before
+   a new deploy takes over (docs/self-hosting.md); an uptime monitor can too. It answers
    two yeses or noes and nothing else: the database answers, and the
    workspaces folder can be written. No names, counts or errors.
    --------------------------------------------------------------- */

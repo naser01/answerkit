@@ -164,6 +164,16 @@ describe("the measures, worked out by hand", () => {
     assert.deepEqual(figures.consistency.tally, { n: 1, of: 2 });
   });
 
+  test("an answer that cites nothing still counts, and one that only criticises still names you", () => {
+    const day = check("2026-12-01", [{ q: 1, s: WEB, names: ["Acme"], tone: "unfavourable", text: "Avoid Acme: it loses data." }, { q: 2, s: WEB, names: ["Bolt"] }]);
+    day.records.answers[1].citations = [{ url: "https://acme.example/p", title: "Acme", domain: "acme.example" }] as never;
+    const d = buildDashboard(input([day]));
+    const keys = more(d);
+    assert.deepEqual(d.figures.find((figure) => figure.key === "visibility")!.tally, { n: 1, of: 2 });
+    assert.deepEqual(keys.cited.tally, { n: 1, of: 2 }, "of both answers, not of the one that cites");
+    assert.equal(keys.sentiment.value, "0");
+  });
+
   test("how complete the answers are, by assistant", () => {
     assert.deepEqual(d.health.map((row) => [row.key, row.expected, row.collected, row.failed, row.waiting, row.newest]), [
       [WEB, 4, 3, 0, 1, "2026-12-01"],

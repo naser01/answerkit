@@ -1,0 +1,60 @@
+# The portal and its daily job on one server: docs/self-hosting.md says how.
+# Settings come from .env beside this file (.env.example lists them).
+name: answerkit
+
+services:
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+      args:
+        SITE_URL: ${SITE_URL:?Set SITE_URL in .env}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Set NEXT_PUBLIC_SUPABASE_URL in .env}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:?Set NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in .env}
+        NEXT_PUBLIC_INSTANCE_NAME: ${NEXT_PUBLIC_INSTANCE_NAME:-}
+        NEXT_PUBLIC_SUPPORT_EMAIL: ${NEXT_PUBLIC_SUPPORT_EMAIL:-}
+        NEXT_PUBLIC_INSTANCE_LOGO: ${NEXT_PUBLIC_INSTANCE_LOGO:-}
+    image: answerkit-web
+    env_file: .env
+    environment:
+      PORT: "3000"
+      WORKSPACES_DIR: /data/workspaces
+    # This server alone: put a web server with a certificate in front of it.
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
+    volumes: ["data:/data"]
+    # Also lets a database on the server itself be reached, as host.docker.internal.
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+
+  # Calls the daily job at 04:00, 05:00 and 06:00 UTC: each call works for
+  # under five minutes and the next carries on, so nothing is done twice.
+  daily:
+    image: alpine:3.21
+    environment:
+      CRON_SECRET: ${CRON_SECRET:?Set CRON_SECRET in .env}
+    command: ["sh", "-c", "echo '0 4-6 * * * /daily > /proc/1/fd/1 2>&1' | crontab - && exec crond -f -l 8"]
+    configs:
+      - source: daily
+        target: /daily
+        mode: 0555
+    depends_on:
+      web: { condition: service_healthy }
+    init: false
+    restart: unless-stopped
+
+configs:
+  daily:
+    content: |
+      #!/bin/sh
+      date -u
+      wget -q -T 900 -O - --header "Authorization: Bearer $$CRON_SECRET" http://web:3000/api/cron/daily || echo "The daily job didn't answer."
+      echo
+
+volumes:
+  data:

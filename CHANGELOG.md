@@ -4,9 +4,13 @@ Answerkit's releases. Each one is a git tag (`v<version>`) with a GitHub
 release; both packages, `answerkit` and `@answerkit/core`, share the
 version, and so does the kit (`kit.md`).
 
-## Unreleased
+## 0.12.0
 
-Images that reach every site, the kit in full Kit Standard v1, the
+The portal, open source: `npx answerkit open` shows a workspace in your
+browser, and a guide takes a team from an empty project to a server of its
+own. Measuring is rebuilt: names in any script, questions that keep their
+identity, ChatGPT and Gemini as people see them in the app, and margins
+that don't call chance a change. Images that reach every site, the kit in full Kit Standard v1, the
 audit's crawl kept on file and read by the rest of the kit, its fix
 list in order of what is at stake, the site's llms.txt written from what
 the kit knows and kept current, the report redrawn as a dashboard,
@@ -845,8 +849,14 @@ and why, raises alerts and proposes the questions worth asking.
   carry the setup note about needing an account.
 - The portal is here: `apps/web`, the kit in a browser for a team or for
   clients, with its database suites. It has its own licence (AGPL-3.0; the
-  kit stays MIT) and its own install, and the packages don't need it. A
-  guide to running your own is still to come.
+  kit stays MIT) and its own install, and the packages don't need it.
+- A server of your own, for a team or for clients:
+  [`docs/self-hosting.md`](docs/self-hosting.md), with a `Dockerfile` and a
+  `compose.yaml` (the portal, and its daily job) beside a Supabase project.
+  `npm run check:server` says what is missing or set wrong and what to do
+  about it, prints no secret and spends nothing. A database on a private
+  network with no encryption takes `?sslmode=disable`; everything else is
+  always encrypted.
 - `npx answerkit open`: the workspace in your browser, on this computer
   alone. Visibility, content, site health and results with the figures the
   report gives, drafts to review and approve, and Settings → Providers,

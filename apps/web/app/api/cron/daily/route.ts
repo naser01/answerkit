@@ -9,10 +9,9 @@ import { closedLocally } from "@/lib/server/closed";
 
 /* ---------------------------------------------------------------
    The daily job as a URL, for any scheduler that can call one with
-   "Authorization: Bearer <CRON_SECRET>". On Railway a cron service
-   calls it, because the workspaces live on the web service's volume
-   (DEPLOY.md); locally, Windows Task Scheduler runs
-   scripts/daily-sync.ps1.
+   "Authorization: Bearer <CRON_SECRET>". It runs
+   here, in the web service, because the workspaces are on its disk
+   (docs/self-hosting.md; compose.yaml has such a scheduler).
 
    1. Subscriptions, asked of Paddle, in case a notice was missed (so
       no run starts for a plan that has ended, or waits for one paid).

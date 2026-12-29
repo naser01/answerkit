@@ -31,8 +31,56 @@ jobs:
       - run: npm run build
         working-directory: apps/web
       # Every database suite, on a Postgres in Docker. No keys and no AI.
+      # The three that need more are named in apps/web/README.md.
       - run: npm run test:plain
         working-directory: apps/web
+
+  # A site built with code reads its articles from the portal: the examples in
+  # the docs, installed from npm and built, on a Postgres in Docker.
+  content-sites:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/web/package-lock.json
+      - run: npm ci && npm run build
+      - run: npm ci && npm run test:plain -- content-sites
+        working-directory: apps/web
+
+  # docs/self-hosting.md's container: it builds, runs as an ordinary user, and
+  # says what is missing. The sign-in address and key here are made up.
+  server:
+    name: The server's container
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build it, as the guide does
+        working-directory: apps/web
+        run: |
+          cp .env.example .env
+          fill() { sed -i "s|^$1=.*|$1=$2|" .env; grep -q "^$1=" .env || echo "$1=$2" >> .env; }
+          fill SITE_URL http://localhost:3000
+          fill DATABASE_URL "postgresql://postgres:postgres@database.invalid:5432/postgres?sslmode=disable"
+          fill NEXT_PUBLIC_SUPABASE_URL https://project.supabase.invalid
+          fill NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY made-up
+          fill SUPABASE_SERVICE_ROLE_KEY made-up
+          fill CONNECTIONS_KEY "$(openssl rand -base64 32)"
+          fill CRON_SECRET "$(openssl rand -hex 32)"
+          docker compose build
+      - name: Start it without a database, and ask what is wrong
+        working-directory: apps/web
+        run: |
+          docker compose run --rm --entrypoint sh web -c 'test "$(id -un)" = node && touch /data/workspaces/x && git --version && test ! -e .env'
+          docker compose up -d --no-deps web
+          for i in $(seq 30); do code=$(curl -s -o health.json -w '%{http_code}' http://127.0.0.1:3000/api/health || true); [ "$code" = 503 ] && break; sleep 2; done
+          cat health.json; grep -q '"ok":false,"database":false,"workspaces":true' health.json
+          docker compose exec -T web npm run check:server > found.txt && exit 1
+          cat found.txt; grep -q "The database didn't answer" found.txt
 
   # `answerkit open`: the packed app, started by the command, whole.
   open:

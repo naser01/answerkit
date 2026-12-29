@@ -5,7 +5,7 @@ import { closedLocally } from "@/lib/server/closed";
 
 /* ---------------------------------------------------------------
    Paddle's notices (webhooks): the address set in Paddle under
-   Developer tools → Notifications (DEPLOY.md).
+   Developer tools → Notifications (docs/self-hosting.md).
 
    - A notice counts only with a valid Paddle-Signature, made with this
      server's PADDLE_WEBHOOK_SECRET, within five minutes; anything else

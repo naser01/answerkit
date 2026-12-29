@@ -24,8 +24,8 @@ export class WorkspaceAccessError extends Error {}
 export class WorkspaceBusy extends Error {}
 
 /**
- * Where workspaces live: WORKSPACES_DIR (on Railway, a folder on the
- * service's volume), or .workspaces in this project for development.
+ * Where workspaces live: WORKSPACES_DIR (on a server, a folder on a
+ * disk that lasts), or .workspaces in this project for development.
  */
 export function workspacesRoot() {
   loadEnv();

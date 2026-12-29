@@ -230,7 +230,7 @@ export async function savePlanSetting(sql: Sql, provider: BillingProvider | null
   const priceId = input.providerPriceId?.trim() || null;
   if (priceId) {
     if (!PRICE.test(priceId)) throw new BillingRefused("A Paddle price id looks like pri_ followed by 26 letters and digits.");
-    if (!provider?.configured) throw new BillingRefused("Set up Paddle on the server first (see DEPLOY.md); then its prices can be checked.");
+    if (!provider?.configured) throw new BillingRefused("Set up Paddle on the server first (see docs/self-hosting.md); then its prices can be checked.");
     const [taken] = await sql`select key from billing_plans where (provider_price_id = ${priceId} or ${priceId} = any(previous_price_ids)) and key <> ${input.key}`;
     if (taken) throw new BillingRefused(`That Paddle price is already ${taken.key}'s.`);
     const [current] = await sql`select currency from billing_plans where key = ${input.key}`;

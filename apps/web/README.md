@@ -9,9 +9,9 @@ Answerkit workspace on the server's disk, and it can be downloaded whole.
 On your own computer, for one workspace, there is nothing to set up:
 `npx answerkit open` runs this app for you ([how](#on-one-computer)).
 
-It is early: this is the code a hosted service runs, moved here. A guide to
-running your own, and an installer, are still to come. What needs setting up
-today is in [`.env.example`](.env.example).
+For a team or for clients, [Run your own server](../../docs/self-hosting.md)
+goes from an empty Supabase project to a working one, with the
+[`Dockerfile`](Dockerfile) and [`compose.yaml`](compose.yaml) here.
 
 ## Run it for development
 
@@ -61,9 +61,26 @@ npm run test:plain                # every database suite, on a Postgres in Docke
 npm run test:plain -- billing     # one of them
 ```
 
-`test:plain` needs Docker and nothing else: no keys, no account, no AI.
-The other `test:` scripts run against the database in `.env`.
-`test:browser` and `test:signup-live` ask an AI assistant and cost a little.
+`test:plain` needs Docker and nothing else: no keys, no account, no AI. It is
+what the public CI runs. `npm run test:plain -- content-sites` is left out of
+the whole because it installs two sites from npm and builds them (about two
+minutes); the CI runs it on its own.
+
+Three suites need more than a database, so the CI can't run them. They use the
+Supabase project in `.env` (one of your own, made for testing), and clean up
+after themselves:
+
+| Suite | What it needs | Cost |
+|---|---|---|
+| `test:speed` | Supabase's sign-in, a production build (`npm run build`), and Chrome or Edge for the clicks | none |
+| `test:browser` | Supabase's sign-in, the site running on port 3100, a test brand with a draft to review, and an AI key | a few cents |
+| `test:signup-live` | the same, with open sign-ups on | up to $1.50, usually about $0.20 |
+
+`test:backups` runs in both places: with Supabase's settings it also stores a
+file in the real bucket, reads it back and removes it.
+
+`npm run check:server` looks at a server that is set up: what is missing or
+wrong, and what to do about it.
 
 ## What is where
 

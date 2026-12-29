@@ -78,11 +78,15 @@ export async function proxy(request: NextRequest) {
   // Local mode's first page, which a server doesn't have: the page says so.
   if (request.nextUrl.pathname === "/open") return NextResponse.next();
 
+  // A server nobody has set up yet says so, instead of failing on every page.
+  const [url, key] = [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY];
+  if (!url || !key) return new NextResponse("This server isn't set up yet: its sign-in settings are missing. docs/self-hosting.md says how, and npm run check:server what's left.\n", { status: 503, headers: { "Cache-Control": "no-store" } });
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    url,
+    key,
     {
       cookies: {
         getAll: () => request.cookies.getAll(),

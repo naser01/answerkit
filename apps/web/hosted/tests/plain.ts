@@ -22,10 +22,12 @@ import postgres from "postgres";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const ISOLATION = ["1/5", "2/5", "3/5", "4/5", "5/5", "links", "actions-A", "actions-B", "after"].map((part) => `isolation:${part}`);
-const SUITES = [...ISOLATION, "access", "visibility", "billing", "bridge", "connections", "content-api", "drafts", "golive", "health", "queue", "repository-apps", "settings", "signup", "team", "articles", "results"]
+const SUITES = [...ISOLATION, "access", "visibility", "billing", "bridge", "connections", "content-api", "drafts", "golive", "health", "queue", "repository-apps", "settings", "signup", "team", "articles", "results", "backups", "server-check"]
   // A deployment's own suites, where they are.
   .filter((name) => name.includes(":") || fs.existsSync(path.join(import.meta.dirname, `${name}.ts`)));
 const AT_ONCE = 6;
+/** Nothing here reaches an account: a deployment's own .env doesn't replace a value that is already there, though empty. */
+const NO_ACCOUNTS = Object.fromEntries(["DATABASE_POOLER_HOST", "NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY"].map((name) => [name, ""]));
 
 const asked = process.argv.slice(2).flatMap((name) => (name === "isolation" ? ISOLATION : [name]));
 const suites = asked.length ? asked : SUITES;
@@ -51,7 +53,7 @@ try {
   const url = (database: string) => `postgres://postgres:${password}@127.0.0.1:${port}/${database}`;
   const run = (args: string[], database: string, log?: string) =>
     new Promise<{ code: number | null; output: string }>((resolve) => {
-      const child = spawn(process.execPath, args, { cwd: ROOT, env: { ...process.env, DATABASE_URL: url(database), DATABASE_POOLER_HOST: "" }, stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(process.execPath, args, { cwd: ROOT, env: { ...process.env, ...NO_ACCOUNTS, DATABASE_URL: url(database) }, stdio: ["ignore", "pipe", "pipe"] });
       let output = "";
       child.stdout.on("data", (data) => (output += data));
       child.stderr.on("data", (data) => (output += data));

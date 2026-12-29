@@ -1,6 +1,6 @@
 # What things cost
 
-Answerkit is free and MIT-licensed. You pay only for API calls, with your
+Answerkit is free and open source. You pay only for API calls, with your
 own keys, straight to the providers. Every paid command shows a quote
 first and spends nothing without `--yes`. Spending stops at the caps in
 `answerkit/answerkit.yaml`:

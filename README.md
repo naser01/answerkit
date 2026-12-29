@@ -5,13 +5,20 @@
 
 # Answerkit
 
-**Answerkit by Growth Avenue.** GEO and SEO for your coding agent. It finds out what AI assistants
-and Google say about your business, fixes what blocks you, writes the pages
-most worth publishing, and tracks what moved.
+**Answerkit by Growth Avenue** is an open-source GEO and SEO platform. It
+measures how visible your business is in AI answers and on Google, acts on
+it (fixes what blocks you, writes the pages most worth publishing), and
+tracks what each action did.
 
-You run it through a coding agent such as Claude Code, Codex, Cursor or
-Gemini. The `answerkit` command does the exact work (files, API calls,
-counting, checks); the kit's skills tell the agent how to do the rest.
+Use it whichever way suits you, on the same files:
+
+- **With your coding agent** (Claude Code, Codex, Cursor, Gemini): the
+  `answerkit` command does the exact work (files, API calls, counting,
+  checks), and the kit's skills tell the agent how to do the rest.
+- **In your browser, on your computer:** `npx answerkit open`.
+- **On a server of your own,** for a team or your clients:
+  [how to run one](docs/self-hosting.md).
+
 You bring your own API keys, and nothing is published without your OK.
 
 > **Status: early.** This release sets a business up (it creates the
@@ -396,6 +403,7 @@ The formats are described in
 
 - [Getting started](docs/getting-started.md), on Windows and macOS
 - [What things cost](docs/costs.md)
+- [Run your own server](docs/self-hosting.md), for a team or for clients
 - [Every command](docs/commands.md)
 - [When something goes wrong](docs/troubleshooting.md)
 - [The setup file agents follow](setup.md)
@@ -410,7 +418,7 @@ kit.md                 the kit's header and guide (Kit Standard v1)
 skills/                Agent Skills
 visuals/               the kit's artwork for catalogues (scripts/visuals.mjs draws it)
 setup.md               what the one-prompt setup sends an agent to
-docs/                  getting started, costs, commands, troubleshooting
+docs/                  getting started, costs, running a server, commands, troubleshooting
 examples/plausible/    a real workspace, made by following setup.md
 packages/core/         @answerkit/core: the engine, with no database, and the Growth Avenue look
 packages/cli/          answerkit: the command

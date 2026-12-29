@@ -12,7 +12,9 @@ import { loadEnv, requireEnv } from "./env.ts";
  * serverless hosting, where prepared statements must be off).
  *
  * A DATABASE_URL on this computer is a plain Postgres of our
- * own: no TLS and no pooler, whatever the pooler's settings say.
+ * own: no TLS and no pooler, whatever the pooler's settings say. One
+ * elsewhere on a private network says ?sslmode=disable; without that,
+ * the connection is always encrypted.
  */
 export function connect(options: { max?: number; idleTimeout?: number; maxLifetime?: number; debug?: () => void } = {}) {
   loadEnv();
@@ -23,7 +25,9 @@ export function connect(options: { max?: number; idleTimeout?: number; maxLifeti
 
   const url = new URL(requireEnv("DATABASE_URL"));
   const port = Number(process.env.DATABASE_POOLER_PORT || 5432);
-  const here = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  const here = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || url.searchParams.get("sslmode") === "disable";
+  // Said to the client below, not to the database, which doesn't know the word.
+  url.searchParams.delete("sslmode");
   const base = {
     ssl: here ? (false as const) : ("require" as const),
     max: options.max ?? 1,

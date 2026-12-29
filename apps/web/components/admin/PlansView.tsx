@@ -172,7 +172,7 @@ export default function PlansView({ data, notice, preview = false }: { data: Pla
         <p className={styles.muted}>
           {data.configured
             ? `Paddle, ${data.environment === "production" ? "live" : "sandbox (test mode)"}.`
-            : "Paddle isn't set up on this server: the plans show “Payments open soon”. See DEPLOY.md."}{" "}
+            : "Paddle isn't set up on this server: the plans show “Payments open soon”. See docs/self-hosting.md."}{" "}
           A price change here needs a Paddle price for the same amount (npm run billing -- setup makes one for a plan without a price id).
         </p>
       </Card>
