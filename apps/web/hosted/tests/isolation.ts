@@ -2389,8 +2389,11 @@ try {
 
     /* ---------- Keys ---------- */
     section("No keys in any workspace, file or export bundle");
-    const secrets = [...serverSecrets(), A.sitePassword, B.sitePassword, A.sealed, B.sealed];
-    check(secrets.length >= 7, `looking for ${secrets.length} secret values the server holds (with the test websites' sign-ins, plain and sealed)`);
+    // How many the server holds depends on its settings; its database's address is always one.
+    const own = serverSecrets();
+    const siteSecrets = [A.sitePassword, B.sitePassword, A.sealed, B.sealed];
+    const secrets = [...own, ...siteSecrets];
+    check([...own].length >= 1 && siteSecrets.every((secret) => secret?.length >= 12), `looking for ${secrets.length} secret values the server holds (with the test websites' sign-ins, plain and sealed)`);
     const realDirs = fs.existsSync(realRoot) ? fs.readdirSync(realRoot).map((name) => path.join(realRoot, name)).filter((dir) => fs.statSync(dir).isDirectory()) : [];
     for (const [where, dirs] of [["real", realDirs], ["test", [A.dir, B.dir]]] as const) {
       const keyFiles = dirs.flatMap((dir) => workspaces.keyFilesIn(dir).map((file) => `${path.basename(dir)}/${file}`));

@@ -101,6 +101,8 @@ try {
         const ok = output.split("\n").filter((line) => line.startsWith("  ok  ")).length;
         if (code) failed++;
         console.log(`${code ? "  FAIL" : "  ok  "}  ${next.suite}: ${ok} checks, ${seconds(from)}`);
+        // On GitHub, what failed shows on the run's page, without its log.
+        if (code && process.env.GITHUB_ACTIONS) console.log(`::error title=${next.suite}::${output.split("\n").filter((line) => /FAIL|Error/.test(line)).slice(0, 5).map((line) => line.trim().slice(0, 200)).join("%0A")}`);
         if (code) console.log(output.split("\n").filter((line) => /FAIL|Error/.test(line)).slice(0, 5).map((line) => `          ${line.slice(0, 200)}`).join("\n") + `\n          all of it: ${log}`);
       }
     }),
