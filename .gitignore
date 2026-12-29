@@ -18,3 +18,6 @@ npm-debug.log*
 
 # The kit, copied into the command package when it is packed.
 /packages/cli/kit/
+
+# What the command knows of its release's portal, written when it is packed (apps/web/scripts/pack.mjs).
+/packages/cli/app.json

@@ -1,6 +1,7 @@
 import { handleEvent } from "@/hosted/billing.ts";
 import { billingProvider } from "@/lib/server/billing";
 import { db } from "@/lib/server/db";
+import { closedLocally } from "@/lib/server/closed";
 
 /* ---------------------------------------------------------------
    Paddle's notices (webhooks): the address set in Paddle under
@@ -17,6 +18,8 @@ import { db } from "@/lib/server/db";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
+  const closed = closedLocally();
+  if (closed) return closed;
   const provider = billingProvider();
   const raw = await request.text();
   const event = provider.verifyWebhook(raw, request.headers.get("paddle-signature"));

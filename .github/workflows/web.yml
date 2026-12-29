@@ -3,9 +3,9 @@ name: Portal
 on:
   push:
     branches: [main]
-    paths: ["apps/web/**", "packages/core/**", "examples/**", ".github/workflows/web.yml"]
+    paths: ["apps/web/**", "packages/**", "examples/**", ".github/workflows/web.yml"]
   pull_request:
-    paths: ["apps/web/**", "packages/core/**", "examples/**", ".github/workflows/web.yml"]
+    paths: ["apps/web/**", "packages/**", "examples/**", ".github/workflows/web.yml"]
 
 permissions:
   contents: read
@@ -33,3 +33,26 @@ jobs:
       # Every database suite, on a Postgres in Docker. No keys and no AI.
       - run: npm run test:plain
         working-directory: apps/web
+
+  # `answerkit open`: the packed app, started by the command, whole.
+  open:
+    name: answerkit open (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/web/package-lock.json
+      - run: npm ci && npm run build
+        shell: bash
+      - run: npm ci && npm run pack && npm run test:local
+        working-directory: apps/web
+        shell: bash

@@ -71,6 +71,14 @@ function checksStamp(dir: string) {
   return stampText(stamp);
 }
 
+/** What changes when anything the portal's summary is made from changes: a report's files, the pieces, Results and the run log too. */
+export function workspaceStamp(dir: string) {
+  const stamp: Stamp = { files: 0, bytes: 0, newest: 0 };
+  for (const folder of ["content", "proof"]) add(stamp, insideWorkspace(dir, folder), true);
+  add(stamp, insideWorkspace(dir, "log.jsonl"), false);
+  return `${inputsStamp(dir)}|${stampText(stamp)}`;
+}
+
 /** What changes when anything a report reads changes. */
 function inputsStamp(dir: string) {
   const stamp: Stamp = { files: 0, bytes: 0, newest: 0 };

@@ -43,6 +43,7 @@ npx answerkit doctor                            # what's missing or wrong
 npx answerkit audit                             # the free site audit
 npx answerkit check                             # the quote for an AI visibility check
 npx answerkit check --yes                       # run it, within your caps
+npx answerkit open                              # all of it in your browser, on this computer
 ```
 
 The report is in `answerkit/reports/`, as Markdown and as a web page.

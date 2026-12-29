@@ -105,7 +105,7 @@ export default function VisibilityFrame({
         actions={
           d ? (
             <Menu label="Share, download and print">
-              {data.rights.plan && (
+              {data.rights.plan && data.org.plan !== "local" && (
                 <Link href={withPanel("share")} className={menuItemClass} scroll={false}>
                   Share a link…
                 </Link>
@@ -188,7 +188,7 @@ export default function VisibilityFrame({
             : "The first check asks AI assistants your buyers' questions and counts who they name. Its figures, the questions, your competitors and the pages the answers rely on appear here."}
         </EmptyState>
       )}
-      {panel === "share" && data.rights.plan && d && (
+      {panel === "share" && data.rights.plan && data.org.plan !== "local" && d && (
         <SidePanel title="Share this report" eyebrow="Visibility" close={close}>
           <p className={styles.panelText}>
             A read-only link to the report as chosen here ({data.choice ? periodWords(data.choice.days).toLowerCase() : ""}

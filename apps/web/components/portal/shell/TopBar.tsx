@@ -23,7 +23,7 @@ export function TopBarView({ data, base = "/portal", preview = false }: { data: 
             <span className={styles.agencyLabel}>{preview ? "Agency · preview" : `Agency · ${data?.agencyRole}`}</span>
           </Link>
         )}
-        {data && !preview && <AccountMenu email={data.email} />}
+        {data && !preview && data.email && <AccountMenu email={data.email} />}
       </div>
     </header>
   );

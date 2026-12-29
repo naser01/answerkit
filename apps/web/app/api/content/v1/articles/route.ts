@@ -1,5 +1,6 @@
 import { failed, listResponse, refusedFromBrowser } from "@/hosted/content-api.ts";
 import { db } from "@/lib/server/db";
+import { closedLocally } from "@/lib/server/closed";
 
 /* ---------------------------------------------------------------
    The content API: the brand's approved articles, for its
@@ -16,6 +17,8 @@ import { db } from "@/lib/server/db";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
+  const closed = closedLocally();
+  if (closed) return closed;
   try {
     return await listResponse(db(), request);
   } catch (error) {
@@ -25,5 +28,7 @@ export async function GET(request: Request) {
 
 /** A browser's preflight: refused, with no permission given. */
 export function OPTIONS() {
+  const closed = closedLocally();
+  if (closed) return closed;
   return refusedFromBrowser();
 }

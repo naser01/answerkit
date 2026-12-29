@@ -54,7 +54,8 @@ npx answerkit init --site https://example.com
 ```
 
 Then copy `answerkit/.env.example` to `answerkit/.env` and type your keys
-into it: an OpenAI key (for ChatGPT), an OpenRouter key (for Perplexity,
+into it (or into Settings → Providers on the screens `npx answerkit open`
+shows): an OpenAI key (for ChatGPT), an OpenRouter key (for Perplexity,
 Gemini, Claude and Grok), or both. Type them in yourself; don't paste keys
 into a chat with your agent. The workspace's `.gitignore` keeps `.env` out
 of git.
@@ -76,6 +77,24 @@ plain words. It never prints your keys and never spends anything: it checks
 keys with free calls (`--offline` skips them). It exits with code 1 only
 when something must be fixed, and `--json` gives the same result to your
 agent.
+
+### Open it in your browser
+
+```sh
+npx answerkit open           # this workspace, on this computer
+npx answerkit open --demo    # the example workspace, read-only, no keys
+```
+
+The same files on screens you can work in: how often AI names you and
+where it reads, the plan and its drafts to review and approve, the site's
+health and what changed. Under Settings → Providers you can type your keys
+in and test them; they go into the workspace's `.env` and are never shown
+again. It listens on this computer alone, signs you in by itself, and stops
+with Ctrl-C.
+
+The screens are a program of their own ([`apps/web`](apps/web)), fetched
+from this version's release the first time (about 15 MB, its checksum
+checked) and kept in `~/.answerkit`. No other command needs them.
 
 ### Audit your site
 
@@ -366,6 +385,7 @@ The formats are described in
 | `npx answerkit proof [--json]` | Writes what changed since the baseline to `proof/`: the first check against the latest, each published page's re-checks, the audit then and now, each fix with its pages' visits 28 days before and after, the cost, and what didn't work |
 | `npx answerkit connect [--code <code>] [--yes]` | Moves the workspace into a Growth Avenue hosted account, never keys; without `--yes` it only shows what would be sent |
 | `npx answerkit pack [file]` / `unpack <file> [folder]` | The workspace as one file (keys left out), and back again, every name and checksum checked |
+| `npx answerkit open [--demo] [--port <n>] [--no-browser]` | Opens the workspace in your browser, on this computer alone: visibility, content, site health, results, and your providers' keys |
 | `npx answerkit mcp` | Serves the workspace to Claude or another assistant over the Model Context Protocol |
 | `npx answerkit check [--yes] [--new] [--questions <n>] [--answers <n>] [--assistants <keys>]` | Quotes a check of what AI assistants say; with `--yes`, runs it within the caps and writes the report |
 | `npx answerkit report [check] [--json]` | Writes the report for a check (default: the latest) to `reports/` |

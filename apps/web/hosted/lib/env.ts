@@ -1,5 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { localMode } from "../local/mode.ts";
+import { readWorkspaceKeys } from "../local/workspace.ts";
 
 /** The app's own folder (hosted/lib → ../..). */
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -12,8 +14,9 @@ export const HOME = process.env.ANSWERKIT_HOME ? path.resolve(/* turbopackIgnore
 
 let loaded = false;
 
-/** Loads .env once. Values already set in the environment win. */
+/** Loads .env once. Values already set in the environment win. In local mode the keys are the workspace's own, read again each time. */
 export function loadEnv() {
+  if (localMode()) return readWorkspaceKeys();
   if (loaded) return;
   loaded = true;
   try {

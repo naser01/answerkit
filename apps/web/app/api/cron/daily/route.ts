@@ -5,6 +5,7 @@ import { syncSubscriptions } from "@/hosted/billing.ts";
 import { runDue } from "@/hosted/runner.ts";
 import { billingProvider } from "@/lib/server/billing";
 import { db } from "@/lib/server/db";
+import { closedLocally } from "@/lib/server/closed";
 
 /* ---------------------------------------------------------------
    The daily job as a URL, for any scheduler that can call one with
@@ -40,6 +41,8 @@ function authorised(request: Request) {
 }
 
 export async function GET(request: Request) {
+  const closed = closedLocally();
+  if (closed) return closed;
   // Unknown callers learn nothing, not even that this exists.
   if (!authorised(request)) return new Response("Not found", { status: 404 });
 

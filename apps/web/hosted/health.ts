@@ -30,6 +30,7 @@ import { withRetry, type Sql } from "./lib/db.ts";
 import { loadEnv } from "./lib/env.ts";
 import { ConnectionRefused, inConnectedRepository, KIND_NAMES, REQUEST_NAMES, siteScreenParts, TARGET_OF, isKind, type Kind, type SiteFetchers, type SiteScreen } from "./connections.ts";
 import { auditChanges, DraftRefused, fixIds, noLinks, orderedFixes, record, screenOrg, type Actor, type AuditChanges, type DraftRights, type OrderedFix, type ScreenOrg } from "./drafts.ts";
+import { isLocal } from "./local/mode.ts";
 import { hostedSettingsYaml, limitsFor, readPreferences, trialState } from "./plans.ts";
 import { saveSummary } from "./reports.ts";
 import { localSitesAllowed, sitePageFetch, siteFetch } from "./site-fetch.ts";
@@ -204,7 +205,8 @@ export async function loadHealth(sql: Sql, slug: string, tab: HealthTab, now = n
     ...base,
     latest: result && day ? { day, site: result.site, score: result.score, pagesAudited: result.pagesAudited, counts: result.counts, startedAt: result.startedAt } : null,
     history,
-    nextCrawl: audits && result ? localDay(new Date(Math.max(Date.parse(result.startedAt) + WEEK_MS, now.getTime()))) : null,
+    // On the person's own computer a crawl comes when they ask, or on their schedule's days.
+    nextCrawl: audits && result && org.plan !== "local" ? localDay(new Date(Math.max(Date.parse(result.startedAt) + WEEK_MS, now.getTime()))) : null,
     crawling: running ? { pages: pagesSaid(running), live: true } : unfinished ? { pages: unfinished.pages.length, live: false } : null,
     check: rights.plan ? checkWhy(org, audits, day, running, now) : null,
   };
@@ -244,7 +246,7 @@ function checkWhy(org: ScreenOrg, audits: boolean, day: string | null, running: 
   if (!audits) return { can: false, why: "Your plan doesn't include the site audit." };
   if (org.paused) return { can: false, why: "Your workspace is paused." };
   if (!org.website) return { can: false, why: "Add your website's address in Settings first." };
-  if (day && day === localDay(now)) return { can: false, why: "Checked today already. You can check again tomorrow." };
+  if (org.plan !== "local" && day && day === localDay(now)) return { can: false, why: "Checked today already. You can check again tomorrow." };
   if (org.busy) return { can: false, why: "Your workspace is busy with a run. Try again in a few minutes." };
   return { can: true, why: null };
 }
@@ -432,13 +434,14 @@ export async function auditRefusal(sql: Sql, organizationId: string, now = new D
     from organizations o left join workspaces w on w.organization_id = o.id
     where o.id = ${organizationId}`);
   if (!row) return "There's no such brand.";
-  const writes = ["trial", "starter", "growth", "pro"].includes(row.plan) || Boolean(row.managed_from);
+  const writes = ["trial", "starter", "growth", "pro", "local"].includes(row.plan) || Boolean(row.managed_from);
   if (!writes) return "Your plan doesn't include the site audit.";
   if (row.status === "paused") return "Your workspace is paused.";
   if (!row.website) return "Add your website's address in Settings first.";
   if (row.plan === "trial" && !row.setup_done_at) return "Finish setting up first: the audit starts with your trial.";
   if (row.busy) return String(row.busy).startsWith("audit") ? "Your site is being read now." : "Your workspace is busy with a run. Try again in a few minutes.";
-  if (hasWorkspace(organizationId) && latestAudit(workspaceDir(organizationId))?.name === `${localDay(now)}.json`) return "Your site was checked today already. You can check again tomorrow.";
+  // On the person's own computer they may check as often as `answerkit audit` lets them.
+  if (row.plan !== "local" && hasWorkspace(organizationId) && latestAudit(workspaceDir(organizationId))?.name === `${localDay(now)}.json`) return "Your site was checked today already. You can check again tomorrow.";
   return null;
 }
 
@@ -467,6 +470,11 @@ export async function auditNow(sql: Sql, organizationId: string, actor: Actor, o
       if (org.plan === "trial") {
         const trial = trialState(dir, org.trial_started_at ? new Date(org.trial_started_at) : null, now, org.trial_written_before ?? 0);
         if (trial.over) throw new DraftRefused(`The trial is over (${trial.why}).`);
+      }
+      // On the person's own computer: `answerkit audit`, with their settings as they are.
+      if (isLocal()) {
+        say("0 pages");
+        return runScheduled(dir, { now, envFile: null, only: ["audit"], auditNow: true, onAuditPage: (pages) => say(`${pages} ${pages === 1 ? "page" : "pages"}`), ...(options.auditFetch ? { auditFetch: options.auditFetch } : {}) });
       }
       // Today's settings, as the daily run writes them, with the audit due today and nothing else of the day's run.
       const limits = await limitsFor(sql, organizationId, org.plan, now);

@@ -341,6 +341,8 @@ describe("the crawl's size and reach, as answerkit.yaml and the run give them", 
       assert.ok(counts.length >= 6);
       // The audit is done for the day; what it made due (llms.txt) comes with the rest.
       assert.deepEqual((await runScheduled(dir, { now: sunday, envFile: null, auditFetch: real, only: ["audit"] })).steps, [], "audited today already");
+      const again = await runScheduled(dir, { now: sunday, envFile: null, auditFetch: real, only: ["audit"], auditNow: true });
+      assert.deepEqual(again.steps.map((step) => step.job), ["audit"], "asked for, it audits again");
       const rest = await runScheduled(dir, { now: sunday, envFile: null, auditFetch: real, only: ["llms"] });
       assert.deepEqual(rest.steps.map((step) => step.job), ["llms"]);
     } finally {

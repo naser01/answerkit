@@ -79,6 +79,50 @@ function whatItCanDo(provider: Provider) {
   return `${provider.label} can ask ${ways.join("; ")}${provider.surfaceFor ? "; and any model you name" : ""}; ${country}${cost}.`;
 }
 
+/** What a provider's own check of its key or login came to, in doctor's words. `source`: where the key came from, " (from .env)". */
+function accessFinding(provider: Provider, result: AccessResult, needs: string[], source = ""): Finding {
+  const name = provider.keys[0];
+  const id = `key:${name}`;
+  const what = `${provider.label} ${provider.access}`;
+  if (result.status === "ok") {
+    const models = new Set(result.models ?? []);
+    const missing = [...new Set(needs.map((key) => getSurface(key).model))].filter((model) => models.size && !models.has(model));
+    const balance = result.balance;
+    if (missing.length) {
+      return { id, status: "warn", title: `${what} works${source}, but it can't use ${missing.join(", ")}.`, fix: "Check the key's project and model access on platform.openai.com, or choose other assistants in answerkit.yaml." };
+    }
+    if (typeof balance === "number" && balance < (provider.minBalance ?? 0.05)) {
+      return {
+        id,
+        status: "warn",
+        title: `${what} works${source}, but its balance is $${balance.toFixed(2)}.`,
+        fix: `Add credit at ${provider.topUp ?? provider.createAt}, or answers through it will be ${provider.minBalance === undefined ? "refused" : "skipped"}.`,
+      };
+    }
+    const inside = [source.replace(/^ \(|\)$/g, ""), typeof balance === "number" ? `balance $${balance.toFixed(2)}` : ""].filter(Boolean).join("; ");
+    return { id, status: "ok", title: `${what} works${inside ? ` (${inside})` : ""}.` };
+  }
+  if (result.status === "rejected") {
+    return {
+      id,
+      status: "problem",
+      title: `${provider.label} rejected the ${provider.access}${source}: ${result.detail}.`,
+      fix: provider.access === "key" ? `Create a new key at ${provider.createAt} and replace ${name} with it.` : `Use the API login and password from ${provider.createAt}.`,
+    };
+  }
+  return {
+    id,
+    status: "warn",
+    title: `Couldn't confirm the ${what}: ${result.detail}.`,
+    fix: result.status === "unreachable" ? "Check your internet connection, or run `npx answerkit doctor --offline`." : undefined,
+  };
+}
+
+/** Tests one provider's key or login as doctor does, spending nothing. `chosen`: the workspace's assistants. */
+export async function testProvider(provider: Provider, chosen: string[] = []): Promise<Finding> {
+  return accessFinding(provider, await provider.check(), chosen.filter((key) => surfaceOf(key)?.provider === provider.id));
+}
+
 const LEVEL_RANK: Record<Status, number> = { ok: 0, optional: 1, todo: 2, warn: 3, problem: 4 };
 
 export function checkNode(version: string): Finding {
@@ -448,51 +492,15 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
       continue;
     }
 
-    const result: AccessResult = await provider.check();
+    const result = await provider.check();
+    add(accessFinding(provider, result, needs, source));
+    if (result.status === "ok" || result.status === "limited") ready.push(...needs);
     if (result.status === "ok") {
-      ready.push(...needs);
-      const models = new Set(result.models ?? []);
-      const missing = [...new Set(needs.map((key) => getSurface(key).model))].filter((model) => models.size && !models.has(model));
-      const balance = result.balance;
-      if (missing.length) {
-        add({
-          id,
-          status: "warn",
-          title: `${what} works${source}, but it can't use ${missing.join(", ")}.`,
-          fix: "Check the key's project and model access on platform.openai.com, or choose other assistants in answerkit.yaml.",
-        });
-      } else if (typeof balance === "number" && balance < (provider.minBalance ?? 0.05)) {
-        add({
-          id,
-          status: "warn",
-          title: `${what} works${source}, but its balance is $${balance.toFixed(2)}.`,
-          fix: `Add credit at ${provider.topUp ?? provider.createAt}, or answers through it will be ${provider.minBalance === undefined ? "refused" : "skipped"}.`,
-        });
-      } else {
-        const shownBalance = typeof balance === "number" ? `; balance $${balance.toFixed(2)}` : "";
-        const inside = provider.access === "key" ? ` (${sourceOf(name)}${shownBalance})` : shownBalance;
-        add({ id, status: "ok", title: `${what} works${inside}.` });
-      }
       add({ id: `can:${provider.id}`, status: "ok", title: whatItCanDo(provider) });
       const apps = ["chatgpt-app", "gemini-app"];
       if (provider.id === "dataforseo" && workspace && !chosen.some((key) => apps.includes(key))) {
         add({ id: "apps", status: "optional", title: "ChatGPT and Gemini can be asked as people see them in the app, too.", fix: `Add ${list(apps)} under \`assistants:\` in answerkit.yaml: about $${APP_PRICE} an answer each. Reports then count what the apps say in the headline.` });
       }
-    } else if (result.status === "rejected") {
-      add({
-        id,
-        status: "problem",
-        title: `${provider.label} rejected the ${provider.access}${source}: ${result.detail}.`,
-        fix: provider.access === "key" ? `Create a new key at ${provider.createAt} and replace ${name} with it.` : `Use the API login and password from ${provider.createAt}.`,
-      });
-    } else {
-      if (result.status === "limited") ready.push(...needs);
-      add({
-        id,
-        status: "warn",
-        title: `Couldn't confirm the ${what}: ${result.detail}.`,
-        fix: result.status === "unreachable" ? "Check your internet connection, or run `npx answerkit doctor --offline`." : undefined,
-      });
     }
   }
 

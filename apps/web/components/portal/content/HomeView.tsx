@@ -58,7 +58,7 @@ function StateLine({ data }: { data: HomeScreen }) {
       </a>,
     );
   }
-  parts.push(<span key="run">{data.lastRunAt ? `Last run ${when(data.lastRunAt)}` : "No run yet"}</span>);
+  parts.push(<span key="run">{data.lastRunAt ? `Last run ${when(data.lastRunAt)}` : data.org.plan === "local" ? (data.period ? `Last check ${day(data.period.end)}` : "No check yet") : "No run yet"}</span>);
   if (data.trial?.setupDone && !data.trial.state.over) {
     const { written, articles, endsAt } = data.trial.state;
     parts.push(<span key="trial">Free trial: {written} of {articles} articles written{endsAt ? `, until ${day(endsAt.toISOString())}` : ""}</span>);
@@ -129,7 +129,7 @@ function NeedsYou({ data, base }: { data: HomeScreen; base: string }) {
       <Todo
         key="facts"
         icon="!"
-        title={`Tell us about ${org.name}, so we can write the pages that compare you`}
+        title={org.plan === "local" ? `Add facts about ${org.name}, for the pages that compare you` : `Tell us about ${org.name}, so we can write the pages that compare you`}
         meta="What you sell, your prices, why customers choose you: a comparison needs at least three facts to present you."
         action={<ButtonLink href={`${base}/settings/brand#facts`} size="sm" variant="secondary">Add facts</ButtonLink>}
       />,
@@ -163,7 +163,7 @@ function NeedsYou({ data, base }: { data: HomeScreen; base: string }) {
         <ul className={styles.rows}>{items}</ul>
       ) : (
         <EmptyState title="Nothing needs you right now">
-          {org.writes && !org.paused && data.nextArticle ? `The next draft arrives ${day(data.nextArticle)}. You'll get an email when it's ready.` : "We'll show it here when something does."}
+          {org.writes && !org.paused && data.nextArticle ? `The next draft ${org.plan === "local" ? `is planned for ${day(data.nextArticle)}` : `arrives ${day(data.nextArticle)}. You'll get an email when it's ready`}.` : "It shows here when something does."}
         </EmptyState>
       )}
     </Card>
@@ -174,7 +174,7 @@ function Feed({ data, base }: { data: HomeScreen; base: string }) {
   const target = (item: HomeScreen["feed"][number]) =>
     item.piece ? `${base}/content/${item.piece}` : item.to === "report" ? `${base}/visibility` : item.to === "audit" ? `${base}/health` : item.to === "site" ? `${base}/settings/website` : null;
   return (
-    <Card title="What we did">
+    <Card title={data.org.plan === "local" ? "What was done" : "What we did"}>
       {data.feed.length ? (
         <ol className={styles.feed}>
           {data.feed.map((item, index) => {
@@ -218,7 +218,7 @@ function ComingUp({ data, base }: { data: HomeScreen; base: string }) {
           ))}
         </ul>
       ) : (
-        <Note>The plan fills from your first check: the questions AI doesn&apos;t name you for yet.</Note>
+        <Note>{data.period ? "No new article is planned. The plan fills from the questions AI doesn't name you for." : "The plan fills from your first check: the questions AI doesn't name you for yet."}</Note>
       )}
       <Note>
         Written so far: {data.published} published, {data.approved} approved{data.writing.length ? `, ${data.writing.length} being written` : ""}.

@@ -111,7 +111,7 @@ export default function WebsiteView({ data, base, panel, notice, preview = false
           </p>
         )}
         <ul className={styles.choices}>
-          {CHOICES.map((choice) => (
+          {CHOICES.filter((choice) => choice.flow !== "api" || data.org.plan !== "local").map((choice) => (
             <li key={choice.flow}>
               <Link href={`${here}?connect=${choice.flow}`} className={styles.choice} scroll={false}>
                 <span className={styles.choiceName}>
@@ -125,14 +125,14 @@ export default function WebsiteView({ data, base, panel, notice, preview = false
         </ul>
       </Card>
 
-      <SearchData data={data} preview={preview} />
+      {data.org.plan === "local" ? <OwnSearchData /> : <SearchData data={data} preview={preview} />}
 
-      <Card id="api">
+      {data.org.plan !== "local" && <Card id="api">
         <details className={styles.developers} open={Boolean(data.contentApi.keys.length || data.contentApi.settings)}>
           <summary>For developers: the content API</summary>
           <ContentApi data={data} preview={preview} />
         </details>
-      </Card>
+      </Card>}
 
       {open && (
         <SidePanel title={panelTitle(open)} eyebrow="Connect your website" close={here} wide={"flow" in open && open.flow === "repository" && Boolean(data.pending)}>
@@ -592,6 +592,17 @@ function ConnectButton({ slug, provider, installed = false, children, variant = 
 }
 
 /* ---------- Search data ---------- */
+
+/** In local mode the kit reads Google with the person's own service account, set up as its commands need it. */
+function OwnSearchData() {
+  return (
+    <Card id="search-data" title="Search data">
+      <p className={styles.text}>
+        Google Search Console and Analytics are read with a service account of your own: name its key file in the workspace&apos;s .env, and your property under search_console: and analytics: in answerkit.yaml. <code>npx answerkit doctor</code> says whether it works.
+      </p>
+    </Card>
+  );
+}
 
 const SYNC_WORDS = (sync: { status: string; at: string; error?: string; rows?: number } | undefined) =>
   !sync ? null : sync.status === "ok" ? `Last read ${when(sync.at)}.` : `The last read, ${when(sync.at)}, failed: ${sync.error ?? "Google didn't answer"}.`;

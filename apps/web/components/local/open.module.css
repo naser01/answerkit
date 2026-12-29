@@ -1,0 +1,44 @@
+.page {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 2rem 1rem;
+}
+.card {
+  width: 100%;
+  max-width: 38rem;
+  display: grid;
+  gap: 1rem;
+  padding: 2rem;
+  border-radius: 1rem;
+  background: #fff;
+  border: 1px solid rgb(0 0 0 / 0.08);
+  line-height: 1.55;
+}
+.title {
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.card code {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+.prompt {
+  padding: 1rem;
+  border-radius: 0.6rem;
+  background: rgb(0 0 0 / 0.045);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.row {
+  display: flex;
+  gap: 0.75rem;
+}
+.small {
+  font-size: 0.875rem;
+  color: rgb(0 0 0 / 0.62);
+}

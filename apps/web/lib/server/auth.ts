@@ -4,6 +4,11 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import type { Sql } from "@/hosted/lib/db.ts";
 import { withRetry } from "@/hosted/lib/db.ts";
+import { freshen } from "@/hosted/local/database.ts";
+import { isLocal } from "@/hosted/local/mode.ts";
+import { whileHolding } from "@/hosted/local/one-connection.ts";
+import { isLocalCookie, LOCAL_VIEWER, localCookieName } from "@/hosted/local/session.ts";
+import { localWorkspace } from "@/hosted/local/workspace.ts";
 import { VIEW_AS_COOKIE, withViewAs } from "@/hosted/view-as.ts";
 import { createClient } from "@/lib/supabase/server";
 import { unreachable } from "./auth-errors";
@@ -30,8 +35,18 @@ export class SignInUnavailable extends Error {
  * When Supabase can't be reached, it tries once more and then throws
  * SignInUnavailable, so a person with a good session is shown an error
  * to retry, not sent to sign in again.
+ *
+ * In local mode there is no sign-in: the browser `answerkit open` opened
+ * holds this start's cookie, and is the workspace's owner.
  */
 export const getViewer = cache(async (): Promise<Viewer | null> => {
+  if (isLocal()) {
+    // The cookie is read first, always: it is also what tells Next.js to draw the page for each request.
+    const cookie = (await cookies()).get(localCookieName())?.value;
+    if (!isLocalCookie(cookie) || !localWorkspace()) return null;
+    await freshen();
+    return LOCAL_VIEWER;
+  }
   const supabase = await createClient();
   const jwks = await signingKeys();
   const options = jwks ? { jwks: jwks as { keys: JWK[] } } : undefined;
@@ -53,6 +68,8 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
 /** The signed-in user, or a redirect to the sign-in page. */
 export async function requireViewer(returnTo = "/portal"): Promise<Viewer> {
   const viewer = await getViewer();
+  // The page that says how to open it, or how to make the workspace.
+  if (!viewer && isLocal()) redirect("/open");
   if (!viewer) redirect(`/login?next=${encodeURIComponent(returnTo)}`);
   return viewer;
 }
@@ -100,7 +117,8 @@ export async function asViewer<T>(viewer: Viewer, work: (sql: Sql) => Promise<T>
           await begin;
           confirmRole(await role);
         }
-        const result = await withViewAs(viewer.asClient ?? null, () => work(sql));
+        // Held: until the work is done, a query of its own on the pool is refused where there is only one connection.
+        const result = await whileHolding(() => withViewAs(viewer.asClient ?? null, () => work(sql)));
         // For reads, the work's queries were sent behind begin and the role, and the database answers in order:
         // if either failed, nothing the work read is returned.
         await begin;

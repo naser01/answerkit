@@ -9,7 +9,8 @@
   },
   "files": [
     "dist",
-    "kit"
+    "kit",
+    "app.json"
   ],
   "scripts": {
     "prepack": "node ../../scripts/bundle-kit.mjs"

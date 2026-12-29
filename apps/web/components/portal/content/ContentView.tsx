@@ -126,7 +126,7 @@ export default function ContentView({
         </Banner>
       )}
       {org.writes && org.preferences.perWeek === 0 && (
-        <Banner action={rights.plan ? <ButtonLink href={`${basePath}/settings/content`} size="sm" variant="secondary">Change the pace</ButtonLink> : undefined}>
+        <Banner action={rights.plan && org.plan !== "local" ? <ButtonLink href={`${basePath}/settings/content`} size="sm" variant="secondary">Change the pace</ButtonLink> : undefined}>
           No new articles are written for now (Settings, Content). Drafts already written stay yours to review.
         </Banner>
       )}

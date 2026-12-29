@@ -24,13 +24,14 @@ export default function AssistantsView({ data, base }: { data: AssistantsScreen;
     <>
       <PageHeader eyebrow="Settings" title="Assistants" meta={`Who ${org.name}'s questions are put to, and how`} />
       <div className={styles.grid}>
-        <Card id="assistants" title="On your plan" action={<Link href={`${base}/visibility`}>What they say →</Link>}>
+        <Card id="assistants" title={org.plan === "local" ? "In your settings" : "On your plan"} action={<Link href={`${base}/visibility`}>What they say →</Link>}>
           {assistants.length ? (
             <div className={styles.form}>
               <p className={styles.fieldNote}>
                 {pace
-                  ? `Up to ${data.questions} questions, ${pace}, ${answersPerQuestion === 1 ? "once" : `${answersPerQuestion} times`} on each.`
-                  : "No checks are scheduled."}{" "}
+                  ? `${data.questions === null ? "Every question that isn't paused" : `Up to ${data.questions} questions`}, ${pace}, ${answersPerQuestion === 1 ? "once" : `${answersPerQuestion} times`} on each.`
+                  : org.plan === "local" ? "No checks are scheduled: npx answerkit check asks them, and npx answerkit schedule sets the days." : "No checks are scheduled."}{" "}
+                {org.plan === "local" && "Which assistants are asked is set in answerkit.yaml. "}
                 Each way of asking is counted on its own, never added to another.
               </p>
               <ul className={styles.assistantList}>

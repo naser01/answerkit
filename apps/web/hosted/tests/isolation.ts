@@ -127,6 +127,7 @@ const brandSettings = await import("../brand-settings.ts");
 const team = await import("../team.ts");
 const results = await import("../results.ts");
 const digest = await import("../digest.ts");
+const { isLocal } = await import("../local/mode.ts");
 const viewAs = await import("../view-as.ts");
 const { paddle } = await import("../paddle.ts");
 /** Billing pages are loaded as the site loads them with Paddle not set up (nothing reaches Paddle). */
@@ -600,6 +601,8 @@ const OTHER_ROUTES: Record<string, string> = {
   "app/api/content/v1/articles/[slug]/route.ts": "the content API: the key alone decides the brand, through the database (see The content API)",
   "app/api/content/v1/articles/[slug]/images/[file]/route.ts": "the content API: the key alone decides the brand, through the database (see The content API)",
   "app/api/connect/[provider]/callback/route.ts": "a host's return after connecting a repository: signed in, the brand the browser's connection is for, then draftOrg (the database, as the user) → can_plan_content, finished only for the id it returned (see Connecting a repository)",
+  "app/open/page.tsx": "this computer only: the first page of `answerkit open`; a 404 on a server",
+  "app/portal/[slug]/settings/providers/page.tsx": "this computer only: the keys in the workspace's own .env; a 404 on a server",
   "app/api/connect/[provider]/setup/route.ts": "GitHub's return after installing the app: signed in, the brand the browser's connection is for, then draftOrg (the database, as the user) → can_plan_content, passed on only for the id it returned (see Connecting a repository)",
 };
 
@@ -607,10 +610,13 @@ const OTHER_ROUTES: Record<string, string> = {
 const ACTIONS: Record<
   string,
   {
-    gate: "manage" | "write content" | "as the user" | "client admin" | "review drafts" | "approve drafts" | "plan content" | "brand settings" | "manage members" | "manage billing" | "owner" | "staff view" | "sign-in" | "password reset" | "public sign-up" | "sign-up confirmation";
+    gate: "manage" | "write content" | "as the user" | "client admin" | "review drafts" | "approve drafts" | "plan content" | "brand settings" | "manage members" | "manage billing" | "owner" | "staff view" | "sign-in" | "password reset" | "public sign-up" | "sign-up confirmation" | "this computer";
     how: string;
   }
 > = {
+  saveProviderAction: { gate: "this computer", how: "local mode alone, then draftOrg (asViewer) → can_plan_content" },
+  removeProviderAction: { gate: "this computer", how: "local mode alone, then draftOrg (asViewer) → can_plan_content" },
+  testProviderAction: { gate: "this computer", how: "local mode alone, then draftOrg (asViewer) → can_plan_content" },
   addQuestionAction: { gate: "manage", how: "inWorkspace → managedOrg" },
   setQuestionActiveAction: { gate: "manage", how: "inWorkspace → managedOrg" },
   addCompetitorAction: { gate: "manage", how: "inWorkspace → managedOrg" },
@@ -1144,11 +1150,21 @@ try {
       const absent = page.calls.filter((name) => !source.includes(name));
       if (page.calls.length) check(!absent.length, `${page.route} still loads its data the way this test does (${page.calls.join(", ")})`, { absent });
     }
+    // On one computer (`answerkit open`) what only a server answers is closed: each handler's first line, whatever it is.
+    const handlers = routeFiles.filter((file) => /^app\/(api|h|share)\/.*route\.ts$/.test(file)).flatMap((file) =>
+      [...fs.readFileSync(path.join(ROOT, file), "utf8").matchAll(/^export (?:async )?function (GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\([^\n]*\{\n([\s\S]*?)^\}/gm)].map(([, method, body]) => ({ file, method, first: /^\s*const closed = closedLocally\(\);\s*if \(closed\) return closed;/.test(body) })));
+    const open = handlers.filter((handler) => !handler.first).map((handler) => `${handler.method} ${handler.file}`);
+    check(handlers.length >= 14 && !open.length, `all ${handlers.length} handlers only a server answers begin by being closed in local mode`, { open });
     for (const [route, why] of Object.entries(OTHER_ROUTES)) {
       const source = fs.readFileSync(path.join(ROOT, route), "utf8");
       if (why.startsWith("public") || why.startsWith("signed in")) {
         const reaches = why.startsWith("public") ? /@\/hosted\/|@\/lib\/server\/(db|auth)|@answerkit\// : /@\/hosted\/|@\/lib\/server\/db|@answerkit\//;
         check(!reaches.test(source), `${route}: ${why}`);
+      } else if (why.startsWith("this computer only")) {
+        // Whatever it shows comes after the question, whose answer on a server is a 404.
+        const asked = source.search(/if \(!isLocal\(\)\) (notFound\(\);|return \{ screen: null \};)/);
+        const shown = [...source.matchAll(/loadProviders\(|localWorkspace\(\)|localMode\(\)!/g)].map((match) => match.index).filter((at) => at > source.lastIndexOf("import "));
+        check(asked >= 0 && shown.length > 0 && shown.every((at) => at > asked) && !isLocal(), `${route}: ${why}`);
       } else if (route.startsWith("app/dev/")) {
         // One exported page, whose first statement is the guard; the previews it renders are not exported.
         const page = source.slice(source.indexOf("export default async function"));
@@ -1158,7 +1174,7 @@ try {
           `${route}: ${why}, its first statement`, { exports });
       } else if (route.includes("cron")) {
         const body = (source.split("export async function GET")[1] ?? "").replace(/\/\/[^\n]*/g, "");
-        check(/^\s*\(request: Request\)\s*\{\s*if \(!authorised\(request\)\) return new Response\("Not found", \{ status: 404 \}\)/.test(body) && /timingSafeEqual/.test(source),
+        check(/^\s*\(request: Request\)\s*\{\s*const closed = closedLocally\(\);\s*if \(closed\) return closed;\s*if \(!authorised\(request\)\) return new Response\("Not found", \{ status: 404 \}\)/.test(body) && /timingSafeEqual/.test(source),
           `${route}: ${why}, checked first, in constant time`);
       } else if (route === "app/start/page.tsx") {
         const imports = [...source.matchAll(/^import .* from "([^"]+)";$/gm)].map((match) => match[1]).sort();
@@ -1225,7 +1241,7 @@ try {
           return /^[^{]*\{\s*const who = await asked\(sql, request\);\s*if \(who instanceof Response\) return who;/.test(body);
         });
         check(
-          source.includes(call) && source.includes('export const dynamic = "force-dynamic";') && /export function OPTIONS\(\) \{\s*return refusedFromBrowser\(\);\s*\}/.test(source) &&
+          source.includes(call) && source.includes('export const dynamic = "force-dynamic";') && /export function OPTIONS\(\) \{\s*const closed = closedLocally\(\);\s*if \(closed\) return closed;\s*return refusedFromBrowser\(\);\s*\}/.test(source) &&
             !/export async function (POST|PUT|PATCH|DELETE)/.test(source) && !/searchParams|cookies\(|formData|requireViewer|asViewer|organization/.test(source) &&
             order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1])) && firstAsks,
           `${route}: ${why} (a page in a browser is refused first, then the key's hash is looked up, and each answer starts there); GET only, a browser's preflight refused`,
@@ -1300,6 +1316,17 @@ try {
       const body = action.body;
       if (entry.gate === "sign-in") {
         check(!/db\(\)|@\/hosted|asViewer/.test(body), `${action.name}: sign-in only, touches no brand`);
+        continue;
+      }
+      if (entry.gate === "this computer") {
+        // One helper refuses anywhere else and signs in; then the database, as the person, before the file is touched.
+        const file = fs.readFileSync(path.join(ROOT, "lib/server", action.file), "utf8");
+        const helper = file.slice(file.indexOf("async function gate(")).split(/^}/m)[0];
+        const refused = helper.indexOf('if (!isLocal() ||');
+        const right = body.indexOf('await draftOrg(viewer, slug, "plan");');
+        const work = body.search(/(saveKeys|removeKeys|testKeys)\(/);
+        check(refused >= 0 && helper.indexOf('throw new Error("Not allowed")') > refused && helper.indexOf("requireViewer(") > refused && body.indexOf("await gate(formData)") >= 0 && right > body.indexOf("await gate(formData)") && work > right && !/db\(\)/.test(file),
+          `${action.name}: ${entry.how}, before the .env is touched`);
         continue;
       }
       if (entry.gate === "public sign-up") {

@@ -1,5 +1,6 @@
 import { failed, imageResponse, refusedFromBrowser } from "@/hosted/content-api.ts";
 import { db } from "@/lib/server/db";
+import { closedLocally } from "@/lib/server/closed";
 
 /* GET /api/content/v1/articles/<slug>/images/<cover.png|chart-1.png>: an
    approved article's image as a PNG, with the key, for the site's build
@@ -8,6 +9,8 @@ import { db } from "@/lib/server/db";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request, { params }: { params: Promise<{ slug: string; file: string }> }) {
+  const closed = closedLocally();
+  if (closed) return closed;
   const { slug, file } = await params;
   try {
     return await imageResponse(db(), request, slug, file);
@@ -17,5 +20,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
 }
 
 export function OPTIONS() {
+  const closed = closedLocally();
+  if (closed) return closed;
   return refusedFromBrowser();
 }

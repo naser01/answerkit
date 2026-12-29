@@ -83,7 +83,7 @@ export default function UsageView({ data, base }: { data: UsageScreen; base: str
           </dl>
         </Card>
         {cost && (
-          <Card id="cost" title="What it cost" action={<span className={styles.muted}>Staff only</span>}>
+          <Card id="cost" title="What it cost" action={data.org.plan === "local" ? undefined : <span className={styles.muted}>Staff only</span>}>
             <dl className={styles.usage}>
               <div>
                 <dt>In all</dt>

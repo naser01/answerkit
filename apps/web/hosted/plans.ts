@@ -1,7 +1,9 @@
 import { DEFAULT_AUDIT_PAGES, extractionUsd, latestAudit, loadPlan, MAX_AUDIT_PAGES, parseSettings, SURFACES, WEEKDAYS, worstCaseFor } from "@answerkit/core";
 import type { Sql } from "./lib/db.ts";
+import { isLocal } from "./local/mode.ts";
+import { localLimits } from "./local/limits.ts";
 import { PLAN_CAPS } from "./plan-caps.ts";
-import type { PlanKey } from "./workspaces.ts";
+import { workspaceDir, type PlanKey } from "./workspaces.ts";
 import { instance } from "../instance.config.ts";
 
 /* ---------------------------------------------------------------
@@ -332,6 +334,8 @@ export function connectAllowance(row: { connected_at?: Date | string | null; con
  */
 export async function limitsFor(sql: Sql, organizationId: string, plan: PlanKey, now = new Date()): Promise<Limits> {
   if (plan === "free_check") return FREE_CHECK;
+  // On the person's own computer: what their answerkit.yaml says.
+  if (plan === "local") return localLimits(workspaceDir(organizationId));
   // Everything it may need, asked together: one trip to the database (the plans' table is a few rows).
   const none = Promise.resolve([] as Record<string, unknown>[]);
   const [[row], schedules, planRows] = await Promise.all([
@@ -352,7 +356,7 @@ export async function limitsFor(sql: Sql, organizationId: string, plan: PlanKey,
 type ScheduleRow = { cadence: string | null; surfaces: string[] | null; samples: number | null; budget: number | string | null };
 
 function planLimits(
-  plan: Exclude<PlanKey, "free_check">,
+  plan: Exclude<PlanKey, "free_check" | "local">,
   managedFrom: PaidPlan | null,
   schedule: ScheduleRow | undefined,
   saved: Map<string, unknown>,
@@ -475,6 +479,8 @@ export function auditDue(dir: string, now = new Date()) {
  * go on whatever the pace.
  */
 export function hostedSettingsYaml(limits: Limits, options: { trackToday: string | null; daily?: boolean; auditToday?: string | null; extras?: HostedExtras; preferences?: ContentPreferences; fixes?: boolean }) {
+  // The person's own settings are theirs: nothing here may replace them.
+  if (isLocal()) throw new Error("answerkit.yaml isn't written from a plan on the person's own computer.");
   const writes = limits.perWeek > 0 && limits.writeDays.length > 0;
   const pace = contentPace(limits, options.preferences);
   const lines = [

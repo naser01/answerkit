@@ -56,7 +56,7 @@ export function dueWords(item: Pick<PlanItem, "date" | "status">, paused: boolea
   return item.date < today() ? "Due" : day(item.date);
 }
 
-const PLAN_NAMES: Record<string, string> = { starter: "Starter plan", growth: "Growth plan", pro: "Pro plan", managed: `Managed by ${instance.name}`, free_check: "Free check", trial: "Free trial" };
+const PLAN_NAMES: Record<string, string> = { starter: "Starter plan", growth: "Growth plan", pro: "Pro plan", managed: `Managed by ${instance.name}`, free_check: "Free check", trial: "Free trial", local: "On this computer" };
 export const planName = (plan: string | null) => PLAN_NAMES[plan ?? ""] ?? "Your workspace";
 
 const WEEKDAY_NAMES: Record<string, string> = { monday: "Mondays", tuesday: "Tuesdays", wednesday: "Wednesdays", thursday: "Thursdays", friday: "Fridays", saturday: "Saturdays", sunday: "Sundays" };

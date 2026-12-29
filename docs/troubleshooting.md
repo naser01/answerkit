@@ -14,6 +14,9 @@ prints a key and never spends anything.
 | `EACCES` errors from npm on macOS | Node.js was installed for another user; reinstall it with Homebrew. |
 | `npm error code ECONNRESET` or `ETIMEDOUT` behind a company network | Set the proxy: `npm config set proxy http://proxy:port` and `npm config set https-proxy http://proxy:port`. |
 | `There's no workspace at ...` | Run the command in the folder that holds `answerkit/`, or pass `--dir path/to/answerkit`. |
+| `answerkit open` can't fetch the portal | It comes from github.com the first time a version is used. Behind a proxy or offline, download `answerkit-app-<version>.tgz` from [the release](https://github.com/naser01/answerkit/releases) and set `ANSWERKIT_APP_FILE` to it (or `ANSWERKIT_RELEASES` to a mirror of the releases). Everything else works without it. |
+| `answerkit open` says another one has the workspace | One portal opens a workspace at a time: the second shows the first. If the message names a process that isn't there, delete the file it names. |
+| Remove what `answerkit open` keeps | Close it, then delete `~/.answerkit`: the program and, per workspace, its notes on your work there (comments on drafts, who approved what and when). The workspace itself isn't in it. |
 | The audit takes a while on pages drawn by JavaScript | It reads up to five of them in the browser on the computer (Chrome, Edge or Chromium), up to 45 seconds each. Set `ANSWERKIT_BROWSER=none` to skip that, or `ANSWERKIT_BROWSER` to the path of another Chromium-based browser. |
 
 ## Keys and spending

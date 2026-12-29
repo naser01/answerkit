@@ -67,7 +67,7 @@ async function writingRow(sql: Sql, organizationId: string) {
   const [row] = await withRetry(() => sql`select plan, status, managed_from, preferences from workspaces where organization_id = ${organizationId}`);
   if (!row) throw new DraftRefused("This brand has no workspace yet.");
   const plan = row.plan as PlanKey;
-  const writes = plan === "trial" || plan === "starter" || plan === "growth" || plan === "pro" || (plan === "managed" && Boolean(row.managed_from));
+  const writes = plan === "trial" || plan === "starter" || plan === "growth" || plan === "pro" || plan === "local" || (plan === "managed" && Boolean(row.managed_from));
   const limits = await limitsFor(sql, organizationId, plan);
   return { plan, writes, limits, preferences: readPreferences(row.preferences) };
 }

@@ -106,7 +106,7 @@ export default function LlmsView({ data, base, preview = false }: { data: Health
           </p>
           {llms.install ? <Ways data={data} base={base} /> : <p className={styles.small}>Whoever manages the website on your account puts it on the site; this page shows them how.</p>}
         </Card>
-        {llms.install && data.rights.plan && <Hosted data={data} preview={preview} />}
+        {llms.install && data.rights.plan && data.org.plan !== "local" && <Hosted data={data} preview={preview} />}
       </div>
     </div>
   );

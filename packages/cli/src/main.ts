@@ -16,6 +16,7 @@ import { crawlers, fixes, images, keywords, proof, topics } from "./addons.ts";
 import { llms, llmsAnswerTest } from "./llms.ts";
 import { connect, pack, unpack } from "./hosted.ts";
 import { mcp } from "./mcp.ts";
+import { FIRST_PORT, open, type OpenOptions } from "./open.ts";
 import { kit } from "./kit.ts";
 import { colourSupport, makeStyle } from "./terminal.ts";
 
@@ -269,6 +270,15 @@ Commands:
                   copies. Writes crawlers/<date>.md.
       --offline       Don't fetch the published address lists
       --json          Print the report as JSON
+  open            Open this workspace in your browser: visibility, content,
+                  site health and results on screens you can work in, and
+                  your providers' keys under Settings. It runs on this
+                  computer and only this computer can reach it. The screens
+                  are fetched the first time (about 15 MB); no other command
+                  needs them. Ctrl-C stops it.
+      --demo          The kit's example workspace instead, read-only, no keys
+      --port <n>      The port to use (default: a free one from ${FIRST_PORT})
+      --no-browser    Print the address instead of opening a browser
   connect         Move this workspace into a Growth Avenue hosted account:
                   everything but keys (never .env, key files or the cache).
                   Without --yes it only shows what would be sent.
@@ -700,6 +710,12 @@ export async function main(argv: string[]): Promise<number> {
       case "crawlers": {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, offline: { type: "boolean" }, json: { type: "boolean" } });
         return await crawlers(positionals, values as { dir?: string; offline?: boolean; json?: boolean }, style);
+      }
+      case "open": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, demo: { type: "boolean" }, port: { type: "string" }, "no-browser": { type: "boolean" } });
+        if (positionals.length) throw new UsageError(`open takes no folder argument; use --dir ${positionals[0]}`);
+        const { "no-browser": noBrowser, ...others } = values as OpenOptions & { "no-browser"?: boolean };
+        return await open({ ...others, noBrowser }, VERSION, style);
       }
       case "pack": {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, "with-sources": { type: "boolean" } });

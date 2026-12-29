@@ -7,6 +7,7 @@ import { db } from "@/lib/server/db";
 import { draftOrg } from "@/lib/server/draft-gate";
 import { siteUrl } from "@/lib/site-url";
 import { instance } from "@/instance.config";
+import { closedLocally } from "@/lib/server/closed";
 
 /* ---------------------------------------------------------------
    GitHub's "Setup URL": where GitHub sends the person after its install
@@ -29,6 +30,8 @@ export const dynamic = "force-dynamic";
 const page = (path: string, notice: string, anchor = "") => `${siteUrl()}${path}?notice=${encodeURIComponent(notice)}${anchor ? `#${anchor}` : ""}`;
 
 export async function GET(request: Request, { params }: { params: Promise<{ provider: string }> }) {
+  const closed = closedLocally();
+  if (closed) return closed;
   const { provider } = await params;
   if (provider !== "github") return new Response("Not found", { status: 404 });
   const viewer = await requireViewer("/portal");

@@ -1,5 +1,6 @@
 import { loadShared } from "@/hosted/tracking.ts";
 import { db } from "@/lib/server/db";
+import { closedLocally } from "@/lib/server/closed";
 
 /* ---------------------------------------------------------------
    A shared report (/share/<token>): one report of one brand, read-only,
@@ -31,6 +32,8 @@ const notice = (title: string, text: string) =>
   `<body style="margin:0;padding:12vh 24px;background:#f4f3ef;color:#0a0a0b;font:16px/1.55 Helvetica,Arial,sans-serif"><main style="max-width:520px;margin:0 auto"><h1 style="font-size:24px;letter-spacing:-0.02em">${title}</h1><p style="color:#3f3f44">${text}</p></main></body></html>`;
 
 export async function GET(_request: Request, { params }: { params: Promise<{ token: string }> }) {
+  const closed = closedLocally();
+  if (closed) return closed;
   const { token } = await params;
   const shared = await loadShared(db(), token).catch((error) => {
     console.error(error);

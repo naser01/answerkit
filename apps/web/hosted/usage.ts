@@ -103,7 +103,7 @@ export async function loadAssistants(sql: Sql, slug: string, now = new Date()): 
     }),
     checks: limits?.checks ?? null,
     answersPerQuestion: limits?.answersPerQuestion ?? null,
-    questions: limits?.questions ?? null,
+    questions: limits && Number.isFinite(limits.questions) ? limits.questions : null,
     days: report?.period.days ?? null,
     today: now.toISOString().slice(0, 10),
   };
@@ -129,7 +129,7 @@ export type UsageScreen = {
   pages: { used: number | null; of: number | null };
   /** On a trial the articles are for the whole trial, not a month. */
   trial: boolean;
-  /** What the month cost against its cap: for staff only, null for everyone else. */
+  /** What the month cost against its cap: for staff only, and for the person whose own keys paid for it (local mode); null for everyone else. */
   cost: (MonthUse["spent"] & { capUsd: number | null }) | null;
 };
 
@@ -142,11 +142,12 @@ export async function loadUsage(sql: Sql, slug: string, now = new Date()): Promi
   const limits = allowance?.limits ?? null;
   const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const until = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-  const most = limits ? monthAllowance(limits, now) : null;
+  // On the person's own computer only their caps bind, and they are in money (the cost, below).
+  const most = !limits ? null : org.plan === "local" ? { answers: limits.answersPerMonth, articles: null, improvements: null } : monthAllowance(limits, now);
   const ceiling = { answers: most?.answers ?? null, articles: most?.articles ?? null, improvements: most?.improvements ?? null };
   const sites = allowance?.sites.length ?? 1;
   const mine = allowance?.sites.find((site) => site.id === org.id);
-  const questions = { used: allowance?.used.questions ?? 0, of: limits?.questions ?? null, here: mine?.questions ?? 0 };
+  const questions = { used: allowance?.used.questions ?? 0, of: limits && Number.isFinite(limits.questions) ? limits.questions : null, here: mine?.questions ?? 0 };
   const base = { org, rights, since, until, trial, sites, questions };
   if (!hasWorkspace(org.id)) {
     return {
@@ -169,6 +170,6 @@ export async function loadUsage(sql: Sql, slug: string, now = new Date()): Promi
     articles: { used: allowance?.used.articles ?? articles, of: ceiling.articles, here: articles },
     improvements: { used: allowance?.used.improvements ?? improved.total, of: ceiling.improvements, here: improved.total, refreshes: improved.refreshes, fixes: improved.fixes },
     pages: { used: latestAudit(dir)?.result.pagesAudited ?? null, of: limits?.audit ? limits.crawlPages : null },
-    cost: rights.staff ? { ...use.spent, capUsd: limits?.caps.perMonthUsd ?? null } : null,
+    cost: rights.staff || org.plan === "local" ? { ...use.spent, capUsd: limits?.caps.perMonthUsd ?? null } : null,
   };
 }

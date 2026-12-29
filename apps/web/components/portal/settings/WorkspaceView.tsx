@@ -18,6 +18,11 @@ export default function WorkspaceView({ data, preview = false }: { data: Workspa
       <div className={styles.grid}>
         <Card id="download" title="Your workspace, to keep">
           <div className={styles.form}>
+            {data.folder && (
+              <p className={styles.fieldNote}>
+                It&apos;s the folder <code>{data.folder}</code> on this computer. This portal, the commands and your coding agent all work on it, so what one changes the others see.
+              </p>
+            )}
             <p className={styles.fieldNote}>
               Questions, facts, every check, the plan and its drafts with their versions: everything, in one file. Unpack it on your computer with <code>npx answerkit unpack</code> and the kit carries on from it.
               It never holds keys.

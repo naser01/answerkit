@@ -71,7 +71,7 @@ export async function loadBrandFrame(sql: Sql, slug: string, now = new Date()): 
     paused: org.paused,
     pausedBy: org.pausedBy,
     busy: org.busy,
-    can: { plan: rights.plan, billing: rights.billing && org.selfServe, staff: rights.staff, content: (rights.plan || rights.approve) && org.writes, members: rights.members },
+    can: { plan: rights.plan, billing: rights.billing && org.selfServe, staff: rights.staff, content: (rights.plan || rights.approve) && org.writes && org.plan !== "local", members: rights.members },
     trial,
     asClient: found.asClient,
   };

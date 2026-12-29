@@ -1,4 +1,7 @@
 import { connect, type Sql } from "@/hosted/lib/db.ts";
+import { localDatabase } from "@/hosted/local/database.ts";
+import { isLocal } from "@/hosted/local/mode.ts";
+import { oneConnection } from "@/hosted/local/one-connection.ts";
 import { onQuerySent, timingOn } from "./timing";
 
 /**
@@ -11,12 +14,18 @@ import { onQuerySent, timingOn } from "./timing";
  *   opening a connection costs several round trips (about 4 s from a PC
  *   far from the database), and a page shouldn't pay that after a
  *   coffee break.
+ *
+ * In local mode it is the database inside this process, with its one
+ * connection. PORTAL_ONE_CONNECTION=1 keeps an ordinary one to the same
+ * rule (hosted/local/one-connection.ts), to find a mistake while developing.
  */
 const globalForDb = globalThis as unknown as { __answerkitSql?: Sql };
 
 export function db(): Sql {
+  if (isLocal()) return localDatabase();
   if (!globalForDb.__answerkitSql) {
-    globalForDb.__answerkitSql = connect({ max: 6, idleTimeout: 1800, maxLifetime: 6 * 3600, ...(timingOn() ? { debug: onQuerySent } : {}) });
+    const sql = connect({ max: 6, idleTimeout: 1800, maxLifetime: 6 * 3600, ...(timingOn() ? { debug: onQuerySent } : {}) });
+    globalForDb.__answerkitSql = process.env.PORTAL_ONE_CONNECTION === "1" ? oneConnection(sql) : sql;
   }
   return globalForDb.__answerkitSql;
 }

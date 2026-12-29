@@ -411,7 +411,7 @@ function QuestionPanel({ d, question, data, here, can }: { d: Dashboard; questio
 
       {question.piece ? (
         <p className={styles.writing}>
-          We&apos;re writing: <Link href={`${base}/content/${question.piece.id}`}>{question.piece.title}</Link> <Pill tone="blue">{question.piece.status}</Pill>
+          {data.org.plan === "local" ? "In your plan: " : <>We&apos;re writing: </>}<Link href={`${base}/content/${question.piece.id}`}>{question.piece.title}</Link> <Pill tone="blue">{question.piece.status}</Pill>
         </p>
       ) : can && data.org.writes ? (
         <AnswerForm action={writePageAction} slug={data.org.slug} here={here} fields={{ topic: question.text }} label="Write a page for this" pending="Adding to your plan…" variant="primary" />

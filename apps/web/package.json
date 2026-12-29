@@ -15,6 +15,8 @@
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "kit": "node scripts/kit.mjs",
+    "pack": "node scripts/pack.mjs",
+    "test:local": "node hosted/tests/one-connection.ts && node hosted/tests/local.ts",
     "db:migrate": "node hosted/commands/migrate.ts",
     "workspaces": "node hosted/commands/workspaces.ts",
     "portal:users": "node hosted/commands/portal-users.ts",
@@ -46,6 +48,7 @@
   },
   "dependencies": {
     "@answerkit/core": "file:../../packages/core",
+    "@electric-sql/pglite": "0.6.4",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.119.0",
     "next": "16.4.6",

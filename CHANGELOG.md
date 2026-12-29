@@ -847,6 +847,18 @@ and why, raises alerts and proposes the questions worth asking.
   clients, with its database suites. It has its own licence (AGPL-3.0; the
   kit stays MIT) and its own install, and the packages don't need it. A
   guide to running your own is still to come.
+- `npx answerkit open`: the workspace in your browser, on this computer
+  alone. Visibility, content, site health and results with the figures the
+  report gives, drafts to review and approve, and Settings → Providers,
+  where a key typed in goes into the workspace's `.env`, is never shown
+  again, and is tested the way `doctor` tests it. `open --demo` shows the
+  example workspace, read-only, with no keys. In a folder with no workspace
+  it gives the prompt that sets one up. The screens are the portal, fetched
+  once a version (about 15 MB, its checksum in the package) into
+  `~/.answerkit`; every other command works without them.
+- For code: `setEnvValues` writes keys to a `.env` file and leaves every
+  other line as it was; `testProvider` tests one provider's key as `doctor`
+  does; `runScheduled` takes `auditNow`, an audit whatever the day.
 
 ## 0.11.0
 

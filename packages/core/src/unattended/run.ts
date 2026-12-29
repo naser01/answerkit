@@ -165,6 +165,8 @@ export type RunOptions = {
    * decides whether each is due. Left out, every part.
    */
   only?: RunPart[];
+  /** Audit now, whatever the day and however often today: a person asked for it. */
+  auditNow?: boolean;
   /**
    * Told what the run is doing as it goes: each part as it starts (with
    * its piece, for the writing), a check's answers as they come in (done
@@ -629,7 +631,7 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
 
   // Re-audits (free): the fixes that have landed are marked done. A crawl a run stopped at its deadline is carried on, whatever the day.
   const unfinished = unfinishedCrawl(workspace, now);
-  if (wants("audit") && (schedule.audit.includes(weekday) || unfinished) && !done.has("audit")) {
+  if (wants("audit") && (options.auditNow || ((schedule.audit.includes(weekday) || unfinished) && !done.has("audit")))) {
     try {
       const site = loaded.profile.site;
       const crawlMs = msLeft(options.deadline) - AUDIT_MARGIN_MS;

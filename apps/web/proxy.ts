@@ -4,6 +4,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { signingKeys } from "@/lib/server/jwks";
 import { unreachable } from "@/lib/server/auth-errors";
 import { LAST_BRAND_COOKIE } from "@/lib/last-brand";
+import { isLocal } from "@/hosted/local/mode.ts";
+import { isLocalCookie, isLocalHost, isLocalKey, localCookieName, localCookieValue } from "@/hosted/local/session.ts";
 
 /** /portal/<brand>/plan[/…], Content's old address. */
 const MOVED = /^\/portal\/([^/]+)\/plan(\/.*)?$/;
@@ -21,6 +23,8 @@ const ARTICLE = /^\/portal\/([^/]+)\/articles\/([^/]+)\/?$/;
 const BRAND_PAGE = /^\/portal\/([a-z0-9-]{1,80})(?:\/|$)/;
 /** The portal's own places under /portal, which aren't brands. */
 const NOT_BRANDS = new Set(["admin", "account"]);
+/** Places that make no sense for one person on their own computer: accounts, plans, people, emails, and settings that are in answerkit.yaml there. */
+const NOT_LOCAL = /^\/portal\/(?:(?:admin|account)(?:\/|$)|[^/]+\/(?:welcome|settings\/(?:billing|team|notifications|content))(?:\/|$))/;
 
 /**
  * Runs before portal and sign-in pages: refreshes an expiring Supabase
@@ -33,6 +37,7 @@ const NOT_BRANDS = new Set(["admin", "account"]);
  * decides what each user can read.
  */
 export async function proxy(request: NextRequest) {
+  if (isLocal()) return localProxy(request);
   // The old addresses of Content, the report, the audit, llms.txt, the website, setup, billing and an
   // article, in emails and bookmarks: sent on here, before sign-in, with whatever they asked for. Here and not
   // in pages, whose redirect would be a client-side one under the brand's loading outline
@@ -69,6 +74,9 @@ export async function proxy(request: NextRequest) {
     to.pathname = `/portal/${article[1]}/results/articles/${article[2]}`;
     return NextResponse.redirect(to, 308);
   }
+
+  // Local mode's first page, which a server doesn't have: the page says so.
+  if (request.nextUrl.pathname === "/open") return NextResponse.next();
 
   let response = NextResponse.next({ request });
 
@@ -115,6 +123,34 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
+/**
+ * Local mode (`answerkit open`): no accounts. The address the command
+ * opened carries this start's key; it becomes a cookie here, and is gone
+ * from the address before a page is drawn. A request that calls this
+ * computer by another name is refused: a web page elsewhere can point its
+ * own name here. As above, each page checks the cookie again.
+ */
+function localProxy(request: NextRequest) {
+  const host = request.headers.get("host");
+  if (!isLocalHost(host)) return new NextResponse("Open this from the terminal: npx answerkit open", { status: 403 });
+  const to = (path: string) => NextResponse.redirect(new URL(path, `http://${host}`), 303);
+  const { pathname, searchParams } = request.nextUrl;
+  const known = isLocalCookie(request.cookies.get(localCookieName())?.value);
+  if (pathname === "/open") {
+    if (!searchParams.has("key")) return NextResponse.next();
+    if (!isLocalKey(searchParams.get("key"))) return to("/open");
+    const response = to("/portal");
+    // For this browser until it closes; a new start has a new key, and this is worth nothing then.
+    response.cookies.set(localCookieName(), localCookieValue(), { path: "/", httpOnly: true, sameSite: "lax" });
+    response.headers.set("Referrer-Policy", "no-referrer");
+    return response;
+  }
+  if (!pathname.startsWith("/portal")) return to(known ? "/portal" : "/open");
+  if (!known) return to("/open");
+  if (NOT_LOCAL.test(pathname)) return to("/portal");
+  return NextResponse.next();
+}
+
 /** A redirect that keeps any refreshed session cookies and no-cache headers. */
 function redirectWithSession(request: NextRequest, response: NextResponse, to: string) {
   const redirect = NextResponse.redirect(new URL(to, request.url));
@@ -127,5 +163,5 @@ function redirectWithSession(request: NextRequest, response: NextResponse, to: s
 }
 
 export const config = {
-  matcher: ["/portal/:path*", "/login", "/auth/:path*"],
+  matcher: ["/portal/:path*", "/login", "/auth/:path*", "/open"],
 };

@@ -55,6 +55,7 @@ const PLAN_NAMES: Record<string, string> = {
   managed: `Managed by ${instance.name}`,
   trial: "Free trial",
   free_check: "Free check",
+  local: "On this computer",
 };
 
 /**
@@ -76,10 +77,11 @@ export function brandNav(frame: BrandFrame, base: string, options: { home?: stri
   const settings = [
     ...(frame.can.plan ? [{ href: `${base}/settings/brand`, label: "Brand", icon: "brand" as const }] : []),
     ...(frame.can.plan ? [{ href: `${base}/settings/assistants`, label: "Assistants", icon: "list" as const }] : []),
+    ...(frame.plan === "local" && frame.can.plan ? [{ href: `${base}/settings/providers`, label: "Providers", icon: "settings" as const }] : []),
     ...(frame.can.content ? [{ href: `${base}/settings/content`, label: "Content", icon: "calendar" as const }] : []),
     ...(frame.can.plan ? [{ href: `${base}/settings/website`, label: "Website", icon: "globe" as const }] : []),
     ...(frame.can.members ? [{ href: `${base}/settings/team`, label: "Team", icon: "users" as const }] : []),
-    { href: `${base}/settings/notifications`, label: "Notifications", icon: "inbox" as const },
+    ...(frame.plan === "local" ? [] : [{ href: `${base}/settings/notifications`, label: "Notifications", icon: "inbox" as const }]),
     ...(frame.can.billing ? [{ href: `${base}/settings/billing`, label: "Billing", icon: "card" as const }] : []),
     ...(frame.can.plan ? [{ href: `${base}/settings/usage`, label: "Usage", icon: "results" as const }] : []),
     ...(frame.can.plan ? [{ href: `${base}/settings/workspace`, label: "Workspace", icon: "file" as const }] : []),
@@ -128,7 +130,9 @@ export function PlanLine({ frame, base }: { frame: BrandFrame; base: string }) {
         : trial.state.over
           ? "Over: choose a plan to carry on"
           : `${trial.state.written} of ${trial.state.articles} articles${trial.state.endsAt ? `, until ${shortDay.format(trial.state.endsAt)}` : ""}`
-      : frame.busy
+      : frame.plan === "local" && !frame.can.plan
+        ? "The example: read-only"
+        : frame.busy
         ? frame.busy.startsWith("revise")
           ? "Revising a draft now"
           : "Working on your site now"

@@ -110,9 +110,9 @@ export async function loadBrandScreen(sql: Sql, slug: string, now = new Date()):
       const id = questionIdOf(question);
       return { text: question.text, id, address: questionAddressIn({ text: question.text, question: id }, workspace.questions), country: question.market?.country ?? null, language: question.language ?? null, intent: question.intent, topic: question.topic ?? null, paused: question.paused, result: results.get(resultKey(id, question.text)) ?? null };
     }),
-    questionLimit: limits?.questions ?? null,
+    questionLimit: finite(limits?.questions),
     asked: allowance?.used.questions ?? workspace.questions.filter((question) => !question.paused).length,
-    questionsHere: allowance?.questionsHere ?? null,
+    questionsHere: finite(allowance?.questionsHere),
     sites: allowance?.sites.length ?? 1,
     places: limits?.places ?? 1,
     competitorLimit: limits?.competitors ?? null,
@@ -123,6 +123,9 @@ export async function loadBrandScreen(sql: Sql, slug: string, now = new Date()):
     setupDone: found.setupDone,
   };
 }
+
+/** A plan's number; null where there is no most (local mode). */
+const finite = (value: number | null | undefined) => (value !== null && value !== undefined && Number.isFinite(value) ? value : null);
 
 const clean = (value: string, max: number) => value.replace(/\s+/g, " ").trim().slice(0, max);
 const longDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
@@ -210,6 +213,8 @@ export type WorkspaceScreen = {
   canConnect: boolean;
   /** The trial or first run has started. */
   setupDone: boolean;
+  /** Where it is, in local mode; null on a server. */
+  folder: string | null;
 };
 
 /** Settings → Workspace, for those who plan the brand's content (null for anyone else). Asked as the viewer: one flight. */
@@ -220,6 +225,7 @@ export async function loadWorkspaceScreen(sql: Sql, slug: string): Promise<Works
     org: found.org,
     rights: found.rights,
     canConnect: found.org.selfServe && found.org.kind === "client" && !found.setupDone,
+    folder: found.org.plan === "local" ? found.dir : null,
     setupDone: found.setupDone,
   };
 }

@@ -1,5 +1,6 @@
 import { cappedBody, CONNECT, receiveBundle } from "@/hosted/bridge.ts";
 import { db } from "@/lib/server/db";
+import { closedLocally } from "@/lib/server/closed";
 
 /* ---------------------------------------------------------------
    `answerkit connect --code <code>` posts the kit's workspace here, as a
@@ -20,6 +21,8 @@ export const maxDuration = 300;
 const json = (status: number, body: { account?: string; message: string }) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 export async function POST(request: Request) {
+  const closed = closedLocally();
+  if (closed) return closed;
   const code = /^Bearer ([A-Za-z0-9_-]{8,128})$/.exec(request.headers.get("authorization") ?? "")?.[1];
   if (!code) return json(401, { message: "Send the connect code from your account's Setup page." });
   const body = await cappedBody(request, CONNECT.maxBodyBytes);

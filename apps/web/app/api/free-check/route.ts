@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { createLead, draftLead, LeadError } from "@/hosted/free-check.ts";
 import { db } from "@/lib/server/db";
 import { instance } from "@/instance.config";
+import { closedLocally } from "@/lib/server/closed";
 
 /**
  * The website's free AI visibility check form posts here.
@@ -18,6 +19,8 @@ type Body = { brand?: unknown; website?: unknown; email?: unknown; company_size?
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
 export async function POST(request: Request) {
+  const closed = closedLocally();
+  if (closed) return closed;
   if (!instance.signUps) return new Response("Not found", { status: 404 });
   let body: Body;
   try {

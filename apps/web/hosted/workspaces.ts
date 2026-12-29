@@ -5,6 +5,8 @@ import path from "node:path";
 import { FILES, initWorkspace, isWorkspace } from "@answerkit/core";
 import { withRetry, type Sql } from "./lib/db.ts";
 import { HOME, loadEnv } from "./lib/env.ts";
+import { isLocal, LOCAL_ORG } from "./local/mode.ts";
+import { localWorkspace } from "./local/workspace.ts";
 
 /* ---------------------------------------------------------------
    One Answerkit workspace per organization, as a folder on the server.
@@ -31,9 +33,15 @@ export function workspacesRoot() {
   return path.resolve(/* turbopackIgnore: true */ process.env.WORKSPACES_DIR || path.join(/* turbopackIgnore: true */ HOME, ".workspaces"));
 }
 
-/** The folder of an organization's workspace (which may not exist yet). */
-export function workspaceDir(organizationId: string, root = workspacesRoot()) {
+/** The folder of an organization's workspace (which may not exist yet). In local mode, the one brand's is the person's own folder. */
+export function workspaceDir(organizationId: string, root?: string) {
   if (!ORG_ID.test(organizationId)) throw new WorkspaceAccessError("Not a workspace");
+  if (isLocal() && root === undefined) {
+    const own = organizationId === LOCAL_ORG ? localWorkspace() : null;
+    if (!own) throw new WorkspaceAccessError("Not a workspace");
+    return own;
+  }
+  root ??= workspacesRoot();
   const dir = path.join(root, organizationId);
   if (path.dirname(dir) !== root) throw new WorkspaceAccessError("Not a workspace");
   try {
@@ -74,7 +82,7 @@ export function insideWorkspace(dir: string, relative: string) {
 }
 
 export type WorkspaceRow = { organization_id: string; plan: PlanKey; status: "active" | "paused" };
-export type PlanKey = "starter" | "growth" | "pro" | "managed" | "free_check" | "trial";
+export type PlanKey = "starter" | "growth" | "pro" | "managed" | "free_check" | "trial" | "local";
 
 /** The workspace row and folder for an organization, created on first use. */
 export async function ensureWorkspace(
@@ -104,8 +112,9 @@ export function hasWorkspace(organizationId: string) {
   return isWorkspace(workspaceDir(organizationId));
 }
 
-/** Files a workspace must never hold: a .env, or anything named like a key file. */
+/** Files a workspace on a server must never hold: a .env, or anything named like a key file. On the person's own computer the .env is where their keys belong. */
 export function keyFilesIn(dir: string) {
+  if (isLocal() && dir === localWorkspace()) return [];
   const found: string[] = [];
   const walk = (folder: string) => {
     for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {

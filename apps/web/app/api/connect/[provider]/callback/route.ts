@@ -6,6 +6,7 @@ import { requireViewer } from "@/lib/server/auth";
 import { db } from "@/lib/server/db";
 import { draftOrg } from "@/lib/server/draft-gate";
 import { siteUrl } from "@/lib/site-url";
+import { closedLocally } from "@/lib/server/closed";
 
 /* ---------------------------------------------------------------
    Where GitHub, GitLab and Bitbucket send the person back after their
@@ -28,6 +29,8 @@ export const dynamic = "force-dynamic";
 const page = (path: string, notice: string, anchor = "") => `${siteUrl()}${path}?notice=${encodeURIComponent(notice)}${anchor ? `#${anchor}` : ""}`;
 
 export async function GET(request: Request, { params }: { params: Promise<{ provider: string }> }) {
+  const closed = closedLocally();
+  if (closed) return closed;
   const { provider } = await params;
   if (!isProvider(provider)) return new Response("Not found", { status: 404 });
   const viewer = await requireViewer("/portal");

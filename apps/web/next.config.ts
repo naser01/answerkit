@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // `npm run pack` builds the app that `answerkit open` runs: one folder that needs no install.
+  ...(process.env.ANSWERKIT_PACK === "1" ? { output: "standalone" as const } : {}),
   // postgres.js opens raw TCP sockets, and Answerkit's core reads its
   // templates from its own folder (import.meta.url): both are loaded from
   // node_modules at runtime rather than bundled. (The core is installed as

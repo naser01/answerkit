@@ -1,8 +1,10 @@
 name: Release
 
-# Pushing a tag such as v0.10.0 tests the release, packs both packages,
-# runs the clean-machine check on the packed files, attaches them to a
-# GitHub release, and publishes them to npm when the NPM_TOKEN secret is set.
+# Pushing a tag such as v0.10.0 tests the release, packs the portal that
+# `answerkit open` fetches and both packages (the command's carries the
+# portal's checksum), runs the clean-machine check on the packed files,
+# attaches them to a GitHub release, and publishes the packages to npm when
+# the NPM_TOKEN secret is set.
 
 on:
   push:
@@ -24,13 +26,31 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/web/package-lock.json
       - run: npm ci
       - run: node scripts/release-check.mjs --tag "$GITHUB_REF_NAME" --notes release/notes.md
       - run: npm test
+      - name: Pack the portal
+        run: |
+          npm ci --prefix apps/web
+          npm run pack --prefix apps/web -- --out "$PWD/release"
+          cp release/app.json packages/cli/app.json
       - name: Pack both packages
         run: npm pack --workspace packages/core --workspace packages/cli --pack-destination release
       - name: Clean-machine check on the packed files
         run: node scripts/smoke.mjs --tarballs release
+      - name: answerkit open, from the packed files
+        run: npm run test:local --prefix apps/web -- --release "$PWD/release"
+      # Before npm: the command fetches the portal from this release.
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" "release/answerkit-core-$version.tgz" "release/answerkit-$version.tgz" "release/answerkit-app-$version.tgz" \
+            --title "Answerkit $version" --notes-file release/notes.md
       - name: Publish to npm
         if: env.NPM_TOKEN != ''
         env:
@@ -39,10 +59,3 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           npm publish "release/answerkit-core-$version.tgz" --access public --provenance
           npm publish "release/answerkit-$version.tgz" --access public --provenance
-      - name: GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" "release/answerkit-core-$version.tgz" "release/answerkit-$version.tgz" \
-            --title "Answerkit $version" --notes-file release/notes.md

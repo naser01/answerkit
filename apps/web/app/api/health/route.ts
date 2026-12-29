@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import { workspacesRoot } from "@/hosted/workspaces.ts";
 import { db } from "@/lib/server/db";
+import { closedLocally } from "@/lib/server/closed";
 
 /* ---------------------------------------------------------------
    Is this server ready to take requests? Railway asks before a new
@@ -35,6 +36,8 @@ async function workspacesWritable() {
 }
 
 export async function GET() {
+  const closed = closedLocally();
+  if (closed) return closed;
   const [database, workspaces] = await Promise.all([databaseAnswers(), workspacesWritable()]);
   const ok = database && workspaces;
   return Response.json({ ok, database, workspaces }, { status: ok ? 200 : 503, headers: { "Cache-Control": "no-store" } });

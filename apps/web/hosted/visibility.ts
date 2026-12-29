@@ -135,7 +135,7 @@ export async function loadVisibility(sql: Sql, slug: string, asked: VisibilityAs
   ]);
   const shares = links?.map((share) => ({ ...share, url: shareUrl(share.token), live: !share.withdrawnAt && share.expiresAt.getTime() > now.getTime() })) ?? null;
   // On a plan with several sites, what the others leave.
-  const limit = limits ? Math.max(0, limits.questions - elsewhere) : null;
+  const limit = limits && Number.isFinite(limits.questions) ? Math.max(0, limits.questions - elsewhere) : null;
   const empty: VisibilityScreen = {
     org,
     rights,

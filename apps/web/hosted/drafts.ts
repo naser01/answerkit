@@ -42,6 +42,7 @@ import {
 } from "@answerkit/core";
 import { withRetry, type Sql } from "./lib/db.ts";
 import { loadEnv } from "./lib/env.ts";
+import { isLocal } from "./local/mode.ts";
 import { hostedSettingsYaml, limitsFor, PLANS, readPreferences, TRIAL_LIMITS, trialState, type ContentPreferences, type Limits, type PaidPlan as PaidPlanKey, type TrialState } from "./plans.ts";
 import { readFirstAudit, type FirstAuditState } from "./progress.ts";
 import { saveSummary, type WorkspaceSummary } from "./reports.ts";
@@ -190,14 +191,17 @@ export async function screenOrg(sql: Sql, slug: string): Promise<Found | null> {
       plan,
       selfServe: Boolean(plan && SELF_SERVE.includes(plan)),
       managedFrom: plan === "managed" ? ((row.managed_from as PaidPlanKey | null) ?? null) : null,
-      writes: Boolean(plan && SELF_SERVE.includes(plan)) || (plan === "managed" && Boolean(row.managed_from)),
+      writes: Boolean(plan && SELF_SERVE.includes(plan)) || (plan === "managed" && Boolean(row.managed_from)) || plan === "local",
       paused: row.status === "paused",
       pausedBy: row.status === "paused" ? ((row.paused_by as "staff" | "billing" | null) ?? "staff") : null,
       busy: (row.busy as string | null) ?? null,
       waiting,
       preferences: readPreferences(row.preferences),
     },
-    rights: asClient
+    // On the person's own computer there is nothing to pay for and nobody to invite.
+    rights: plan === "local"
+      ? { review: Boolean(row.review), approve: Boolean(row.approve), plan: Boolean(row.plan_content), staff: false, billing: false, members: false }
+      : asClient
       ? { review: true, approve: true, plan: Boolean(row.plan_content), staff: false, billing: selfServe && Boolean(row.billing), members: Boolean(row.members) }
       : { review: Boolean(row.review), approve: Boolean(row.approve), plan: Boolean(row.plan_content), staff: Boolean(row.agency_role), billing: Boolean(row.billing), members: Boolean(row.members) },
     dir,
@@ -548,7 +552,7 @@ export async function loadPieceScreen(sql: Sql, slug: string, pieceId: string, v
     return svg ? [{ kind: image.kind, alt: image.alt, src: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, width: image.width, height: image.height }] : [];
   });
   // Self-serve plans (and brands handed over from one) revise through the writing model; other managed brands' drafts are the strategist's.
-  const writerModel = org.writes ? (org.plan === "trial" ? TRIAL_LIMITS : PLANS[(org.managedFrom ?? org.plan) as keyof typeof PLANS]).writerModel : "none";
+  const writerModel = org.plan === "local" ? loadWorkspace(dir).settings.schedule.writerModel : org.writes ? (org.plan === "trial" ? TRIAL_LIMITS : PLANS[(org.managedFrom ?? org.plan) as keyof typeof PLANS]).writerModel : "none";
 
   return {
     org,
@@ -567,7 +571,7 @@ export async function loadPieceScreen(sql: Sql, slug: string, pieceId: string, v
     research: readText(dir, `${folder}/research.md`),
     images,
     events: events.map((row) => ({ action: row.action, at: new Date(row.created_at), who: row.mine ? "you" : row.detail?.by === "run" && row.by_agency ? "run" : row.by_agency ? "agency" : "client", detail: row.detail ?? {} })),
-    reviseBlocked: writerModel === "none" ? "Drafts for this brand are revised by your strategist, who answers your comments." : null,
+    reviseBlocked: writerModel === "none" ? noWriter(org.plan) : org.plan === "local" ? keylessWriter() : null,
     approvalBlocked: approvalBlocks(piece, scorecard, item.openComments),
     needsFacts: Boolean(scorecard?.checks.some((check) => check.id === "brand" && check.status === "fail")),
     site: {
@@ -936,7 +940,7 @@ export async function loadHomeScreen(sql: Sql, slug: string): Promise<HomeScreen
     nextArticle: upcoming.find((item) => item.date && item.date >= today)?.date ?? upcoming[0]?.date ?? null,
     members: home?.members ?? 0,
     firstRun:
-      ready && org.writes && found.setupDone && !lastRunAt
+      ready && org.writes && org.plan !== "local" && found.setupDone && !lastRunAt
         ? {
             audit: found.firstAudit ? { state: found.firstAudit.state, pages: found.firstAudit.pages, score: found.firstAudit.score ?? null } : null,
             audited: Boolean(latest),
@@ -1009,12 +1013,30 @@ export async function commentOnPiece(sql: Sql, organizationId: string, pieceId: 
 }
 
 /**
+ * Why no writing model answers comments: on a server, a managed brand's
+ * strategist does; on the person's own computer their settings say none.
+ */
+function noWriter(plan: PlanKey | null) {
+  return plan === "local"
+    ? "No writing model is set (writer_model under schedule: in answerkit.yaml). Your coding agent can answer your comments: ask it to revise this draft."
+    : "Drafts for this brand are revised by your strategist, who answers your comments.";
+}
+
+/** On the person's own computer: the writing model needs a key of theirs. Null when there is one. */
+function keylessWriter() {
+  loadEnv();
+  return process.env.OPENAI_API_KEY || process.env.OPENROUTER_API_KEY ? null : "The writing model needs an OpenAI or OpenRouter key: add one in Settings → Providers. Or ask your coding agent to revise this draft from your comments.";
+}
+
+/**
  * The plan's limits must be in answerkit.yaml before the kit spends
  * anything (a run writes them each morning). Leaves the file alone when
  * it already says what the plan allows, so the workspace stays as the
  * kit left it; otherwise writes the plan's settings, as a run would.
+ * On the person's own computer the file is theirs, and never written.
  */
 function settingsForPlan(dir: string, limits: Limits) {
+  if (isLocal()) return;
   const file = path.join(dir, FILES.settings);
   const current = fs.existsSync(file) ? parseSettings(fs.readFileSync(file, "utf8")).value : null;
   const matches =
@@ -1049,7 +1071,9 @@ export async function reviseRefusal(sql: Sql, organizationId: string, pieceId: s
            (select holder from workspace_locks l where l.organization_id = w.organization_id and l.locked_until > now()) as busy
     from workspaces w where w.organization_id = ${organizationId}`);
   if (!row || !hasWorkspace(organizationId)) return "This brand has no workspace yet.";
-  if ((await limitsFor(sql, organizationId, row.plan as PlanKey)).writerModel === "none") return "Drafts for this brand are revised by your strategist, who answers your comments.";
+  if ((await limitsFor(sql, organizationId, row.plan as PlanKey)).writerModel === "none") return noWriter(row.plan as PlanKey);
+  const keyless = row.plan === "local" ? keylessWriter() : null;
+  if (keyless) return keyless;
   const stopped = writingStopped(workspaceDir(organizationId), row as never);
   if (stopped) return stopped;
   if (row.busy) return String(row.busy).startsWith(`revise ${pieceId}`) ? "It's being revised now. Reload in a minute." : "Your workspace is busy (a scheduled run or another change). Try again in a few minutes.";
@@ -1069,7 +1093,7 @@ export async function revisePieceNow(sql: Sql, organizationId: string, pieceId: 
   const [row] = await withRetry(() => sql`select plan, status, paused_by, trial_started_at, trial_written_before from workspaces where organization_id = ${organizationId}`);
   if (!row) throw new DraftRefused("This brand has no workspace yet.");
   const limits = await limitsFor(sql, organizationId, row.plan as PlanKey);
-  if (limits.writerModel === "none") throw new DraftRefused("Drafts for this brand are revised by your strategist, who answers your comments.");
+  if (limits.writerModel === "none") throw new DraftRefused(noWriter(row.plan as PlanKey));
   const stopped = hasWorkspace(organizationId) ? writingStopped(workspaceDir(organizationId), row as never) : null;
   if (stopped) throw new DraftRefused(stopped);
   const result = await onWorkspace(sql, organizationId, `revise ${pieceId}`, async (dir) => {
@@ -1078,7 +1102,7 @@ export async function revisePieceNow(sql: Sql, organizationId: string, pieceId: 
     let writer = options.writer;
     if (writer === undefined) {
       loadEnv(); // the server's keys, into this process's environment
-      useEnvFile(null); // and never a workspace's .env
+      useEnvFile(null); // and never a workspace's .env (in local mode loadEnv has just read it)
       writer = apiWriter(limits.writerModel);
     }
     try {

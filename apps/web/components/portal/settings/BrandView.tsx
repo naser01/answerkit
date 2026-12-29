@@ -87,7 +87,7 @@ function Questions({ data, preview }: { data: BrandScreen; preview: boolean }) {
                 </label>
               </div>
             )}
-            {data.places > 1 && <p className={styles.fieldNote}>Your plan covers {data.places} countries and languages, your usual one included. Write the question in the language it&apos;s asked in.</p>}
+            {data.places > 1 && <p className={styles.fieldNote}>{Number.isFinite(data.places) && `Your plan covers ${data.places} countries and languages, your usual one included. `}Write the question in the language it&apos;s asked in.</p>}
             <div>
               <Submit pending="Adding…" disabled={!room}>
                 Add
@@ -335,7 +335,7 @@ export default function BrandView({ data, notice, preview = false }: { data: Bra
   const { org, business } = data;
   return (
     <>
-      <PageHeader eyebrow="Settings" title="Brand" meta="What we work from. The next run uses what you save here." />
+      <PageHeader eyebrow="Settings" title="Brand" meta={org.plan === "local" ? "What the kit works from: this workspace's own files" : "What we work from. The next run uses what you save here."} />
       <Notice text={notice} />
       {!data.setupDone && org.plan === "trial" && (
         <Banner tone="blue" action={<ButtonLink href={`/portal/${org.slug}/welcome`} size="sm">Getting started</ButtonLink>}>
