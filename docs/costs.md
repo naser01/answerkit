@@ -53,6 +53,7 @@ above; add one only if you already have it or want what it adds.
 | Optional: the ChatGPT or Gemini app, Google's AI Overviews or AI Mode in a check (`chatgpt-app`, `gemini-app`, `google-ai-overview`, `google-ai-mode`) | DataForSEO | About $0.0012 a question through its queue, the default (AI Overviews $0.0018); about $0.004 asked at once (`check --live`) |
 | Finding brands in each answer | OpenAI or OpenRouter | About $0.001 an answer, included in the quote |
 | Writing a page through the API (`run`, when no agent is present) | OpenAI or OpenRouter | About $0.04 a draft; at most about $0.55 with two revisions |
+| The brand brief from your site (`brief --read --yes`; read again by itself with `brief: every_days:`) | OpenAI or OpenRouter, one call | Under $0.15 with the default writing model; quoted first. Nothing when no page says anything new |
 | New topics for the plan (`topics --yes`, or by itself on a schedule) | OpenAI or OpenRouter: the writing model picks from the candidates | A few cents a round with the default writing model; nothing with rules |
 | Optional: search volumes for those topics | DataForSEO | About $0.09 a round, plus $0.002 a topic for today's top results |
 | Optional: keyword data (`keywords --yes`) | DataForSEO | About $0.09 for a few terms; $0.002 a term more for top results |

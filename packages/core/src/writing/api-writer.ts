@@ -4,6 +4,7 @@ import { structured as structuredOpenAI } from "../providers/openai.ts";
 import { structured as structuredOpenRouter } from "../providers/openrouter.ts";
 import type { Piece } from "../planning/plan.ts";
 import { PICK_INSTRUCTIONS, type TopicPicker } from "../planning/topics.ts";
+import type { Briefer, FoundLine } from "../brief/read.ts";
 import type { Profile } from "../workspace/formats.ts";
 import type { EditorCheck } from "./editor.ts";
 import type { Format } from "./formats.ts";
@@ -94,6 +95,8 @@ export type WritingMaterial = {
   facts: string;
   voice: string;
   ownPages: { url: string; title: string }[];
+  /** What the brief knows of the offers, the buyers and why they choose the business, a line each; never a guess. Left out when it has none. */
+  brief?: string[];
 };
 
 function material(input: WritingMaterial) {
@@ -103,6 +106,7 @@ function material(input: WritingMaterial) {
     `WHY THIS PAGE: ${input.piece.reason}`,
     `LANGUAGE: ${input.language}`,
     `BUSINESS: ${input.profile.name} (${input.profile.site}). ${input.profile.summary} Audience: ${input.profile.audience}. The action we want: ${input.profile.action}.`,
+    ...(input.brief ?? []),
     "",
     `FORMAT (${input.format?.id ?? "answer-page"}, ${input.format ? `${input.format.words[0]} to ${input.format.words[1]} words` : "600 to 1500 words"}):`,
     input.format?.guide ?? "One question, answered fully, the answer first.",
@@ -287,6 +291,62 @@ export function apiAnalyst(model = ANALYST_MODEL): Analyst | null {
       },
     });
     return { analysis: data, costUsd: spent, model: routed };
+  };
+}
+
+/** Writes the brand brief from a site's pages (a few cents), or null without a key. */
+export function apiBriefer(model = DEFAULT_WRITER_MODEL): Briefer | null {
+  loadEnv();
+  const viaOpenAI = Boolean(process.env.OPENAI_API_KEY);
+  if (!viaOpenAI && !process.env.OPENROUTER_API_KEY) return null;
+  const routed = viaOpenAI ? model.replace(/^openai\//, "") : model.includes("/") ? model : `openai/${model}`;
+  const text = { type: "string" };
+  const object = (properties: Record<string, unknown>) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
+  const source = { page: { type: "integer" }, quote: text };
+  const line = object({ text, ...source });
+  const list = (items: unknown, most?: number) => ({ type: "array", items, ...(most ? { maxItems: most } : {}) });
+  type Said = { text: string; page: number; quote: string };
+  type Answer = {
+    language: string; summary: Said; audience: Said; offers: { name: string; about: string; page: number; quote: string }[];
+    customers: { name: string; who: string; wants: string; asks: string[]; page: number; quote: string }[];
+    why: Said[]; not_for: Said[]; facts: (Said & { section: "sell" | "prices" | "proof" })[]; tone: Said[]; terms: string[]; markets: Said[]; action: Said;
+  };
+  return async ({ instructions, input }) => {
+    const call = viaOpenAI ? structuredOpenAI : structuredOpenRouter;
+    const { data, costUsd: spent } = await call<Answer>({
+      model: routed,
+      instructions,
+      input,
+      name: "brief",
+      schema: object({
+        language: text,
+        summary: line,
+        audience: line,
+        offers: list(object({ name: text, about: text, ...source }), 12),
+        customers: { ...list(object({ name: text, who: text, wants: text, asks: list(text, 4), ...source }), 4), minItems: 2 },
+        why: list(line, 5),
+        not_for: list(line, 3),
+        facts: list(object({ section: { type: "string", enum: ["sell", "prices", "proof"] }, text, ...source }), 25),
+        tone: list(line, 5),
+        terms: list(text, 12),
+        markets: list(line, 8),
+        action: line,
+      }),
+    });
+    const said = (part: FoundLine["part"], lines: Said[]): FoundLine[] => lines.map((item) => ({ part, value: item.text, page: item.page, quote: item.quote }));
+    const lines: FoundLine[] = [
+      ...said("summary", [data.summary]),
+      ...said("audience", [data.audience]),
+      ...data.offers.map(({ name, about, page, quote }): FoundLine => ({ part: "offers", value: { name, about }, page, quote })),
+      ...data.customers.map(({ name, who, wants, asks, page, quote }): FoundLine => ({ part: "customers", value: { name, who, wants, asks }, page, quote })),
+      ...said("why", data.why),
+      ...said("not_for", data.not_for),
+      ...data.facts.flatMap((fact) => said(fact.section, [fact])),
+      ...said("tone", data.tone),
+      ...said("markets", data.markets),
+      ...said("action", [data.action]),
+    ];
+    return { lines, language: data.language, terms: data.terms, costUsd: spent, model: routed };
   };
 }
 

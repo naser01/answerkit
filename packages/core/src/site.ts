@@ -61,7 +61,7 @@ const BLOG_SCORE = 2;
 const BLOG_LIMIT = 2;
 
 const SKIP = /login|log-in|signin|sign-in|signup|sign-up|register|cart|checkout|basket|account|privacy|terms|cookie|legal|policy|gdpr|\/dpa|imprint|impressum|disclaimer|careers|jobs|\/tags?\/|\/category\/|\/categories\/|\/author\/|\/page\/\d|wp-|\/feed|\/search|unsubscribe|sitemap/;
-const ASSET = /\.(pdf|jpe?g|png|gif|svg|webp|avif|ico|zip|xml|json|css|js|mjs|mp4|webm|mp3|wav|txt|docx?|xlsx?|pptx?)$/i;
+const ASSET = /\.(pdf|jpe?g|png|gif|svg|webp|avif|ico|zip|xml|json|css|js|mjs|mp4|webm|mp3|wav|txt|md|docx?|xlsx?|pptx?)$/i;
 const LOCALE = /^\/([a-z]{2}(?:-[a-z]{2,4})?)(?=\/|$)/i;
 
 const decodeEntities = (text: string) =>
@@ -190,6 +190,33 @@ export function classify(url: string, languages: SiteLanguages = { main: null, o
   return "other";
 }
 
+/** The language an address says it is in, by its first folder (/ar/) or subdomain (de.example.com), and the address without it. */
+function localeOf(url: string, root: string) {
+  const { hostname, pathname } = new URL(url);
+  const host = bareHost(hostname);
+  const sub = host.endsWith(`.${root}`) ? host.slice(0, -root.length - 1) : "";
+  const folder = pathname.match(LOCALE)?.[1].toLowerCase();
+  const locale = /^[a-z]{2}(-[a-z]{2})?$/.test(sub) ? sub : (folder ?? null);
+  return { locale, rest: folder ? pathname.slice(folder.length + 1) || "/" : pathname };
+}
+
+/**
+ * The same pages once: a copy in another language than the home page's
+ * own address is left out, whatever language the pages declare (many
+ * declare the wrong one). With a home page that names none, an address
+ * that looks like a language is only a copy when the page without it is
+ * there too, so /it/ stays a page about IT.
+ */
+export function withoutCopies(urls: string[], home: string): string[] {
+  const root = bareHost(new URL(home).hostname);
+  const own = localeOf(home, root).locale;
+  const plain = new Set(urls.filter((url) => localeOf(url, root).locale === null).map((url) => localeOf(url, root).rest.replace(/\/$/, "")));
+  return urls.filter((url) => {
+    const { locale, rest } = localeOf(url, root);
+    return locale === own || (own ? locale === null : !plain.has(rest.replace(/\/$/, "")));
+  });
+}
+
 /** Addresses that are really code or templates picked up from a page, not pages. */
 const NOT_A_PAGE = /%20|%3c|%3e|%7b|%7d|%24|[<>{}$`\s]/i;
 
@@ -243,7 +270,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
  */
 export async function learnSite(
   input: string,
-  options: { maxPages?: number; fetcher?: Fetcher; now?: Date; known?: string[] } = {},
+  options: { maxPages?: number; fetcher?: Fetcher; now?: Date; known?: string[]; /** Told of each page as it's read. */ onPage?: (page: SitePage) => void } = {},
 ): Promise<LearnResult> {
   const fetcher = options.fetcher ?? fetchPage;
   const maxPages = Math.max(1, Math.min(options.maxPages ?? DEFAULT_PAGES, 40));
@@ -299,7 +326,7 @@ export async function learnSite(
   const homeUrl = new URL(home.url);
   homeUrl.hash = "";
   candidates.delete(homeUrl.toString());
-  const others = [...candidates].filter((url) => classify(url, siteLanguages) !== "home");
+  const others = withoutCopies([...candidates], homeUrl.toString()).filter((url) => classify(url, siteLanguages) !== "home" && (localeOf(url, bareHost(site.hostname)).rest !== "/"));
   const chosen = choosePages(others, maxPages - 1, siteLanguages);
 
   const pages: SitePage[] = [];
@@ -318,11 +345,13 @@ export async function learnSite(
     };
   };
   pages.push({ ...toPage(homeUrl.toString(), home.html), kind: "home" });
+  options.onPage?.(pages[0]);
   for (const url of chosen) {
     try {
       const page = await fetcher(url);
       if (pages.some((existing) => existing.url === page.url)) continue;
       pages.push(toPage(page.url, page.html));
+      options.onPage?.(pages.at(-1)!);
     } catch (error) {
       failed.push({ url, reason: errorText(error) });
     }

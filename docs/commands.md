@@ -20,6 +20,18 @@ Commands:
       --site <url>    The site to read (default: site in profile.yaml)
       --pages <n>     How many pages, 1 to 40 (default: 12)
       --json          Print the list of pages as JSON
+  brief           Who the business is, as the workspace has it: what you
+                  sell, who buys, why they choose you, prices, proof and
+                  tone, each line with the page it came from. A guess is
+                  marked as one.
+      --read          Read your site's key pages for it (free) and quote the
+                      one call that writes the brief from them. Read again,
+                      it only proposes what the site says now and didn't
+      --yes           With --read: go ahead at the quoted cost
+      --confirm <n>   Line n is right
+      --take <n>      Use change n from your site
+      --drop <n>      Keep the line as it is, and don't propose that again
+      --json          Print it as JSON
   voice <page...> Measure how three to five of your pages are written.
                   Each page is a web address or a file.
       --lang <code>   The pages' language (default: as the pages declare)

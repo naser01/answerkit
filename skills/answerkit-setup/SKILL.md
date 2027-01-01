@@ -76,7 +76,8 @@ couldn't find.** The owner's time is the scarce thing.
 9. **Show the owner the result** and ask them to correct it: the profile
    fields; how many facts, and which are `[unknown]` or `[to confirm]`; the
    questions grouped by intent; the competitors with their sources; the
-   voice in two or three lines. Apply their corrections, run doctor again,
+   voice in two or three lines. `npx answerkit brief` lists every line with
+   where it came from, and what the site doesn't say. Apply their corrections, run doctor again,
    and say what's set up and what's left (keys, if doctor still lists them).
 10. **Offer a baseline check.** Once doctor shows an assistant ready, quote
     the first AI visibility check (`npx answerkit check`) and, if the

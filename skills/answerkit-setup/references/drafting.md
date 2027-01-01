@@ -15,6 +15,10 @@ leave it out and ask in the interview.
 | `domains` | The site's domain plus other domains or subdomains it clearly owns (shop, blog, app). |
 | `summary` | One or two sentences: what it sells, to whom, where. Concrete nouns, no "leading", "innovative" or "best". |
 | `audience` | The buyer: who they are, their size or situation. "Owners of online shops with 1 to 20 staff", not "businesses". |
+| `offers` | Each product, plan or service, by the site's own name, with what it is in a line (`name`, `about`). Prices go in `facts.md`, in one place. |
+| `customers` | Two to four groups of people who buy: a short `name`, `who` they are (role, size, situation), what each `wants` to get done, and two to four questions it `asks` before buying. Only groups the site or the owner speaks of; ask if unsure. |
+| `why_us` | Three to five reasons customers choose it, close to the site's or the owner's words. Figures are proof, and go in `facts.md`. |
+| `not_for` | Who it isn't for, when the site or the owner says so. |
 | `markets` | Only what the site states: addresses, "serving ...", service areas, currencies. Empty if it sells anywhere. Ask if unclear. |
 | `languages` | The languages the site is written in. `learn` prints the declared ones; check them against the pages. |
 | `action` | The main call to action, from the site's buttons: "book a demo", "get a quote", "start a free trial". |

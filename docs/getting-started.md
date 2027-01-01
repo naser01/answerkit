@@ -38,6 +38,7 @@ The same steps, typed in a terminal. Until Answerkit is published on npm,
 npx answerkit init --site https://example.com   # the workspace, in ./answerkit
 npx answerkit kit                               # the skills, for your agent
 npx answerkit learn                             # read the site's key pages
+npx answerkit brief --read                      # with no agent: the brand files written from them, quoted first
 # fill in answerkit/profile.yaml, facts.md, questions.yaml, competitors.yaml
 npx answerkit doctor                            # what's missing or wrong
 npx answerkit audit                             # the free site audit

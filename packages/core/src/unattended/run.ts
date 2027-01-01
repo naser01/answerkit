@@ -21,7 +21,7 @@ import { fetchExtras } from "../addons/extras.ts";
 import { appendLog, FILES } from "../workspace/files.ts";
 import { parseLog } from "../workspace/formats.ts";
 import { loadWorkspace, type Workspace } from "../workspace/load.ts";
-import { apiAnalyst, apiWriter, draftWithApi, pageSuggester, seedProposer, topicPicker, writingWorstCase, type Analyst, type Writer } from "../writing/api-writer.ts";
+import { apiAnalyst, apiBriefer, apiWriter, draftWithApi, pageSuggester, seedProposer, topicPicker, writingWorstCase, type Analyst, type Writer } from "../writing/api-writer.ts";
 import { BRAND_FACTS_NEEDED, sourcedFacts } from "../writing/editor.ts";
 import { formatId, loadFormats } from "../writing/formats.ts";
 import { loadTopics, type TopicPicker } from "../planning/topics.ts";
@@ -48,6 +48,10 @@ import { fillResearch, holdImprovement, improvable, improvementInfo, smallWorstC
 import { logWriting, openComments, polishDraft, setPieceStatus, writingMaterial } from "../writing/revise.ts";
 import type { LinkStatus } from "../writing/editor.ts";
 import { loggedSpend } from "./spending.ts";
+import { BriefError, loadBriefRecord } from "../brief/record.ts";
+import { briefWorstCase, readBrief, type Briefer } from "../brief/read.ts";
+
+const DAY_MS = 86_400_000;
 
 /* ---------------------------------------------------------------
    Running unattended. `answerkit run` is meant to be started once a
@@ -57,6 +61,8 @@ import { loggedSpend } from "./spending.ts";
                     provider's queue, and finish a check that was cut off
      tracking days  the weekly AI visibility check (default Monday), or
                     one at each of the day's `times`
+     now and then   read the site again for the brand brief (brief:
+                    every_days) and propose what changed
      writing days   refresh the plan, gather research, write the pieces
                     due (through the API when no agent is present),
                     improve the live pages due, at their own pace,
@@ -70,7 +76,7 @@ import { loggedSpend } from "./spending.ts";
    --------------------------------------------------------------- */
 
 export type RunStep = {
-  job: "check" | "plan" | "topics" | "research" | "draft" | "improve" | "revise" | "publish" | "live" | "fix" | "audit" | "llms";
+  job: "check" | "plan" | "topics" | "research" | "draft" | "improve" | "revise" | "publish" | "live" | "fix" | "audit" | "llms" | "brief";
   piece?: string;
   outcome: "done" | "skipped" | "stopped" | "failed";
   detail: string;
@@ -102,6 +108,8 @@ export type RunOptions = {
   crawlClock?: CrawlClock;
   pageFetcher?: Fetcher;
   suggest?: Suggest | null;
+  /** What writes the brand brief when the site is read again; null does without. By default the writing model. */
+  briefer?: Briefer | null;
   proposeSeeds?: ((input: string, instructions: string) => Promise<{ seeds: string[]; costUsd: number }>) | null;
   pickTopics?: TopicPicker | null;
   checkLink?: (url: string) => Promise<LinkStatus>;
@@ -187,8 +195,8 @@ export type RunOptions = {
 /** What a run is doing now, for `onProgress`: its job, the piece it's on, and how far it has got where that's counted. */
 export type RunProgress = { job: RunStep["job"]; piece?: string; done?: number; total?: number };
 
-/** The parts of a run, as its log names them: a check, the writing (planning, drafts, revisions, sending), pages found live, the audit, a fix and llms.txt. */
-export type RunPart = "track" | "write" | "live" | "audit" | "fix" | "llms";
+/** The parts of a run, as its log names them: a check, the site read again for the brief, the writing (planning, drafts, revisions, sending), pages found live, the audit, a fix and llms.txt. */
+export type RunPart = "track" | "brief" | "write" | "live" | "audit" | "fix" | "llms";
 
 /** With a deadline, the crawl stops this long before it: time for the rest of the audit and the run. */
 const AUDIT_MARGIN_MS = 45_000;
@@ -671,6 +679,25 @@ export async function runScheduled(workspace: string, options: RunOptions = {}):
       if (trackDay && check?.outcome !== "failed") jobs.push(trackJob);
     } catch (error) {
       steps.push(failed("check", error));
+    }
+  }
+
+  // The site read again for the brand brief, once it has been read a first time: what changed is proposed, nothing is replaced.
+  const everyDays = loaded.settings.briefEveryDays ?? 0;
+  const lastRead = everyDays > 0 ? loadBriefRecord(workspace)?.readAt : undefined;
+  const briefer = options.briefer === undefined ? (schedule.writerModel === "none" || options.writer !== undefined ? null : apiBriefer(schedule.writerModel)) : options.briefer;
+  if (wants("brief") && briefer && lastRead && !done.has("brief") && now.getTime() - Date.parse(lastRead) >= everyDays * DAY_MS) {
+    options.onProgress?.({ job: "brief" });
+    try {
+      let checks = 0;
+      for (const records of await allRecords(new FileCheckStore(workspace))) checks += spendOf(records, monthStart(now)).total;
+      const left = Math.min(loaded.settings.caps.perRunUsd, loaded.settings.caps.perMonthUsd - checks - loggedSpend(workspace, monthStart(now)));
+      const reading = await readBrief(workspace, { briefer, fetcher: options.pageFetcher ?? options.fetcher, now, mayCost: () => briefWorstCase(schedule.writerModel) <= left });
+      const { length } = reading.proposals;
+      steps.push({ job: "brief", outcome: "done", detail: `${reading.pages.length} pages of your site read again; ${length ? `${length} change${length === 1 ? "" : "s"} to look at (npx answerkit brief)` : "nothing new for the brief"}`, spentUsd: reading.spentUsd });
+      jobs.push("brief");
+    } catch (error) {
+      steps.push(error instanceof BriefError ? { job: "brief", outcome: "skipped", detail: error.message, spentUsd: 0 } : failed("brief", error));
     }
   }
 

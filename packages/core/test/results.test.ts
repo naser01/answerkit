@@ -285,7 +285,7 @@ describe("the searches' rules", () => {
     assert.deepEqual(kinds({ ...search(-3, full), earlier: [{ range: range(-31), pages: [row(PAGE, 55)] }] }).filter((kind) => kind === "slipping_page"), []);
   });
 
-  test("shown over 200 times and clicked under 1%: a small improvement of its title; held below either", () => {
+  test("many showings and hardly a click: its title and description change; fewer showings, or more clicks, and nothing does", () => {
     const now = search(-3, [row(PAGE, 2, 900)]);
     const [item] = searchOpportunities(now, null);
     assert.equal(item.kind, "rarely_clicked");

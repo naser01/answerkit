@@ -63,6 +63,27 @@ version, and so does the kit (`kit.md`).
   until `--allow <page>`.
 - The plan and the proof keep each page's history: every change with its
   date, what changed, and the figures before and after.
+- The brand brief: `brief --read` reads a dozen of the site's pages (free),
+  quotes one call, and with `--yes` writes who the business is into
+  profile.yaml, facts.md and voice.md: what it sells and its offers, two to
+  four groups of buyers, why customers choose it, prices, proof and tone.
+  Every line keeps the page and the sentence it came from
+  (sources/brief.json). The code looks for the sentence, and every figure in
+  the line, on the page: a claim that isn't there is a guess, and stays out
+  of the files until you confirm it. `brief` shows it all, and what
+  couldn't be found.
+- Read again (`brief --read`, or by the daily run with `brief:
+  every_days: 30`), the site's news is proposed, to `--take` or `--drop`.
+  Nothing you wrote, changed or confirmed is replaced, and pages that say
+  nothing new cost nothing.
+- profile.yaml can hold `offers`, `customers`, `why_us` and `not_for`. They
+  are optional; the writer is given them, and a file without them reads as
+  before.
+- Reading a site (`learn`, `brief`) takes its pages in one language: copies
+  under /en/ or de.example.com are left out, going by the home page's own
+  address rather than the language the pages declare.
+- The portal reads the brief when a brand signs up, and its first article is
+  written from it. A free check keeps its one-page draft.
 - The portal has Content → This week: approve all that are ready or one at
   a time, swap, and skip with a reason. The Monday email has the same list.
   A page's history is on its piece and in Results, with "Leave this page

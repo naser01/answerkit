@@ -15,7 +15,7 @@ import { workspaceFrom } from "./commands.ts";
      answerkit       one answerkit command, run on this workspace
 
    Commands that spend money or send something out (check --yes,
-   keywords --yes, run, publish, published) need confirm: true, which the
+   keywords --yes, brief --yes, run, publish, published) need confirm: true, which the
    assistant should only set after the owner says yes. Installing or
    removing a schedule isn't available here.
    --------------------------------------------------------------- */
@@ -29,6 +29,7 @@ const ALLOWED = new Set([
   "doctor",
   "status",
   "learn",
+  "brief",
   "voice",
   "evidence",
   "export",
@@ -57,7 +58,7 @@ export function needsConfirmation(command: string, args: string[]) {
   if (command === "run") return "it runs whatever is due today, which can spend money and send approved pieces out";
   if (command === "publish") return "it sends a piece to the site or CMS as a draft";
   if (command === "published") return "it records a page as live (and tells IndexNow when that's on)";
-  if ((command === "check" || command === "keywords") && args.includes("--yes")) return "it spends money on paid API calls, within the caps";
+  if ((command === "check" || command === "keywords" || command === "brief") && args.includes("--yes")) return "it spends money on paid API calls, within the caps";
   return null;
 }
 
@@ -104,9 +105,9 @@ const TOOLS = [
     name: "answerkit",
     title: "Run an Answerkit command",
     description:
-      "Runs one answerkit command on this workspace and returns its output. Commands: doctor, status, learn, voice, evidence, export, audit, plan, research, draft, edit, diff, comment, refresh, publish, published, rechecks, check, report, answers, keywords, crawlers, schedule (show only), run, help. " +
+      "Runs one answerkit command on this workspace and returns its output. Commands: doctor, status, learn, brief, voice, evidence, export, audit, plan, research, draft, edit, diff, comment, refresh, publish, published, rechecks, check, report, answers, keywords, crawlers, schedule (show only), run, help. " +
       "Pass options in args, e.g. command \"plan\" with args [\"<piece>\", \"--status\", \"approved\"]. " +
-      "Rules: `check` and `keywords` without --yes only quote; with --yes they spend money, and `run`, `publish` and `published` act on the owner's behalf: ask the owner first and only then pass confirm: true. " +
+      "Rules: `check`, `keywords` and `brief --read` without --yes only quote; with --yes they spend money, and `run`, `publish` and `published` act on the owner's behalf: ask the owner first and only then pass confirm: true. " +
       "Mark a piece approved only when the owner says so in their own words. Never ask the owner for API keys: they type them into the workspace's .env themselves.",
     inputSchema: {
       type: "object",

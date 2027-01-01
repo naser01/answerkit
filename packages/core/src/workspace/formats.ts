@@ -43,6 +43,8 @@ export type Settings = {
    * `improvementsLive`: an approved improvement goes live on WordPress or Webflow at once, not as a waiting change.
    */
   content: { perWeek: number; days: string[]; improvementsPerWeek?: number; improvementsLive?: boolean };
+  /** Days between readings of the site for the brand brief, once it has been read (missing or 0: only when asked). */
+  briefEveryDays?: number;
   /** Where approved pieces go as drafts. Credentials live in .env. */
   publish: {
     /** format "html": a static page at <content_dir, default public>/<slug>/index.html, for sites without a Markdown blog. */
@@ -110,6 +112,14 @@ export type Profile = {
   action: string;
   /** What an AI agent or a developer can use (an MCP server, an API, an agent card), as the owner lists it; left out when there's none. */
   forAgents?: { name: string; url: string; about: string }[];
+  /** What is sold, one by one; left out when none is listed, as the three below are. Prices are facts (facts.md), in one place. */
+  offers?: { name: string; about: string }[];
+  /** The groups of people who buy: who they are, what they want to get done and what they ask first. */
+  customers?: { name: string; who: string; wants: string; asks: string[] }[];
+  /** Why customers choose the business, a line each. */
+  whyUs?: string[];
+  /** Who it isn't for, a line each. */
+  notFor?: string[];
 };
 
 /**
@@ -404,6 +414,18 @@ export function parseSettings(text: string): Parsed<Settings> {
     }
   }
 
+  reader.known.add("brief");
+  let briefEveryDays: number | undefined;
+  const rawBrief = obj.brief;
+  if (rawBrief !== undefined && rawBrief !== null) {
+    if (typeof rawBrief !== "object" || Array.isArray(rawBrief)) reader.problem("`brief` should hold `every_days`.");
+    else {
+      const briefReader = new Reader(rawBrief as Bag, "brief: ", issues);
+      briefEveryDays = briefReader.number("every_days", 0, { min: 0, max: 365, integer: true });
+      briefReader.unknownFields();
+    }
+  }
+
   reader.known.add("publish");
   const publish: Settings["publish"] = { repo: null, wordpress: null, webflow: null, indexnow: false };
   const rawPublish = obj.publish;
@@ -608,7 +630,7 @@ export function parseSettings(text: string): Parsed<Settings> {
 
   reader.unknownFields();
   return {
-    value: { format, assistants, answersPerQuestion, caps, ...(Object.keys(priceCeilings).length ? { priceCeilings } : {}), ...(market ? { market } : {}), searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, publish, schedule, analytics, bing, keywords, images, offers, alerts, llms, audit },
+    value: { format, assistants, answersPerQuestion, caps, ...(Object.keys(priceCeilings).length ? { priceCeilings } : {}), ...(market ? { market } : {}), searchConsole: searchConsole && validProperty(searchConsole) ? searchConsole : null, content, ...(briefEveryDays === undefined ? {} : { briefEveryDays }), publish, schedule, analytics, bing, keywords, images, offers, alerts, llms, audit },
     issues,
   };
 }
@@ -658,6 +680,40 @@ export function parseProfile(text: string): Parsed<Profile> {
       if (doors.length) profile.forAgents = doors;
     }
   }
+
+  /** A list of groups of fields; an item that isn't one, or has no name, is a problem. */
+  const groups = <T>(key: string, holds: string, read: (item: Reader) => T & { name: string }): T[] | undefined => {
+    reader.known.add(key);
+    const raw = obj[key];
+    if (raw === undefined || raw === null) return undefined;
+    if (!Array.isArray(raw)) {
+      reader.problem(`\`${key}\` should be a list, with each item starting with "- ".`);
+      return undefined;
+    }
+    const out = raw.flatMap((item, index) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        reader.problem(`\`${key}\` item ${index + 1} should hold ${holds}.`);
+        return [];
+      }
+      const itemReader = new Reader(item as Bag, `${key} ${index + 1}: `, issues);
+      const value = read(itemReader);
+      itemReader.unknownFields();
+      if (!value.name) {
+        itemReader.problem("`name` is missing.");
+        return [];
+      }
+      return [value];
+    });
+    return out.length ? out : undefined;
+  };
+  const offers = groups("offers", "`name` and `about`", (item) => ({ name: item.text("name"), about: item.text("about") }));
+  const customers = groups("customers", "`name`, `who`, `wants` and `asks`", (item) => ({ name: item.text("name"), who: item.text("who"), wants: item.text("wants"), asks: item.list("asks") }));
+  if (offers) profile.offers = offers;
+  if (customers) profile.customers = customers;
+  const whyUs = reader.list("why_us");
+  const notFor = reader.list("not_for");
+  if (whyUs.length) profile.whyUs = whyUs;
+  if (notFor.length) profile.notFor = notFor;
 
   const todo = (message: string, fix: string) => issues.push({ level: "todo", message, fix });
   if (!profile.name) todo("No brand name yet.", "Set `name` to your brand as buyers write it.");

@@ -29,6 +29,7 @@
     "test:articles": "node hosted/tests/articles.ts",
     "test:backups": "node hosted/tests/backups.ts",
     "test:billing": "node hosted/tests/billing.ts",
+    "test:brief": "node hosted/tests/brief.ts",
     "test:bridge": "node hosted/tests/bridge.ts",
     "test:browser": "node hosted/tests/browser.ts",
     "test:connections": "node hosted/tests/connections.ts",

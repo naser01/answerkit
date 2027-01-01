@@ -547,6 +547,8 @@ export function hostedSettingsYaml(limits: Limits, options: { trackToday: string
     "  send: off",
     "keywords:",
     `  research: ${writes && pace.perWeek > 0}`,
+    // The site read again for the brand brief each month: free unless a page says something new.
+    ...(writes && limits.writerModel !== "none" ? ["brief:", "  every_days: 30"] : []),
     "offers: false",
     ...(options.extras?.searchConsole ? [`search_console: ${JSON.stringify(options.extras.searchConsole)}`] : []),
     ...(options.extras?.analytics ? [`analytics: ${JSON.stringify(options.extras.analytics)}`] : []),

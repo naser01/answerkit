@@ -949,6 +949,7 @@ function feedOf(events: { action: string; piece: string | null; created_at: Date
         : step.job === "fix" ? "Made today's fix for your site"
         : step.job === "topics" ? "Found new topics to write about"
         : step.job === "llms" ? "Updated your llms.txt"
+        : step.job === "brief" ? (/change/.test(step.detail) ? "Read your site again: it says something new about you" : null)
         : step.job === "revise" ? `Revised ${title(step.piece)} to answer your comments`
         : null;
       if (text) items.push({ at, text, piece: step.job === "draft" || step.job === "improve" || step.job === "revise" ? (step.piece ?? null) : null, to: step.job === "check" ? "report" : step.job === "audit" || step.job === "fix" ? "audit" : null });

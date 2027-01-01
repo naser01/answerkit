@@ -19,6 +19,23 @@ summary: ""
 # Who buys it.
 audience: ""
 
+# Optional: what you sell, one by one. Prices go in facts.md.
+#   - name: Starter
+#     about: Bookkeeping for one shop, done monthly.
+offers: []
+
+# Optional: two to four groups of people who buy, so pages are written for
+# someone in particular.
+#   - name: Shop owners going full time
+#     who: Owners of online shops with 1 to 5 staff, doing the books themselves
+#     wants: Know each month what they can pay themselves
+#     asks: [How much does a bookkeeper cost?, Will it work with Shopify?]
+customers: []
+
+# Optional: why customers choose you, a line each, and who it isn't for.
+why_us: []
+not_for: []
+
 # Countries or cities you serve, such as [UAE, Saudi Arabia]. Empty if anywhere.
 markets: []
 

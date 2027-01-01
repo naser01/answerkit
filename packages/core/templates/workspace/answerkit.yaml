@@ -121,6 +121,12 @@ content:
   # improvements_live: true   # an approved improvement goes live at once on
   #                           # WordPress or Webflow; otherwise it waits there
 
+# The brand brief (npx answerkit brief): your site read again for what has
+# changed, by the daily run, once it has been read a first time. Changes are
+# proposed, never made. Pages that say nothing new cost nothing.
+# brief:
+#   every_days: 30
+
 # Optional: where approved pieces go as drafts (`npx answerkit publish`).
 # Credentials go in .env: WORDPRESS_USER and WORDPRESS_APP_PASSWORD,
 # WEBFLOW_API_TOKEN, GITHUB_TOKEN (to open pull requests), INDEXNOW_KEY.

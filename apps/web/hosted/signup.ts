@@ -3,12 +3,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import {
+  confirmLine,
   domainOf,
   FILES,
   latestAudit,
+  loadBriefRecord,
   loadPlan,
   loadWorkspace,
   nameKey,
+  noteGuesses,
   normaliseWebsite,
   parseFacts,
   writeCompetitors,
@@ -354,6 +357,12 @@ export async function draftForSignup(sql: Sql, organizationId: string, options: 
   await onWorkspace(sql, organizationId, "setup draft", (dir) => {
     const workspace = loadWorkspace(dir);
     if (workspace.questions.length) return;
+    // From one page, with no sentence to show for it: guesses, which a reading of the whole site may replace.
+    noteGuesses(dir, [
+      ...(workspace.profile.summary ? [] : [{ part: "summary" as const, value: draft.category }]),
+      ...(workspace.profile.audience ? [] : [{ part: "audience" as const, value: draft.audience }]),
+      ...(workspace.profile.markets.length || !draft.market ? [] : [{ part: "markets" as const, value: draft.market }]),
+    ]);
     const domain = domainOf(org.website);
     writeProfile(dir, {
       ...workspace.profile,
@@ -551,6 +560,8 @@ async function brandName(sql: Sql, organizationId: string) {
 
 function writeBusiness(dir: string, workspace: Workspace, summary: string, audience: string) {
   writeProfile(dir, { ...workspace.profile, summary: oneLine(summary), audience: oneLine(audience) });
+  // Saved as drafted is a yes: a reading of the site still under way leaves it alone.
+  if (loadBriefRecord(dir)) for (const [part, text] of [["summary", oneLine(summary)], ["audience", oneLine(audience)]] as const) if (text) confirmLine(dir, part, text);
 }
 
 /** The questions, each kept with its intent when its wording is unchanged; paused ones, which setup doesn't show, kept as they are. */

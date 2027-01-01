@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { DraftRefused } from "@/hosted/drafts.ts";
+import { waitForBrief } from "@/hosted/brief.ts";
 import { startFirstAudit, waitForFirstAudit } from "@/hosted/first-audit.ts";
 import { runWorkspace } from "@/hosted/runner.ts";
 import { saveWelcomeStep, startTrial, type WelcomeInput, type WelcomeStep } from "@/hosted/signup.ts";
@@ -23,7 +24,8 @@ import { frameChanged } from "./frame";
    left (Next, Back, or a step in the progress line), so nothing typed
    is lost; Start my free trial saves the last step, starts the trial,
    and starts the first run after the reply, once the first audit has
-   finished (so the run doesn't audit the site twice).
+   finished (so the run doesn't audit the site twice) and the site has
+   been read for the brief (so the first article is written from it).
    --------------------------------------------------------------- */
 
 const SLUG = /^[a-z0-9-]{1,80}$/;
@@ -76,7 +78,7 @@ export async function saveWelcomeAction(formData: FormData) {
     } else if (await startTrial(db(), org.id)) {
       // The first run takes a few minutes (the check, the plan and the first article); Home shows each part as it goes.
       after(async () => {
-        await waitForFirstAudit(db(), org.id);
+        await Promise.all([waitForFirstAudit(db(), org.id), waitForBrief(org.id)]);
         const result = await runWorkspace(db(), org.id, { holder: "first run", waitMs: 60_000 });
         if (result.outcome !== "ran") console.error(`first run for ${slug}: ${result.outcome}, ${result.detail}`);
       });

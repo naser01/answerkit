@@ -20,7 +20,7 @@ export type ReadProgress = {
   total?: number;
 };
 
-const JOBS: readonly RunJob[] = ["check", "plan", "topics", "research", "draft", "improve", "revise", "publish", "live", "fix", "audit", "llms"];
+const JOBS: readonly RunJob[] = ["check", "plan", "topics", "research", "draft", "improve", "revise", "publish", "live", "fix", "audit", "llms", "brief"];
 const PIECE = /^[a-z0-9][a-z0-9-]{0,120}$/;
 
 /** The kit's progress, as words for the lock. */

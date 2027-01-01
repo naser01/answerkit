@@ -36,8 +36,9 @@ than anything drafted from the website.
 - Answers to 1 and 2 go in `facts.md` under "From the owner", one fact per
   line, close to the owner's words, each ending `[source: owner interview,
   <date>]`. A number the owner isn't sure of ends `[to confirm]` instead.
-- 3 goes under "From the owner" too ("Not a fit for ..."), and can sharpen
-  `audience` in `profile.yaml`.
+- 1 also goes in `why_us` in `profile.yaml`, a line a reason.
+- 3 goes in `not_for` in `profile.yaml`, and can sharpen `audience` and
+  `customers`.
 - 4 becomes new entries in `questions.yaml`, reworded the way a buyer
   would ask an AI assistant, with `source: owner interview, <date>`.
 - 5 adds to `competitors.yaml` with `source: named by the owner`.

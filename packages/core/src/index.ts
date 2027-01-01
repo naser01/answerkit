@@ -21,6 +21,8 @@ export * from "./site.ts";
 export * from "./voice.ts";
 export { fetchPage, isPrivateAddress, normaliseWebsite, readablePage } from "./safe-fetch.ts";
 export * from "./workspace/sources.ts";
+export * from "./brief/record.ts";
+export * from "./brief/read.ts";
 export * from "./tracking/mentions.ts";
 export * from "./tracking/store.ts";
 export * from "./tracking/file-store.ts";

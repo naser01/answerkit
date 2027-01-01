@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { BRAND, DEFAULT_AUDIT_PAGES, DEFAULT_PAGES, MAX_AUDIT_PAGES, PIECE_STATUSES, initWorkspace, InitError, loadWorkspace, offerLine, offerText, REUSE_DAYS, runDoctor, WORKSPACE_DIR, type DoctorReport, type Status } from "@answerkit/core";
+import { brief } from "./brief.ts";
 import { CliError, evidence, exportCommand, learn, voice } from "./commands.ts";
 import { answers, check, report, type CheckOptions, type ReportCommandOptions } from "./tracking.ts";
 import { competitors, gaps, kind, reparseCommand, statements, type CompetitorsOptions, type GapsOptions, type ReparseOptions, type StatementsOptions } from "./sources.ts";
@@ -42,6 +43,18 @@ Commands:
       --site <url>    The site to read (default: site in profile.yaml)
       --pages <n>     How many pages, 1 to 40 (default: ${DEFAULT_PAGES})
       --json          Print the list of pages as JSON
+  brief           Who the business is, as the workspace has it: what you
+                  sell, who buys, why they choose you, prices, proof and
+                  tone, each line with the page it came from. A guess is
+                  marked as one.
+      --read          Read your site's key pages for it (free) and quote the
+                      one call that writes the brief from them. Read again,
+                      it only proposes what the site says now and didn't
+      --yes           With --read: go ahead at the quoted cost
+      --confirm <n>   Line n is right
+      --take <n>      Use change n from your site
+      --drop <n>      Keep the line as it is, and don't propose that again
+      --json          Print it as JSON
   voice <page...> Measure how three to five of your pages are written.
                   Each page is a web address or a file.
       --lang <code>   The pages' language (default: as the pages declare)
@@ -494,6 +507,11 @@ export async function main(argv: string[]): Promise<number> {
         });
         if (positionals.length) throw new UsageError(`learn takes no other arguments; use --site ${positionals[0]}`);
         return await learn(values as { dir?: string; site?: string; pages?: string; json?: boolean }, style);
+      }
+      case "brief": {
+        const { values, positionals } = parse(rest, { dir: { type: "string" }, read: { type: "boolean" }, yes: { type: "boolean" }, confirm: { type: "string" }, take: { type: "string" }, drop: { type: "string" }, json: { type: "boolean" } });
+        if (positionals.length) throw new UsageError("brief takes no other arguments.");
+        return await brief(values as Parameters<typeof brief>[0], style);
       }
       case "voice": {
         const { values, positionals } = parse(rest, { dir: { type: "string" }, lang: { type: "string" }, json: { type: "boolean" } });

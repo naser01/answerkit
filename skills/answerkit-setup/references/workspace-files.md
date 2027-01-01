@@ -24,6 +24,7 @@ Run it again at any time: it adds missing files and never overwrites.
 | `.gitignore` | Keeps `.env`, `sources/` and caches out of git | The command |
 | `sources/site/` | Pages read from the website, with `index.json` | `answerkit learn` |
 | `sources/evidence/` | Call notes, emails, threads, one file each | `answerkit evidence` |
+| `sources/brief.json` | Where each line of the brand files came from when the kit read the site: the page, the sentence, the day, whether the owner confirmed it; guesses kept out of the files; and what the site says differently since. A line it doesn't have, or has in other words, is the owner's | `answerkit brief` |
 | `sources/voice.json` | Measurements of chosen pages | `answerkit voice` |
 | `exports/facts.md`, `exports/facts.json` | The fact base, clean, for other tools | `answerkit export` |
 | `checks/<check>/` | One AI visibility check: every answer, the brands and pages in each, its cost | `answerkit check` |
@@ -140,6 +141,10 @@ openrouter.ai/models and let the person set the ceiling.
 | `markets` | list | Countries or cities served; empty if anywhere |
 | `languages` | list | Language codes, such as `en`, `ar`, `pt-br` |
 | `action` | text | What a buyer should do next |
+| `offers` | list | Optional: what is sold, one by one, each with `name` and `about`. Prices are facts |
+| `customers` | list | Optional: two to four groups of buyers, each with `name`, `who`, `wants` and `asks` (a list of questions) |
+| `why_us` | list | Optional: why customers choose it, a line each |
+| `not_for` | list | Optional: who it isn't for, a line each |
 | `for_agents` | list | Optional: what an AI agent or a developer can use (an MCP server, an API reference or OpenAPI file, an A2A agent card), each with `name`, `url` and `about`. Empty if there's none |
 
 Leave a field empty rather than guess.

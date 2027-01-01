@@ -6,6 +6,7 @@ import { loadPlan, savePlan, type Piece, type PieceStatus } from "../planning/pl
 import { keywords, matches, sitePages, type OwnPage } from "../planning/research.ts";
 import { FileCheckStore } from "../tracking/file-store.ts";
 import { monthStart } from "../tracking/run.ts";
+import { briefOf, type BriefPart } from "../brief/record.ts";
 import { spendOf } from "../tracking/store.ts";
 import { loggedSpend } from "../unattended/spending.ts";
 import { appendLog, FILES } from "../workspace/files.ts";
@@ -85,6 +86,18 @@ function withPartner(pages: { url: string; title: string }[], piece: Piece) {
   return partner ? [{ url: partner.page, title: `${partner.title} (this page goes with it: link to it)` }, ...pages.filter((page) => matchKey(page.url) !== matchKey(partner.page))] : pages;
 }
 
+/** The brief's lines on what is sold, who buys and why, for the writer. A guess nobody has confirmed is left out. */
+function briefForWriter(workspace: string, loaded: Workspace) {
+  const { offers, customers, whyUs, notFor } = loaded.profile;
+  if (!offers && !customers && !whyUs && !notFor) return [];
+  const lines = briefOf(workspace, loaded).lines.filter((line) => line.from !== "guess");
+  const part = (title: string, name: BriefPart) => {
+    const own = lines.filter((line) => line.part === name);
+    return own.length ? [`${title}:`, ...own.map((line) => `- ${line.text}`)] : [];
+  };
+  return [...part("WHAT IT SELLS (true, and may be said)", "offers"), ...part("WHO BUYS", "customers"), ...part("WHY THEY CHOOSE IT (true, and may be said)", "why"), ...part("WHO IT ISN'T FOR", "not_for")];
+}
+
 /** What the API writer is given for a piece: its research pack, the fact base, the voice and the site's own pages. */
 export function writingMaterial(workspace: string, loaded: Workspace): (piece: Piece) => WritingMaterial {
   const { formats } = loadFormats(workspace);
@@ -96,6 +109,7 @@ export function writingMaterial(workspace: string, loaded: Workspace): (piece: P
       return "";
     }
   };
+  const brief = briefForWriter(workspace, loaded);
   return (piece) => ({
     piece,
     profile: loaded.profile,
@@ -104,6 +118,7 @@ export function writingMaterial(workspace: string, loaded: Workspace): (piece: P
     research: read(path.join("content", piece.id, "research.md")),
     facts: read(FILES.facts),
     voice: read(FILES.voice),
+    ...(brief.length ? { brief } : {}),
     ownPages: withPartner(nearestPages(pages, piece).map((page) => ({ url: page.url, title: page.title })), piece),
   });
 }

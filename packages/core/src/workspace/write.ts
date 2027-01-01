@@ -76,6 +76,12 @@ export function profileYaml(profile: Profile) {
     // JSON is valid YAML, and quotes whatever needs quoting.
     text = text.replace(line, () => `${field}: ${JSON.stringify(value)}`);
   }
+  // Lists people read and edit, an item a line.
+  for (const [field, value] of Object.entries({ offers: profile.offers, customers: profile.customers, why_us: profile.whyUs, not_for: profile.notFor })) {
+    const line = new RegExp(`^${field}: .*$`, "m");
+    if (!line.test(text)) throw new WriteError(`The profile template has no \`${field}\` line.`);
+    if (value?.length) text = text.replace(line, () => stringify({ [field]: value.map((item) => (typeof item === "string" ? item : omitEmpty(item))) }, { lineWidth: 0 }).trimEnd());
+  }
   return check(FILES.profile, text, parseProfile);
 }
 

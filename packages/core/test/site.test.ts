@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { choosePages, classify, htmlLanguages, learnSite, mainHeadings, mainText, pageLinks, sitemapUrls, type Fetcher } from "../src/site.ts";
+import { choosePages,
+  withoutCopies, classify, htmlLanguages, learnSite, mainHeadings, mainText, pageLinks, sitemapUrls, type Fetcher } from "../src/site.ts";
 
 const page = (title: string, body: string, lang = "en") =>
   `<!doctype html><html lang="${lang}"><head><title>${title}</title><meta name="description" content="${title} description"></head>` +
@@ -163,5 +164,16 @@ describe("learnSite", () => {
 
   test("a site that can't be reached is an error", async () => {
     await assert.rejects(learnSite("acme.test", { fetcher: fakeFetcher({}) }), /404/);
+  });
+});
+
+describe("copies of a page in other languages", () => {
+  test("a home page at /ar/ that calls itself English: only the Arabic pages", () => {
+    const urls = ["https://a.example/ar/pricing/", "https://a.example/en/pricing/", "https://a.example/en/about/", "https://a.example/blog/one"];
+    assert.deepEqual(withoutCopies(urls, "https://a.example/ar/"), ["https://a.example/ar/pricing/", "https://a.example/blog/one"]);
+  });
+  test("a copy on a language's subdomain, and a folder that only looks like a language", () => {
+    const urls = ["https://a.example/about", "https://de.a.example/about", "https://a.example/de/about", "https://a.example/it/support", "https://docs.a.example/about"];
+    assert.deepEqual(withoutCopies(urls, "https://a.example/"), ["https://a.example/about", "https://a.example/it/support", "https://docs.a.example/about"]);
   });
 });

@@ -85,8 +85,9 @@ function factAt(text: string, at: FactAt) {
  * Adds a fact at the end of its section's list (after its explanation
  * and the facts already there), making the section at the end of the
  * file if there isn't one. Refused when the section already has it.
+ * `quiet`: one of many, logged once by whoever adds them.
  */
-export function addFact(workspace: string, sectionName: string, input: FactInput, now = new Date()): Fact {
+export function addFact(workspace: string, sectionName: string, input: FactInput, now = new Date(), quiet = false): Fact {
   const wanted = clean(sectionName);
   if (!wanted) throw new FactError("Say which section the fact goes in.");
   const { file, text, eol } = readFacts(workspace);
@@ -118,7 +119,7 @@ export function addFact(workspace: string, sectionName: string, input: FactInput
   if (trailing) lines.push("");
   const line = insert + block.indexOf(`- ${item.body}`) + 1;
   save(file, lines, eol, { line, section, text: item.text, source: item.source, status: item.status });
-  appendLog(workspace, { command: "facts", added: section }, now);
+  if (!quiet) appendLog(workspace, { command: "facts", added: section }, now);
   return { line, section, text: item.text, source: item.source, status: item.status };
 }
 
