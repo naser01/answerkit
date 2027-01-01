@@ -114,7 +114,7 @@ export type VisibilityScreen = {
 
 const one = (value: unknown) => (typeof value === "string" ? value : Array.isArray(value) && typeof value[0] === "string" ? value[0] : null);
 
-const NO_DECISIONS: TrackingDecisions = { corrections: { sites: {}, pages: {} }, notCompetitors: [], notAliases: [], notWrong: [], notQuestions: [], keepAsking: [] };
+const NO_DECISIONS: TrackingDecisions = { corrections: { sites: {}, pages: {} }, notCompetitors: [], notAliases: [], notWrong: [], notQuestions: [], keepAsking: [], notTopics: [], leaveAlone: [] };
 
 /**
  * The brand's visibility for a check as chosen (the newest with counted

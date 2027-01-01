@@ -189,6 +189,7 @@ try {
   const pages: (readonly [string, string, string] | readonly [string, string, string, "staff"])[] = [
     ["Home", `/portal/${slug}`, "brand:home"],
     ["Content", `/portal/${slug}/content`, "brand:content"],
+    ["This week", `/portal/${slug}/content/week`, "brand:week"],
     ...(piece ? [["A draft", `/portal/${slug}/content/${piece}`, "brand:piece"] as const] : []),
     ...(piece ? [["Editing it", `/portal/${slug}/content/${piece}/edit`, "brand:edit"] as const] : []),
     ["Calendar", `/portal/${slug}/content?view=calendar`, "brand:content"],

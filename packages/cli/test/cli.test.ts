@@ -340,6 +340,16 @@ describe("the owner's own changes", () => {
     assert.match(next.out, /year-end-tasks-for-a-shop: written \d{4}-\d\d-\d\d \(fixed\), the next writing day/);
     assert.equal(run(project, "plan", "--next").code, 2);
 
+    // Skipped with a reason, which is kept; the same topic in other words isn't refused when the owner asks for it.
+    assert.match(run(project, "plan", "year-end-tasks-for-a-shop", "--skip").err, /--skip/);
+    assert.match(run(project, "plan", "year-end-tasks-for-a-shop", "--skip", "Not now").out, /Skipped year-end-tasks-for-a-shop: not now\. It may come back after 8 weeks/);
+    assert.match(fs.readFileSync(path.join(project, "answerkit", "tracking.yaml"), "utf8"), /not_topics:\n {2}- topic: Year-end tasks for a shop\n {4}why: not now/);
+    assert.match(run(project, "plan", "year-end-tasks-for-a-shop", "--status", "planned").out, /planned/);
+    assert.doesNotMatch(fs.readFileSync(path.join(project, "answerkit", "tracking.yaml"), "utf8"), /^not_topics/m);
+    assert.match(run(project, "plan", "--week").out, /This week, \d{4}-\d{2}-\d{2} to/);
+    assert.match(run(project, "plan", "--leave", "pricing").err, /isn't a page's web address/);
+    assert.equal(run(project, "plan", "--week", "--swap").code, 2);
+
     const paced = run(project, "plan", "--pace", "3", "--days", "tuesday,friday");
     assert.equal(paced.code, 0, paced.err);
     assert.match(paced.out, /Pace: 3 pieces of writing a week, on Tuesday and Friday/);

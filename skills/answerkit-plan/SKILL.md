@@ -41,9 +41,10 @@ explain the plan to the owner.
    (for people). Pieces the owner started, dated or dismissed stay as
    they were.
 2. **Sanity-check the queue.** Read `plan.md`. Dismiss what makes no sense
-   for the business (`npx answerkit plan <piece> --status dismissed`): a
-   question outside what it sells, a site it could never appear on. Say
-   why when you tell the owner.
+   for the business, with the reason (`npx answerkit plan <piece> --skip
+   "we don't offer this"`): a question outside what it sells, a site it
+   could never appear on. The reason keeps the same topic from coming back
+   in other words. Say why when you tell the owner.
 3. **Gather research** for the next pieces: `npx answerkit research --next 2`
    (or name pieces). Packs know the site from the audit's crawl and the
    pages `learn` read: run `npx answerkit audit` first if neither has
@@ -82,6 +83,36 @@ explain the plan to the owner.
   it, comments or dismisses it like an article.
 - **Put a page back:** `npx answerkit plan <piece> --put-back`, for an
   improvement that's live; then send it as the improvement was sent.
+
+- **The week:** `npx answerkit plan --week` lists this week's pages and
+  improvements, each with why and its figures, and what became of last
+  week's. Show it to the owner on Mondays.
+- **Not this one:** `npx answerkit plan <piece> --skip "<why>"` with their
+  reason ("not our customer", "we don't offer this", "already covered",
+  "not now" or their words). `--swap` only trades it for the next in line.
+- **A page not to touch:** `npx answerkit plan --leave <page address>`;
+  `--allow` takes it back.
+
+## Results decide what's improved
+
+With `improvements_per_week` set, the plan reads what each change did and
+follows plain rules. Each piece says which one proposed it:
+
+- No clear change, or a fall, at the four-week re-check: an improvement.
+  The same again after one: a different angle, in another format, or a
+  page beside it when the page was the site's own.
+- Three rounds without a clear rise: it stops, and `proof` says it didn't
+  work.
+- It moved up: the page is left, and one or two pages around it are
+  proposed that link to it.
+- AI stopped citing a page it used to: an improvement.
+- With Search Console: just off the first page, shown often and clicked
+  rarely (only the title and description change), or losing clicks (28
+  days against the 28 before).
+
+A page changed less than four weeks ago is left until its re-check. What's
+held, and why, is in `plan.json` under `held`; each page's history is at
+the end of `plan.md`. Don't work around a held page: tell the owner why.
 
 ## Topics that don't run out
 

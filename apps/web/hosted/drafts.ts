@@ -31,14 +31,19 @@ import {
   improvementInfo,
   pageBefore,
   editPiece,
+  evidenceLines,
   loadWorkspace,
   makePlan,
+  matchKey,
   setPieceStatus,
+  skipPiece,
+  takeBackSkip,
   type AuditResult,
   type Diagnosis,
   type FixRecord,
   type ImprovementKind,
   type OrderedItem,
+  type PageHistory,
   type Piece,
   type PieceStatus,
   type Revision,
@@ -265,9 +270,11 @@ export type PlanItem = {
   own: boolean;
   /** Waiting for review with nothing in the way: it can be approved as it stands (approve several). */
   ready: boolean;
+  /** Why it was skipped, as the owner said it. */
+  skipped: string | null;
 };
 
-function planItems(dir: string): PlanItem[] {
+export function planItems(dir: string): PlanItem[] {
   noLinks(dir, "plan.json");
   noLinks(dir, "content");
   const plan = loadPlan(dir);
@@ -291,6 +298,7 @@ function planItems(dir: string): PlanItem[] {
       updatedAt: piece.updatedAt,
       own: piece.source === "owner",
       ready: piece.status === "review" && approvalBlocks(piece, scorecard, openComments).length === 0,
+      skipped: piece.status === "dismissed" ? (piece.skipped?.why ?? null) : null,
     };
   });
 }
@@ -370,6 +378,10 @@ export type PieceScreen = {
   org: ScreenOrg;
   rights: DraftRights;
   piece: PlanItem & { targetQuestions: string[]; page: string | null };
+  /** The figures it rests on, each a short line. */
+  evidence: string[];
+  /** What was done to its page so far and what came of it, as the latest plan has it. */
+  history: PageHistory | null;
   improvement: ImprovementView | null;
   /** An existing page the run hasn't improved yet: whether the pace improves any, and why this one waits. */
   improves: { onPace: boolean; waits: string | null } | null;
@@ -611,6 +623,8 @@ export async function loadPieceScreen(sql: Sql, slug: string, pieceId: string, v
     org,
     rights,
     piece: { ...item, targetQuestions: piece.targetQuestions.map((question) => question.text), page: piece.page },
+    evidence: evidenceLines(piece),
+    history: plan?.pages?.find((page) => page.changes.some((change) => change.piece === pieceId) || (piece.page && page.pages.includes(matchKey(piece.page)))) ?? null,
     improvement: info?.writtenAt
       ? {
           kind: info.kind,
@@ -903,9 +917,9 @@ function feedOf(events: { action: string; piece: string | null; created_at: Date
       : event.action === "edit" ? (event.detail?.changed === false ? null : `${who} changed ${title(event.piece)}${typeof event.detail?.version === "number" ? ` (v${event.detail.version})` : ""}`)
       : event.action === "answer" ? `${who} marked a comment answered on ${title(event.piece)}`
       : event.action === "topic" ? `${who} added a topic: ${title(event.piece)}`
-      : event.action === "reschedule" ? (event.detail?.next ? `${who} asked for ${title(event.piece)} next` : event.detail?.unpinned || typeof event.detail?.date !== "string" ? `${who} let ${title(event.piece)} take its own day` : `${who} moved ${title(event.piece)} to ${feedDay(event.detail.date)}`)
-      : event.action === "preferences" ? (event.detail && "handsOffDays" in event.detail ? `${who} changed hands-off approval` : event.detail && "improvementsLive" in event.detail ? `${who} changed how improvements reach your site` : `${who} changed the writing pace`)
-      : event.action === "dismiss" ? `${who} dismissed ${title(event.piece)}`
+      : event.action === "reschedule" ? (typeof event.detail?.insteadOf === "string" ? `${who} chose ${title(event.piece)} for the week, in place of ${title(event.detail.insteadOf)}` : event.detail?.next ? `${who} asked for ${title(event.piece)} next` : event.detail?.unpinned || typeof event.detail?.date !== "string" ? `${who} let ${title(event.piece)} take its own day` : `${who} moved ${title(event.piece)} to ${feedDay(event.detail.date)}`)
+      : event.action === "preferences" ? (event.detail && "handsOffDays" in event.detail ? `${who} changed hands-off approval` : event.detail && "improvementsLive" in event.detail ? `${who} changed how improvements reach your site` : typeof event.detail?.leaveAlone === "string" ? `${who} asked for a page to be left alone` : typeof event.detail?.allow === "string" ? `${who} allowed changes to a page again` : `${who} changed the writing pace`)
+      : event.action === "dismiss" ? `${who} skipped ${title(event.piece)}${typeof event.detail?.why === "string" ? `: ${event.detail.why}` : ""}`
       : event.action === "restore" && typeof event.detail?.putBack === "string" ? `${who} put a page back as it was before ${title(event.piece)}`
       : event.action === "restore" ? `${who} brought back ${title(event.piece)}`
       : event.action === "publish" && typeof event.detail?.way === "string" ? `${title(event.piece)} ${event.detail.way === "live" ? "went live on your site" : event.detail.way === "waiting" ? "is waiting on your site for you to publish" : "is ready to put on your site by hand"}`
@@ -1252,25 +1266,30 @@ export async function refreshWorkspace(sql: Sql, organizationId: string, now = n
 
 const DISMISSABLE: PieceStatus[] = ["planned", "researched", "writing", "review"];
 
-/** `answerkit plan <piece> --status dismissed`: the piece is dropped from the plan (its files stay). */
-export async function dismissPiece(sql: Sql, organizationId: string, pieceId: string, actor: Actor, now = new Date()) {
+/**
+ * `answerkit plan <piece> --skip "<why>"`: the piece is dropped from the
+ * plan (its files stay), and the reason is kept with the owner's other
+ * answers, so the next plan and topic pick know it.
+ */
+export async function dismissPiece(sql: Sql, organizationId: string, pieceId: string, why: string, actor: Actor, now = new Date()) {
   let from: PieceStatus = "planned";
-  await onWorkspace(sql, organizationId, `dismiss ${pieceId}`, (dir) => {
+  const piece = await onWorkspace(sql, organizationId, `dismiss ${pieceId}`, (dir) => {
     const current = planPiece(dir, pieceId);
-    if (!DISMISSABLE.includes(current.status)) throw new DraftRefused(`A piece that's ${statusWords(current.status)} can't be dismissed.`);
+    if (!DISMISSABLE.includes(current.status)) throw new DraftRefused(`A piece that's ${statusWords(current.status)} can't be skipped.`);
     from = current.status;
     try {
-      return changePiece(dir, pieceId, { status: "dismissed" }, now);
+      return skipPiece(dir, pieceId, why, now);
     } catch (error) {
       throw kitError(error);
     }
   });
-  await record(sql, organizationId, actor, "dismiss", pieceId, { from });
+  await record(sql, organizationId, actor, "dismiss", pieceId, { from, why: piece.skipped?.why ?? why });
   await saveSummary(sql, organizationId, workspaceDir(organizationId), now);
+  return piece;
 }
 
 /**
- * Brings a dismissed piece back: to review if its draft passes the
+ * Brings a skipped piece back, and takes back the skip: to review if its draft passes the
  * editor, to writing if it has a draft that doesn't yet, else to planned
  * (`answerkit plan <piece> --status ...`).
  */
@@ -1278,12 +1297,15 @@ export async function restorePiece(sql: Sql, organizationId: string, pieceId: st
   let to: PieceStatus = "planned";
   await onWorkspace(sql, organizationId, `restore ${pieceId}`, (dir) => {
     const current = planPiece(dir, pieceId);
-    if (current.status !== "dismissed") throw new DraftRefused("Only a dismissed piece can be brought back.");
+    if (current.status !== "dismissed") throw new DraftRefused("Only a skipped piece can be brought back.");
     const hasDraft = fs.existsSync(path.join(pieceDir(dir, pieceId), "draft.md"));
     const scorecard = readJson<Scorecard>(dir, `content/${pieceId}/scorecard.json`);
     to = hasDraft ? (scorecard?.passes ? "review" : "writing") : "planned";
     try {
-      return changePiece(dir, pieceId, { status: to }, now);
+      const back = changePiece(dir, pieceId, { status: to }, now);
+      // Wanted again: its topic may be proposed again too.
+      takeBackSkip(dir, current);
+      return back;
     } catch (error) {
       throw kitError(error);
     }

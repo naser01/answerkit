@@ -5,6 +5,8 @@ import { slugify } from "../workspace/sources.ts";
 import { matchKey } from "../audit/order.ts";
 import { rewriteWords, type AssistantSearch, type AuditRefresh, type ChangedFact, type Gap, type SearchOpportunity } from "./gaps.ts";
 import { sameTopicAs, topicScore, type Topic } from "./topics.ts";
+import { heldTopics, holdOn, resultCandidates, type Held, type PageHistory, type ResultsInput } from "./results.ts";
+import { skipHolds, type SkippedTopic } from "../tracking/decisions.ts";
 
 /* ---------------------------------------------------------------
    The content plan: one queue of pieces, ranked, each with its reason
@@ -26,7 +28,9 @@ export type PieceKind = "new_page" | "refresh" | "placement";
 export const PIECE_STATUSES = ["planned", "researched", "writing", "review", "approved", "published", "dismissed"] as const;
 export type PieceStatus = (typeof PIECE_STATUSES)[number];
 /** Where a piece came from; "owner": a topic the owner added (`answerkit plan --add`), kept until they drop it. */
-export type PieceSource = "ai-gap" | "ai-source" | "ai-search" | "search" | "fact" | "keyword" | "audit" | "owner";
+export type PieceSource = "ai-gap" | "ai-source" | "ai-search" | "search" | "fact" | "keyword" | "audit" | "results" | "owner";
+/** The rule that proposed a piece from what was measured: how pages did at their re-checks, AI's citations, the searches. */
+export type PlanRule = "recheck" | "new-angle" | "page-beside" | "around" | "lost-citations" | "near-first-page" | "rarely-clicked" | "losing-clicks";
 
 export type Piece = {
   /** A short name, also the folder under content/. */
@@ -52,6 +56,12 @@ export type Piece = {
   updatedAt: string;
   /** content/<id>/research.md once the research pack is made. */
   research: string | null;
+  /** The rule that proposed it, for a piece the results asked for. */
+  rule?: PlanRule;
+  /** Why the owner skipped it, and when. */
+  skipped?: { why: string; on: string };
+  /** The Monday of a week the owner swapped it out of: not offered again that week. */
+  swappedOut?: string;
 };
 
 /** `improvementsPerWeek`: pages improved a week, in a lane of their own; missing, they share the articles' days (as before there was such a setting). */
@@ -67,6 +77,10 @@ export type Plan = {
   /** The fact base when the plan was last made, to notice facts that change. */
   facts: { section: string; text: string }[];
   pieces: Piece[];
+  /** What was done to each page and what came of it, as the plan last read it (results.ts). */
+  pages?: PageHistory[];
+  /** Changes the evidence asks for that are held, and why. */
+  held?: Held[];
 };
 
 /* ---------- Formats ---------- */
@@ -102,6 +116,14 @@ export type PlanInputs = {
   names?: string[];
   /** Where each published piece is live, and since when: a question still open after that is improved there (see `nextRound`). */
   live?: { piece: string; url: string; date: string }[];
+  /** How the pages worked on did, and what AI stopped citing (results.ts). Left out, the results propose and hold nothing. */
+  results?: ResultsInput;
+  /** Pages the owner said to leave alone. */
+  leaveAlone?: string[];
+  /** Topics the owner skipped: nothing on the same topic is proposed while they hold. */
+  notTopics?: SkippedTopic[];
+  /** Titles and questions a page proposed from the results mustn't repeat. */
+  covered?: string[];
 };
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, (character) => `\\${character}`);
@@ -130,10 +152,11 @@ export function brandSpelling(text: string, names: string[] = []) {
   return out;
 }
 
-type Candidate = Omit<Piece, "id" | "status" | "date" | "pinned" | "addedAt" | "updatedAt" | "research">;
+export type PieceCandidate = Omit<Piece, "id" | "status" | "date" | "pinned" | "addedAt" | "updatedAt" | "research" | "skipped" | "swappedOut">;
+const SEARCH_RULES: Record<SearchOpportunity["kind"], PlanRule> = { near_first_page: "near-first-page", rarely_clicked: "rarely-clicked", slipping_page: "losing-clicks" };
 
-export function candidates(inputs: PlanInputs): Candidate[] {
-  const out: Candidate[] = [];
+export function candidates(inputs: PlanInputs): PieceCandidate[] {
+  const out: PieceCandidate[] = [];
   const titled = (text: string) => brandSpelling(text, inputs.names);
   for (const gap of inputs.gaps) {
     if (gap.kind === "new_article") {
@@ -171,9 +194,10 @@ export function candidates(inputs: PlanInputs): Candidate[] {
       fingerprint: item.fingerprint,
       kind: "refresh",
       source: "search",
+      rule: SEARCH_RULES[item.kind],
       title: item.title,
       targetQuestions: item.query ? [{ id: null, text: item.query }] : [],
-      format: item.kind === "near_first_page" ? "Page improvement" : "Refresh",
+      format: item.kind === "near_first_page" ? "Page improvement" : item.kind === "rarely_clicked" ? "New title and description" : "Refresh",
       reason: item.rationale,
       score: item.score,
       intent: null,
@@ -310,7 +334,7 @@ export const roundOf = (piece: Pick<Piece, "fingerprint">) => Number(piece.finge
  * once the page has been live for ROUND_DAYS. While a round is open, the
  * evidence keeps updating that round.
  */
-export function nextRound<T extends Candidate>(item: T, old: Piece[], live: NonNullable<PlanInputs["live"]>, today: string): Candidate {
+export function nextRound<T extends PieceCandidate>(item: T, old: Piece[], live: NonNullable<PlanInputs["live"]>, today: string): PieceCandidate {
   const rounds = old.filter((piece) => piece.fingerprint.replace(ROUND, "") === item.fingerprint).sort((a, b) => roundOf(b) - roundOf(a));
   const last = rounds[0];
   // A researched topic stays on file once it's written: it isn't a sign that its page needs more work.
@@ -338,6 +362,56 @@ const STARTED: PieceStatus[] = ["researched", "writing", "review", "approved", "
 /** A piece the evidence doesn't decide: started, pinned to a date, or one the owner added. */
 const keeps = (piece: Piece) => STARTED.includes(piece.status) || piece.pinned || piece.source === "owner";
 
+/**
+ * What the evidence asks for, less what's held: pages left alone, topics
+ * skipped, and (with the results) pages changed too recently, being changed
+ * already, or worked on long enough. One change a page: the best reason.
+ */
+function proposals(inputs: PlanInputs, old: Piece[], improves: boolean, today: string): { found: PieceCandidate[]; held: Held[] } {
+  const held: Held[] = [];
+  const results = improves ? inputs.results : undefined;
+  // With a pace for improvements, a question a published page didn't settle comes back as work on that page.
+  let found = improves ? candidates(inputs).map((item) => nextRound(item, old, inputs.live ?? [], today)) : candidates(inputs);
+  if (results) {
+    const asked = resultCandidates(results, old);
+    // The re-check says more than the gap alone, for the same round of the same page.
+    found = [...found.filter((item) => !asked.some((other) => other.fingerprint === item.fingerprint)), ...asked];
+  }
+  const leaveAlone = inputs.leaveAlone ?? [];
+  const on = (item: PieceCandidate) => (item.kind === "refresh" && item.page ? matchKey(item.page) : null);
+  if (results || leaveAlone.length) {
+    const histories = results?.histories ?? [];
+    found = found.filter((item) => {
+      // Without the results, only the owner's word holds a page.
+      const why = holdOn(item, results ? old : [], { histories, leaveAlone, today });
+      if (why) held.push(why);
+      return !why;
+    });
+  }
+  if (results) {
+    // The change already in the plan stays the one for its page, unless a stronger reason turns up.
+    const planned = new Set(old.filter((piece) => piece.status === "planned").map((piece) => piece.fingerprint));
+    const weight = (item: PieceCandidate) => item.score + (planned.has(item.fingerprint) ? 5 : 0);
+    const best = new Map<string, PieceCandidate>();
+    for (const item of found) {
+      const page = on(item);
+      if (page && item.source !== "fact" && (!best.has(page) || weight(item) > weight(best.get(page)!))) best.set(page, item);
+    }
+    found = found.filter((item) => !on(item) || item.source === "fact" || best.get(on(item)!) === item);
+  }
+  // A skipped topic doesn't come back in other words.
+  const skipped = heldTopics(inputs.notTopics ?? [], today).map((topic) => topic.topic);
+  if (skipped.length) {
+    found = found.filter((item) => {
+      if (item.kind !== "new_page" || old.some((piece) => piece.fingerprint === item.fingerprint && piece.status !== "planned")) return true;
+      const same = [item.targetQuestions[0]?.text, item.title].map((text) => (text ? sameTopicAs(text, skipped) : null)).find(Boolean);
+      if (same) held.push({ title: item.title, page: null, rule: "skipped", why: `You skipped “${same}”.` });
+      return !same;
+    });
+  }
+  return { found, held };
+}
+
 export type Refresh = { plan: Plan; added: Piece[]; updated: Piece[]; withdrawn: Piece[]; kept: Piece[] };
 
 /**
@@ -352,10 +426,15 @@ export function refreshPlan(
 ): Refresh {
   const now = options.now ?? new Date();
   const stamp = now.toISOString();
-  const old = previous?.pieces ?? [];
+  const today = localDay(now);
+  // "Not now" has run out: the piece may be planned again.
+  const old = (previous?.pieces ?? []).map((piece) => {
+    if (piece.status !== "dismissed" || !piece.skipped || skipHolds(piece.skipped, today)) return piece;
+    const { skipped: _, ...rest } = piece;
+    return { ...rest, status: "planned" as const, date: null };
+  });
   const taken = new Set(old.map((piece) => piece.id));
-  // With a pace for improvements, a question a published page didn't settle comes back as work on that page.
-  const found = options.pace.improvementsPerWeek === undefined ? candidates(inputs) : candidates(inputs).map((item) => nextRound(item, old, inputs.live ?? [], localDay(now)));
+  const { found, held } = proposals(inputs, old, options.pace.improvementsPerWeek !== undefined, today);
   const fingerprints = new Set(found.map((item) => item.fingerprint));
 
   const added: Piece[] = [];
@@ -377,7 +456,9 @@ export function refreshPlan(
   for (const item of found) {
     if (old.some((piece) => piece.fingerprint === item.fingerprint)) continue;
     // Never two pages on one topic: a keyword topic that repeats a piece already in the plan is left out.
-    if ((item.source === "keyword" || item.source === "ai-search") && roundOf(item) === 1 && sameTopicAs(item.targetQuestions[0]?.text ?? item.title, pieces.filter((piece) => piece.status !== "dismissed").flatMap((piece) => [piece.title, ...piece.targetQuestions.map((question) => question.text)]))) continue;
+    const around = item.rule === "around";
+    if (around && sameTopicAs(item.title, inputs.covered ?? [])) continue;
+    if ((item.source === "keyword" || item.source === "ai-search" || around) && roundOf(item) === 1 && sameTopicAs(around ? item.title : (item.targetQuestions[0]?.text ?? item.title), pieces.filter((piece) => piece.status !== "dismissed").flatMap((piece) => [piece.title, ...piece.targetQuestions.map((question) => question.text)]))) continue;
     const piece: Piece = { id: uniqueId(item.title, taken), ...item, status: "planned", date: null, pinned: false, addedAt: stamp, updatedAt: stamp, research: null };
     added.push(piece);
     pieces.push(piece);
@@ -390,6 +471,8 @@ export function refreshPlan(
     pace: options.pace,
     facts: options.facts,
     pieces: schedule(pieces, options.pace, now),
+    ...(inputs.results?.histories.length ? { pages: inputs.results.histories } : {}),
+    ...(held.length ? { held } : {}),
   };
   return { plan, added, updated, withdrawn, kept };
 }
@@ -451,14 +534,16 @@ export function schedule(pieces: Piece[], pace: Pace, now = new Date()): Piece[]
   const dated = new Map<string, string | null>();
   const toPlace = rank(pieces.filter((piece) => open(piece) && !fixed(piece)));
   const outreachQueue = toPlace.filter((piece) => piece.kind === "placement");
-  const place = (lane: "writing" | "improving", queue: Piece[], perWeek: number) => {
+  const place = (lane: "writing" | "improving", ranked: Piece[], perWeek: number) => {
     if (perWeek <= 0) return;
-    let next = 0;
+    const queue = [...ranked];
     for (const day of slots()) {
-      if (next >= queue.length) break;
+      if (!queue.length) break;
       const week = weekOf(day);
-      while (next < queue.length && (lanes[lane].get(week) ?? 0) < perWeek && (byDay[lane].get(day) ?? 0) < dayShare(perWeek, pace.days)) {
-        dated.set(queue[next++].id, day);
+      // One the owner swapped out waits for a later week.
+      const next = () => queue.findIndex((piece) => piece.swappedOut !== week);
+      while (next() >= 0 && (lanes[lane].get(week) ?? 0) < perWeek && (byDay[lane].get(day) ?? 0) < dayShare(perWeek, pace.days)) {
+        dated.set(queue.splice(next(), 1)[0].id, day);
         add(lanes[lane], week);
         add(byDay[lane], day);
       }

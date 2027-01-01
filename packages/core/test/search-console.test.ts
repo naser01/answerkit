@@ -38,7 +38,10 @@ describe("Google Search Console", () => {
         return { rows: [{ keys: ["example pricing"], clicks: 40, impressions: 300, ctr: 0.1333, position: 2.4 }, { keys: ["analytics for shops"], impressions: 900 }] };
       },
     });
-    assert.equal(requests.length, 4);
+    // And the pages of the two 28 days before, to compare with: next to these days, never over them.
+    assert.equal(requests.length, 6);
+    assert.deepEqual(requests.slice(4).map(({ body }) => [body.startDate, body.endDate, body.dimensions]), [["2026-10-04", "2026-10-31", ["page"]], ["2026-09-06", "2026-10-03", ["page"]]]);
+    assert.deepEqual(data.earlier!.map((period) => [period.range.end, period.pages[0].clicks]), [["2026-10-31", 80], ["2026-10-03", 80]]);
     assert.deepEqual(requests[3].body, { startDate: "2026-11-01", endDate: "2026-11-28", type: "web", dimensions: ["query", "page"], rowLimit: 50 });
     assert.deepEqual(data.pairs, [{ query: "example pricing", page: "https://example.com/pricing", clicks: 40, impressions: 300, position: 2.4 }]);
     assert.equal(requests[0].url, "https://searchconsole.googleapis.com/webmasters/v3/sites/sc-domain%3Aexample.com/searchAnalytics/query");

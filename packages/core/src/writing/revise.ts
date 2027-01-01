@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { matchKey } from "../audit/order.ts";
 import path from "node:path";
 import { planMarkdown, updatePiece } from "../planning/make.ts";
 import { loadPlan, savePlan, type Piece, type PieceStatus } from "../planning/plan.ts";
@@ -78,6 +79,12 @@ function nearestPages(pages: OwnPage[], piece: Piece) {
   return pages.map((page, index) => ({ page, index, score: near(page) })).sort((a, b) => b.score - a.score || a.index - b.index).slice(0, OWN_PAGES).map((item) => item.page);
 }
 
+/** The page a piece goes with comes first among those it links to, known to the site's crawl or not. */
+function withPartner(pages: { url: string; title: string }[], piece: Piece) {
+  const partner = (piece.evidence as { around?: { page: string; title: string } }).around;
+  return partner ? [{ url: partner.page, title: `${partner.title} (this page goes with it: link to it)` }, ...pages.filter((page) => matchKey(page.url) !== matchKey(partner.page))] : pages;
+}
+
 /** What the API writer is given for a piece: its research pack, the fact base, the voice and the site's own pages. */
 export function writingMaterial(workspace: string, loaded: Workspace): (piece: Piece) => WritingMaterial {
   const { formats } = loadFormats(workspace);
@@ -97,7 +104,7 @@ export function writingMaterial(workspace: string, loaded: Workspace): (piece: P
     research: read(path.join("content", piece.id, "research.md")),
     facts: read(FILES.facts),
     voice: read(FILES.voice),
-    ownPages: nearestPages(pages, piece).map((page) => ({ url: page.url, title: page.title })),
+    ownPages: withPartner(nearestPages(pages, piece).map((page) => ({ url: page.url, title: page.title })), piece),
   });
 }
 

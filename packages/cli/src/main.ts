@@ -91,6 +91,17 @@ Commands:
                       summary, or the page rewritten
       --put-back      With an improvement that's live: put the page back as
                       it was; then send it as you sent the improvement
+      --week          Print this week: its new pages and improvements with why,
+                      and what became of last week's. Changes nothing
+      --skip <why>    With a piece: take it off and remember why ("not our
+                      customer", "we don't offer this", "already covered",
+                      "not now", or your own words). Its topic isn't
+                      proposed again in other words; "not now" holds eight
+                      weeks
+      --swap          With a piece of this week: the next in line takes its
+                      place
+      --leave <page>  Never propose a change to this page of your site
+      --allow <page>  Take that back
       --json          Print the plan as JSON
   research [piece...]
                   Gather research packs into content/<piece>/research.md.
@@ -536,8 +547,13 @@ export async function main(argv: string[]): Promise<number> {
           days: { type: "string" },
           improvements: { type: "string" },
           "put-back": { type: "boolean" },
+          week: { type: "boolean" },
+          skip: { type: "string" },
+          swap: { type: "boolean" },
+          leave: { type: "string" },
+          allow: { type: "string" },
         });
-        if (positionals.length > 1) throw new UsageError(values.add !== undefined ? 'Put the topic in quotes: plan --add "how to price a used bike"' : "plan takes one piece at a time.");
+        if (positionals.length > 1) throw new UsageError(values.skip !== undefined ? 'Put the reason in quotes: plan <piece> --skip "not our customer"' : values.add !== undefined ? 'Put the topic in quotes: plan --add "how to price a used bike"' : "plan takes one piece at a time.");
         return await plan(positionals[0], values as PlanOptions, style);
       }
       case "research": {

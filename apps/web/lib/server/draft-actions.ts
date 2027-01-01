@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { confirmLiveAddress, isKind, KIND_NAMES, sendPiece } from "@/hosted/connections.ts";
 import { contentApiSetUp, syncContentApi } from "@/hosted/content-api.ts";
-import { addTopicToPlan, answerCommentByHand, approvePieces, movePiece, putBackPage, saveDraftEdit, saveHandsOff, saveImprovementsLive, savePace, writeNextPiece } from "@/hosted/content-control.ts";
+import { addTopicToPlan, allowPageAgain, answerCommentByHand, approvePieces, leavePageAlone, movePiece, putBackPage, saveDraftEdit, saveHandsOff, saveImprovementsLive, savePace, swapInPlan, writeNextPiece } from "@/hosted/content-control.ts";
 import { approvePiece, commentOnPiece, dismissPiece, DraftRefused, PIECE_ID, restorePiece, revisePieceNow, reviseRefusal } from "@/hosted/drafts.ts";
 import { SecretsUnavailable } from "@/hosted/secrets.ts";
 import { WorkspaceAccessError, WorkspaceBusy } from "@/hosted/workspaces.ts";
@@ -15,9 +15,9 @@ import { frameChanged } from "./frame";
 
 /* ---------------------------------------------------------------
    The content plan and drafts, from the browser: comment, revise,
-   approve, dismiss, bring back, send an approved draft to the brand's
+   approve, skip with a reason, bring back, send an approved draft to the brand's
    website, and say where it's live; and edit a draft by hand,
-   tick a comment answered, add a topic, write a piece next or move it,
+   tick a comment answered, add a topic, write a piece next, move it or swap it, leave a page alone,
    approve several at once, put a page back as it was before an
    improvement, and the content settings (pace, hands-off, whether an
    approved improvement goes live at once).
@@ -182,6 +182,7 @@ export async function approveDraftAction(formData: FormData) {
   back(slug, piece, notice, "piece");
 }
 
+/** Skip, with why: one of the reasons offered, or the person's own words. Gate: plan. */
 export async function dismissPieceAction(formData: FormData) {
   const slug = slugFrom(formData);
   const piece = pieceFrom(formData);
@@ -190,8 +191,17 @@ export async function dismissPieceAction(formData: FormData) {
   let notice: string;
   try {
     const org = await draftOrg(viewer, slug, "plan");
-    await dismissPiece(db(), org.id, piece, org.actor);
-    notice = formData.get("skip") ? "Skipped. The page stays as it is; you can bring the change back from the plan." : "Dismissed. It won't be written; you can bring it back from the plan.";
+    const asked = field(formData, "why", 200);
+    const why = asked && asked !== "own" ? asked : field(formData, "words", 200);
+    if (!why) throw new DraftRefused("Say why you're skipping it: the next plan goes by your reason.");
+    const skipped = await dismissPiece(db(), org.id, piece, why, org.actor);
+    const reason = skipped.skipped?.why ?? why;
+    notice =
+      reason === "not now"
+        ? "Skipped for now: it may come back in eight weeks. It's under Skipped until then."
+        : skipped.kind === "refresh"
+          ? `Skipped (${reason}). The page stays as it is; the change is under Skipped if you want it back.`
+          : `Skipped (${reason}). Nothing on the same topic is suggested again; it's under Skipped if you want it back.`;
   } catch (error) {
     notice = friendly(error);
   }
@@ -329,8 +339,12 @@ const dayFormat = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "nume
 const dayWords = (day: string) => `on ${dayFormat.format(new Date(`${day}T12:00:00Z`))}`;
 const statusLabel = (status: string) => ({ planned: "scheduled", researched: "scheduled", writing: "being written", review: "waiting for your review", approved: "approved", published: "published", dismissed: "skipped" })[status] ?? status;
 
-/** Back to Content (its list or calendar), with a notice. */
+/** Back to Content (its week, list or calendar), with a notice. */
 function backToContent(formData: FormData, slug: string, notice: string): never {
+  if (field(formData, "view", 10) === "week") {
+    frameChanged();
+    redirect(`/portal/${slug}/content/week?notice=${encodeURIComponent(notice)}`);
+  }
   const view = field(formData, "view", 10) === "calendar" ? "calendar" : null;
   const month = field(formData, "month", 7);
   const query = view ? `view=calendar${/^\d{4}-\d{2}$/.test(month) ? `&month=${month}` : ""}` : `tab=${encodeURIComponent(field(formData, "tab", 12) || "scheduled")}`;
@@ -373,7 +387,50 @@ export async function movePieceAction(formData: FormData) {
   backToContent(formData, slug, notice);
 }
 
-/** Approve several drafts at once from To review; each passes the same checks as one approved alone. Gate: approve. */
+/** Swap: the next in line takes the piece's place this week. Gate: plan. */
+export async function swapPieceAction(formData: FormData) {
+  const slug = slugFrom(formData);
+  const piece = pieceFrom(formData);
+  const viewer = await requireViewer(`/portal/${slug}/content/week`);
+  let notice: string;
+  try {
+    const org = await draftOrg(viewer, slug, "plan");
+    const swapped = await swapInPlan(db(), org.id, piece, org.actor);
+    notice = `Swapped: "${swapped.in.title}" is written ${swapped.in.date ? dayWords(swapped.in.date) : "this week"}, and "${swapped.out.title}" waits for a later week.`;
+  } catch (error) {
+    notice = friendly(error);
+  }
+  backToContent(formData, slug, notice);
+}
+
+/** Leave this page alone, or allow changes to it again (`allow`), from Results, This week or a piece. Gate: plan. */
+export async function leavePageAction(formData: FormData) {
+  const slug = slugFrom(formData);
+  const url = field(formData, "page", 2000);
+  const from = field(formData, "from", 10);
+  const viewer = await requireViewer(`/portal/${slug}/results`);
+  let notice: string;
+  try {
+    const org = await draftOrg(viewer, slug, "plan");
+    const page = url.replace(/^https?:\/\/(www\.)?/, "");
+    if (formData.get("allow")) {
+      await allowPageAgain(db(), org.id, url, org.actor);
+      notice = `Changes to ${page} may be suggested again, from the next plan.`;
+    } else {
+      const left = await leavePageAlone(db(), org.id, url, org.actor);
+      notice = `${page} is left alone: no change to it is suggested until you allow it again under Results.${left.gone.length ? " The change planned for it is off the plan." : ""}`;
+    }
+  } catch (error) {
+    notice = friendly(error);
+  }
+  if (from === "results") {
+    frameChanged();
+    redirect(`/portal/${slug}/results?notice=${encodeURIComponent(notice)}#pages`);
+  }
+  backToContent(formData, slug, notice);
+}
+
+/** Approve several drafts at once, from This week or To review; each passes the same checks as one approved alone. Gate: approve. */
 export async function approveSeveralAction(formData: FormData) {
   const slug = slugFrom(formData);
   const pieces = formData
@@ -395,7 +452,7 @@ export async function approveSeveralAction(formData: FormData) {
       });
     }
     notice = [
-      result.approved.length ? `Approved ${plural(result.approved.length, "draft")}. They go to your site as drafts; nothing goes live without you.` : "",
+      result.approved.length ? `Approved ${plural(result.approved.length, "draft")}. They go to your site next, new pages as drafts.` : "",
       result.refused.length ? `${plural(result.refused.length, "draft")} couldn't be approved: ${result.refused.map((item) => `${item.piece} (${item.reason})`).join("; ")}.` : "",
     ]
       .filter(Boolean)
@@ -403,6 +460,7 @@ export async function approveSeveralAction(formData: FormData) {
   } catch (error) {
     notice = friendly(error);
   }
+  if (field(formData, "view", 10) === "week") backToContent(formData, slug, notice);
   frameChanged();
   redirect(`/portal/${slug}/content?tab=review&notice=${encodeURIComponent(notice)}`);
 }

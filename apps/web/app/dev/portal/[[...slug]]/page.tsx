@@ -26,6 +26,7 @@ import WebsiteView, { panelOf } from "@/components/portal/website/WebsiteView";
 import { FIX_FILTERS, loadHealth, type FixFilter, type HealthTab } from "@/hosted/health.ts";
 import { searchDataView } from "@/hosted/search-data.ts";
 import ContentView, { defaultTab, type ContentTab } from "@/components/portal/content/ContentView";
+import WeekView from "@/components/portal/content/WeekView";
 import DraftView from "@/components/portal/content/DraftView";
 import EditView from "@/components/portal/content/EditView";
 import ContentSettingsView from "@/components/portal/content/ContentSettingsView";
@@ -38,6 +39,7 @@ import { billingProvider } from "@/lib/server/billing";
 import { listSignups, loadSetupScreen } from "@/hosted/signup.ts";
 import { siteScreenParts } from "@/hosted/connections.ts";
 import type { PendingChoice } from "@/hosted/repository-apps.ts";
+import { loadWeekScreen } from "@/hosted/week.ts";
 import { loadHomeScreen, loadPieceScreen, loadPlanScreen, screenOrg } from "@/hosted/drafts.ts";
 import PreviewFrame from "@/components/portal/shell/PreviewFrame";
 import { actAs } from "@/hosted/lib/access.ts";
@@ -62,6 +64,7 @@ import { db } from "@/lib/server/db";
    /dev/portal                          brand list (?q=, ?kind=, ?state=), as staff see it
    /dev/portal/<slug>                   the brand's home
    /dev/portal/<slug>/content[/<piece>] content (?tab=, or ?view=calendar&month=2027-01), one draft (?tab=changes|research, ?v=)
+   /dev/portal/<slug>/content/week      the week's list and last week's outcomes (its forms need a signed-in user)
    /dev/portal/<slug>/content/<piece>/edit  the editor, as the agency's owner (saving needs a signed-in user)
    /dev/portal/<slug>/settings/content  the pace and hands-off approval, as the agency's owner (likewise)
    /dev/portal/<slug>/visibility[/questions[/<id>]|/competitors|/sources|/accuracy]
@@ -335,6 +338,10 @@ async function WorkspacePreview({ slug, section, piece, query }: { slug: string;
     if (section === "home") {
       const data = await loadHomeScreen(sql, slug);
       return { orgs, org: data?.org ?? null, body: data ? <HomeView data={data} basePath={base} live={false} /> : null };
+    }
+    if (section === "content" && piece === "week") {
+      const data = await loadWeekScreen(sql, slug);
+      return { orgs, org: data?.org ?? null, body: data ? <WeekView data={data} basePath={base} preview /> : null };
     }
     if ((section === "plan" || section === "content") && piece) {
       const data = await loadPieceScreen(sql, slug, piece, version);

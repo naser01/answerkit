@@ -5,6 +5,8 @@ import type { Report } from "../tracking/report.ts";
 import { appendLog } from "../workspace/files.ts";
 import { loadWorkspace } from "../workspace/load.ts";
 import { latestEvidence } from "./make.ts";
+import { loadTracking, skipHolds } from "../tracking/decisions.ts";
+import { localDay } from "../tracking/run.ts";
 import { loadPlan } from "./plan.ts";
 import { sitePages } from "./research.ts";
 import { suggestionsFor } from "./suggest.ts";
@@ -53,17 +55,21 @@ export type FindTopicsOptions = {
   suggestDelayMs?: number;
 };
 
-/** Texts the new topics mustn't repeat: the buyer questions, every piece in the plan, every page learned from the site, every topic found before. */
-export function existingTopics(workspace: string) {
+/** Texts the new topics mustn't repeat: the topics the owner skipped, the buyer questions, every piece in the plan, every page learned from the site, every topic found before. */
+export function existingTopics(workspace: string, now = new Date()) {
   const plan = loadPlan(workspace);
   const stored = loadTopics(workspace);
   return [
+    ...turnedDown(workspace, now).map((skip) => skip.topic),
     ...loadWorkspace(workspace).questions.map((question) => question.text),
     ...(plan?.pieces ?? []).filter((piece) => piece.status !== "dismissed").flatMap((piece) => [piece.title, ...piece.targetQuestions.map((question) => question.text)]),
     ...sitePages(workspace).map((page) => page.title).filter(Boolean),
     ...stored.topics.map((topic) => topic.keyword),
   ];
 }
+
+/** The topics the owner skipped that still hold, newest last. */
+const turnedDown = (workspace: string, now: Date) => loadTracking(workspace).value.notTopics.filter((skip) => skipHolds(skip, localDay(now)));
 
 const clean = (text: string) => text.trim().toLowerCase().replace(/\s+/g, " ");
 
@@ -145,7 +151,7 @@ export async function findTopics(workspace: string, options: FindTopicsOptions =
   let seedsFrom = options.seeds?.length ? "given" : stored.seeds.length ? "kept from before" : "";
   if (!seeds.length && options.propose) {
     const facts = loaded.facts.filter((fact) => fact.status === "sourced" && /sell|offer|what we|product|service/i.test(fact.section)).map((fact) => fact.text);
-    const proposed = await options.propose(seedMaterial(loaded.profile, facts, loaded.questions.map((question) => question.text)), SEED_INSTRUCTIONS);
+    const proposed = await options.propose(seedMaterial(loaded.profile, facts, loaded.questions.map((question) => question.text), turnedDown(workspace, now)), SEED_INSTRUCTIONS);
     spent += proposed.costUsd;
     seeds = proposed.seeds;
     seedsFrom = "proposed from the profile and facts";
@@ -173,7 +179,7 @@ export async function findTopics(workspace: string, options: FindTopicsOptions =
   // Every candidate once, strongest source first; repeats of what's planned, published or found before are set aside.
   const candidates: Candidate[] = [];
   const rejected: { keyword: string; why: string }[] = [];
-  const taken = existingTopics(workspace);
+  const taken = existingTopics(workspace, now);
   const seedSet = new Set([...seeds, ...deeper]);
   const add = (candidate: Candidate) => {
     const keyword = clean(candidate.keyword);
@@ -206,7 +212,7 @@ export async function findTopics(workspace: string, options: FindTopicsOptions =
   if (options.pick && candidates.length) {
     const offered = candidates.slice(0, 80);
     const facts = loaded.facts.filter((fact) => fact.status === "sourced").map((fact) => fact.text);
-    const answer = await options.pick(seedMaterial(loaded.profile, facts, loaded.questions.map((question) => question.text)), offered.map(({ keyword, evidence }) => ({ keyword, evidence })), wanted);
+    const answer = await options.pick(seedMaterial(loaded.profile, facts, loaded.questions.map((question) => question.text), turnedDown(workspace, now)), offered.map(({ keyword, evidence }) => ({ keyword, evidence })), wanted);
     spent += answer.costUsd;
     pickedBy = "model";
     chosen = [];

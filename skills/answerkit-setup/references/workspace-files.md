@@ -28,7 +28,7 @@ Run it again at any time: it adds missing files and never overwrites.
 | `exports/facts.md`, `exports/facts.json` | The fact base, clean, for other tools | `answerkit export` |
 | `checks/<check>/` | One AI visibility check: every answer, the brands and pages in each, its cost | `answerkit check` |
 | `checks/<check>/statements.yaml` | Answers that contradict the fact base | The agent |
-| `tracking.yaml` | The owner's answers to what tracking proposes: kinds corrected, brands, wrong statements and questions turned down, questions kept asked | `answerkit kind`, `competitors`, `statements`, `questions`, or the owner |
+| `tracking.yaml` | The owner's answers to what tracking proposes: kinds corrected, brands, wrong statements and questions turned down, questions kept asked; topics skipped in the plan and why, and pages to leave alone | `answerkit kind`, `competitors`, `statements`, `questions`, `plan --skip`, `plan --leave`, or the owner |
 | `sources/cited/` | The pages the answers cite, as read, kept a month (not committed) | `answerkit check`, `answerkit gaps` |
 | `reports/<check>.md`, `.html` | The report for a check | `answerkit check`, `answerkit report` |
 | `plan.json`, `plan.md` | The content plan: every piece with its evidence, status and date | `answerkit plan` (the agent records progress with it) |

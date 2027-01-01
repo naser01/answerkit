@@ -1,10 +1,8 @@
-import fs from "node:fs";
 import { loadTopics } from "./topics.ts";
 import { BRAND } from "../brand.ts";
-import { CHECK_FILES, FileCheckStore } from "../tracking/file-store.ts";
+import { FileCheckStore } from "../tracking/file-store.ts";
 import { stillWaiting } from "../tracking/store.ts";
 import { buildReport, countedRows, type Report } from "../tracking/report.ts";
-import type { SearchConsoleData } from "../tracking/search-console.ts";
 import type { Settings } from "../workspace/formats.ts";
 import { loadWorkspace } from "../workspace/load.ts";
 import { latestAudit } from "../audit/audit.ts";
@@ -13,6 +11,9 @@ import { auditRefreshes, changedFacts, gapsFromReport, placementsFromGaps, searc
 import { loadPlan, rank, refreshPlan, savePlan, schedule, WEEKDAYS, type Pace, type Piece, type Plan, type PieceStatus } from "./plan.ts";
 import { sitePages, type OwnPage } from "./research.ts";
 import { livePieces } from "../writing/pieces.ts";
+import { searchPeriods } from "./gaps.ts";
+import { answersLine, CHANGE_WORDS, readResults, storedSearch } from "./results.ts";
+import { loadTracking } from "../tracking/decisions.ts";
 
 /**
  * `answerkit plan`: the content plan from everything the workspace knows:
@@ -24,24 +25,23 @@ import { livePieces } from "../writing/pieces.ts";
  * state the old ones.
  */
 
-/** The latest check with counted answers, and Search Console data from it and the one before. */
+/** The latest check with counted answers, and the Search Console data on file: the latest, and the 28 days before it and before those. */
 export async function latestEvidence(workspace: string) {
   const store = new FileCheckStore(workspace);
   const ids = await store.listChecks();
   let report: Report | null = null;
-  const search: SearchConsoleData[] = [];
   for (const id of [...ids].reverse()) {
     const run = await store.loadCheck(id);
     if (!run) continue;
     const records = await store.light(id);
-    if (!report && countedRows(run, records).length && !stillWaiting(run, records)) report = buildReport(run, records);
-    try {
-      search.push(JSON.parse(fs.readFileSync(store.file(id, CHECK_FILES.searchConsole), "utf8")) as SearchConsoleData);
-    } catch {
-      // This check has no Search Console data.
-    }
+    if (!countedRows(run, records).length || stillWaiting(run, records)) continue;
+    report = buildReport(run, records);
+    break;
   }
-  return { report, searchNow: search[0] ?? null, searchBefore: search[1] ?? null };
+  const search = await storedSearch(workspace);
+  const searchNow = search[0] ?? null;
+  const [searchBefore, searchEarlier] = searchPeriods(searchNow, search.slice(1));
+  return { report, search, searchNow, searchBefore, searchEarlier };
 }
 
 /** The pace in answerkit.yaml, as the plan keeps it. */
@@ -64,7 +64,7 @@ export function pagesStating(markers: string[], pages: OwnPage[]) {
 export async function makePlan(workspace: string, options: { now?: Date } = {}) {
   const loaded = loadWorkspace(workspace);
   const previous = loadPlan(workspace);
-  const { report, searchNow, searchBefore } = await latestEvidence(workspace);
+  const { report, search, searchNow, searchBefore, searchEarlier } = await latestEvidence(workspace);
   const current = loaded.facts.filter((fact) => fact.status !== "never-claim").map((fact) => ({ section: fact.section, text: fact.text }));
   const pages = sitePages(workspace);
   const facts = previous ? changedFacts(previous.facts, current).map((change) => ({ change, pages: pagesStating(change.markers, pages) })).filter((item) => item.pages.length) : [];
@@ -81,19 +81,28 @@ export async function makePlan(workspace: string, options: { now?: Date } = {}) 
   const placements = report && tracked ? placementsFromGaps(tracked.dashboard.sources.gaps, { runId: report.check.id, runAt, brand: report.brand.name }) : [];
   const brandWords = [loaded.profile.name, ...loaded.profile.aliases, ...loaded.profile.domains.map((domain) => domain.split(".")[0])].filter(Boolean);
 
+  // The owner's answers hold whatever the pace; the results propose and hold once pages are improved at a pace of their own.
+  const pace = paceOf(loaded.settings);
+  const { leaveAlone, notTopics } = loadTracking(workspace).value;
+  const results = pace.improvementsPerWeek === undefined ? undefined : await readResults(workspace, previous?.pieces ?? [], { report, search, leaveAlone, now: options.now ?? new Date() });
+
   const result = refreshPlan(
     previous,
     {
       gaps: report ? withPlacements(gapsFromReport(report), placements) : [],
-      search: searchOpportunities(searchNow, searchBefore),
+      search: searchOpportunities(searchNow, searchBefore, searchEarlier),
       facts,
       topics: loadTopics(workspace).topics,
       audit: auditRefreshes(latestAudit(workspace)?.result ?? null),
       searches: tracked ? searchesForPlan(tracked.dashboard.searches.rows, brandWords) : [],
       names: [loaded.profile.name, ...loaded.profile.aliases, ...loaded.competitors.flatMap((competitor) => [competitor.name, ...competitor.aliases])],
       live: livePieces(workspace),
+      ...(results ? { results: { ...results, brand: loaded.profile.name || "your business", audience: loaded.profile.audience } } : {}),
+      leaveAlone,
+      notTopics,
+      covered: [...loaded.questions.map((question) => question.text), ...pages.map((page) => page.title).filter(Boolean)],
     },
-    { pace: paceOf(loaded.settings), check: report?.check.id ?? previous?.basedOn.check ?? null, facts: current, now: options.now },
+    { pace, check: report?.check.id ?? previous?.basedOn.check ?? null, facts: current, now: options.now },
   );
   savePlan(workspace, result.plan, planMarkdown(result.plan, loaded.profile.name || "your business", options.now));
   return { ...result, report };
@@ -111,6 +120,8 @@ export function updatePiece(workspace: string, id: string, change: { status?: Pi
     ...(change.date !== undefined ? { date: change.date, pinned: change.date !== null } : {}),
     updatedAt: now.toISOString(),
   };
+  // Brought back, it isn't skipped any more.
+  if (change.status && change.status !== "dismissed") delete next.skipped;
   const updated: Plan = { ...plan, updatedAt: now.toISOString(), pieces: schedule(plan.pieces.map((item) => (item.id === id ? next : item)), plan.pace, now) };
   const loaded = loadWorkspace(workspace);
   savePlan(workspace, updated, planMarkdown(updated, loaded.profile.name || "your business", now));
@@ -166,10 +177,20 @@ export function planMarkdown(plan: Plan, brand: string, now = new Date()): strin
   const closed = plan.pieces.filter((piece) => piece.status === "published" || piece.status === "dismissed");
   if (closed.length) {
     out.push("", "## Done or dismissed", "");
-    for (const piece of closed) out.push(`- ${piece.status}: ${piece.title} (\`${piece.id}\`)`);
+    for (const piece of closed) out.push(`- ${piece.status}: ${piece.title} (\`${piece.id}\`)${piece.skipped ? `: ${piece.skipped.why}` : ""}`);
+  }
+  if (plan.pages?.length) {
+    out.push("", "## Your pages and how they did", "");
+    for (const page of plan.pages) {
+      out.push(`### ${page.title}`, "", `${page.url}. ${page.next}`, "");
+      for (const item of [...page.changes].reverse()) out.push(`- ${item.date}: ${CHANGE_WORDS[item.kind]}${item.answers ? `, ${answersLine(item.answers)}` : ""}${item.clicks?.after ? `, ${item.clicks.before.clicks} clicks from Google in the 28 days before and ${item.clicks.after.clicks} in the first 28 after` : ""}.`);
+      out.push("");
+    }
   }
   out.push("", "## Changing the plan", "");
   out.push("- `npx answerkit plan <piece> --status dismissed` takes a piece off the plan; `--status writing` and so on record progress.");
+  out.push('- `npx answerkit plan <piece> --skip "not our customer"` takes it off and remembers why: its topic doesn\'t come back in other words.');
+  out.push("- `npx answerkit plan <piece> --swap` puts the next in line in its place this week; `--leave <page address>` keeps the plan off a page of yours, `--allow` lets it back.");
   out.push("- `npx answerkit plan <piece> --date 2026-12-14` fixes its date; `--date none` lets the calendar place it again; `--next` writes it on the next writing day.");
   out.push('- `npx answerkit plan --add "a topic"` adds a topic of your own: it goes first, and stays until you dismiss it.');
   out.push("- `npx answerkit plan --pace 3 --days monday,thursday` changes how many pieces a week, and on which days.");

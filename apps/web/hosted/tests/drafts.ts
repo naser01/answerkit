@@ -229,13 +229,16 @@ try {
     check(!differences(dir, twin).length, "a revision: the same draft, versions, scorecard, ticked comment, plan and log", differences(dir, twin));
 
     check((await refused(() => drafts.restorePiece(tx, org.id, piece, actor, at(10, 9, 45)))) === "refused", "bringing back a piece that isn't dismissed is refused");
-    await drafts.dismissPiece(tx, org.id, piece, actor, at(10, 9, 50));
-    kit.changePiece(twin, piece, { status: "dismissed" }, at(10, 9, 50));
-    check(!differences(dir, twin).length, "dismissing: the same files as `answerkit plan <piece> --status dismissed`", differences(dir, twin));
+    check((await refused(() => drafts.dismissPiece(tx, org.id, piece, " ", actor, at(10, 9, 50)))) === "refused", "skipping without a reason is refused");
+    await drafts.dismissPiece(tx, org.id, piece, "not now", actor, at(10, 9, 50));
+    kit.skipPiece(twin, piece, "not now", at(10, 9, 50));
+    check(!differences(dir, twin).length, "skipping: the same files as `answerkit plan <piece> --skip \"not now\"`", differences(dir, twin));
     check((await refused(() => drafts.commentOnPiece(tx, org.id, piece, "One more thing", actor, at(10, 9, 55)))) === "refused", "commenting on a dismissed piece is refused");
 
     await drafts.restorePiece(tx, org.id, piece, actor, at(10, 9, 58));
+    const skipped = kit.loadPlan(twin)!.pieces.find((item) => item.id === piece)!;
     kit.changePiece(twin, piece, { status: "review" }, at(10, 9, 58));
+    kit.takeBackSkip(twin, skipped);
     check(kit.loadPlan(dir)!.pieces.find((item) => item.id === piece)?.status === "review", "bringing back a draft that passes the editor puts it back in review");
     check(!differences(dir, twin).length, "bringing it back: the same files as `answerkit plan <piece> --status review`", differences(dir, twin));
 
@@ -244,7 +247,7 @@ try {
     check(!differences(dir, twin).length, "approving: the same files as `answerkit plan <piece> --status approved`", differences(dir, twin));
 
     check((await refused(() => drafts.commentOnPiece(tx, org.id, piece, "One more thing", actor, at(10, 10, 5)))) === "refused", "commenting on an approved draft is refused");
-    check((await refused(() => drafts.dismissPiece(tx, org.id, piece, actor, at(10, 10, 5)))) === "refused", "dismissing an approved draft is refused");
+    check((await refused(() => drafts.dismissPiece(tx, org.id, piece, "not now", actor, at(10, 10, 5)))) === "refused", "dismissing an approved draft is refused");
     check((await refused(() => drafts.approvePiece(tx, org.id, piece, actor, at(10, 10, 5)))) === "refused", "approving it twice is refused");
     check(!differences(dir, twin).length, "and none of those changed anything");
 

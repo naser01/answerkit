@@ -1,8 +1,10 @@
 import {
   addTopic,
+  allowPage,
   answerComment,
   changePiece,
   checkLinkOnline,
+  leavePage,
   listVersions,
   loadPlan,
   loadWorkspace,
@@ -10,6 +12,7 @@ import {
   readComments,
   saveEdit,
   setPace,
+  swapPiece,
   writeNext,
   type LinkStatus,
   type Piece,
@@ -48,7 +51,8 @@ import { instance } from "../instance.config.ts";
    - A comment ticked by hand (`answerkit comment <piece> --done <n>`).
    - A topic of their own (`answerkit plan --add`), a piece written next
      (`plan <piece> --next`), a piece moved to a day or given back to the
-     plan (`plan <piece> --date`).
+     plan (`plan <piece> --date`), or swapped for the next in line
+     (`plan <piece> --swap`); a page left alone (`plan --leave`).
    - Several drafts approved at once, each passing the same checks.
    - Their preferences (workspaces.preferences): the pace, written into
      answerkit.yaml by the kit's setPace now and by every run after
@@ -270,6 +274,45 @@ export async function movePiece(sql: Sql, organizationId: string, pieceId: strin
   await record(sql, organizationId, actor, "reschedule", pieceId, date === null ? { date: piece.date, unpinned: true } : { date });
   await saveSummary(sql, organizationId, workspaceDir(organizationId), now);
   return piece;
+}
+
+/** `answerkit plan <piece> --swap`, from the browser: the next in line takes its place this week. */
+export async function swapInPlan(sql: Sql, organizationId: string, pieceId: string, actor: Actor, now = new Date()) {
+  const swapped = await onWorkspace(sql, organizationId, `swap ${pieceId}`, (dir) => {
+    planPiece(dir, pieceId);
+    try {
+      return swapPiece(dir, pieceId, now);
+    } catch (error) {
+      throw kitError(error);
+    }
+  });
+  await record(sql, organizationId, actor, "reschedule", swapped.in.id, { insteadOf: pieceId, date: swapped.in.date });
+  await saveSummary(sql, organizationId, workspaceDir(organizationId), now);
+  return swapped;
+}
+
+/** `answerkit plan --leave <page>`, from the browser: a page of the brand's own site that the plan never changes. */
+export async function leavePageAlone(sql: Sql, organizationId: string, url: string, actor: Actor, now = new Date()) {
+  const left = await onWorkspace(sql, organizationId, "leave a page", (dir) => {
+    try {
+      return leavePage(dir, url, now);
+    } catch (error) {
+      throw kitError(error);
+    }
+  });
+  if (left.added) {
+    await record(sql, organizationId, actor, "preferences", null, { leaveAlone: url, gone: left.gone });
+    await saveSummary(sql, organizationId, workspaceDir(organizationId), now);
+  }
+  return left;
+}
+
+/** `answerkit plan --allow <page>`, from the browser: the plan may propose changes to it again. */
+export async function allowPageAgain(sql: Sql, organizationId: string, url: string, actor: Actor, now = new Date()) {
+  const allowed = await onWorkspace(sql, organizationId, "allow a page", (dir) => allowPage(dir, url, now));
+  if (!allowed) throw new DraftRefused("That page isn't one you asked to be left alone.");
+  await record(sql, organizationId, actor, "preferences", null, { allow: url });
+  await saveSummary(sql, organizationId, workspaceDir(organizationId), now);
 }
 
 /**

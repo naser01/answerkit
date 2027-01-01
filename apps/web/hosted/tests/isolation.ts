@@ -109,6 +109,7 @@ const { prospectOrg, prospectSlug } = await import("../free-check.ts");
 const { addArticle } = await import("../articles.ts");
 const drafts = await import("../drafts.ts");
 const contentControl = await import("../content-control.ts");
+const weeks = await import("../week.ts");
 const shell = await import("../shell.ts");
 const tracking = await import("../tracking.ts");
 const visibility = await import("../visibility.ts");
@@ -272,6 +273,14 @@ const ORG_PAGES: OrgPage[] = [
     who: reads,
     load: (sql, p, x) => signedIn(p, () => drafts.loadPlanScreen(sql, x.slug)),
     crafted: [{ label: "a slug with a path in it", load: (sql, p, x, y) => signedIn(p, () => drafts.loadPlanScreen(sql, `${x.slug}/../${y.slug}`)) }],
+  },
+  {
+    route: "app/portal/[slug]/content/week/page.tsx",
+    what: "content: this week's list, and last week's outcomes",
+    calls: ["requireViewer", "asViewer", "loadWeekScreen", "notFound"],
+    who: reads,
+    load: (sql, p, x) => signedIn(p, () => weeks.loadWeekScreen(sql, x.slug)),
+    crafted: [{ label: "a slug with a path in it", load: (sql, p, x, y) => signedIn(p, () => weeks.loadWeekScreen(sql, `${x.slug}/../${y.slug}`)) }],
   },
   {
     route: "app/portal/[slug]/content/[piece]/page.tsx",
@@ -639,6 +648,8 @@ const ACTIONS: Record<
   answerCommentAction: { gate: "review drafts", how: "draftOrg (asViewer) → can_review_drafts" },
   addTopicAction: { gate: "plan content", how: "draftOrg (asViewer) → can_plan_content" },
   writeNextAction: { gate: "plan content", how: "draftOrg (asViewer) → can_plan_content" },
+  swapPieceAction: { gate: "plan content", how: "draftOrg (asViewer) → can_plan_content" },
+  leavePageAction: { gate: "plan content", how: "draftOrg (asViewer) → can_plan_content; only a page of the brand's own site" },
   movePieceAction: { gate: "plan content", how: "draftOrg (asViewer) → can_plan_content" },
   approveSeveralAction: { gate: "approve drafts", how: "draftOrg (asViewer) → can_approve_drafts; each draft through the same checks" },
   savePaceAction: { gate: "plan content", how: "draftOrg (asViewer) → can_plan_content; never above the plan's" },
@@ -1621,8 +1632,8 @@ try {
       const sent = await digest.sendWeeklyDigest(tx, x.id, { send: mailer });
       const admin = await addressOf(adminOf(x));
       check(
-        sent.sent === 1 && outbox.length === 1 && outbox[0].to.toLowerCase() === admin && JSON.stringify(outbox).includes(`/portal/${x.slug}/content/${x.piece}`),
-        `${x.key}'s week: one email, to ${x.key}'s client admin only (not its viewer, not staff), with a link to the draft waiting`,
+        sent.sent === 1 && outbox.length === 1 && outbox[0].to.toLowerCase() === admin && JSON.stringify(outbox).includes(`/portal/${x.slug}/content/week`) && JSON.stringify(outbox).includes(`${x.marker} guide`),
+        `${x.key}'s week: one email, to ${x.key}'s client admin only (not its viewer, not staff), with the draft waiting and a link to the week`,
         { sent, to: outbox.map((email) => email.to) },
       );
       check(shows(outbox, x) && !shows(outbox, other(x)), `  about ${x.key} only`);
@@ -2016,7 +2027,11 @@ try {
         [`commenting on ${y.key}'s draft`, () => drafts.commentOnPiece(tx, x.id, y.piece, "An isolation comment", actor)],
         [`revising ${y.key}'s draft`, () => drafts.revisePieceNow(tx, x.id, y.piece, actor, { writer: null })],
         [`approving ${y.key}'s draft`, () => drafts.approvePiece(tx, x.id, y.piece, actor)],
-        [`dismissing ${y.key}'s planned piece`, () => drafts.dismissPiece(tx, x.id, y.planned, actor)],
+        [`dismissing ${y.key}'s planned piece`, () => drafts.dismissPiece(tx, x.id, y.planned, "not now", actor)],
+        [`swapping ${y.key}'s planned piece`, () => contentControl.swapInPlan(tx, x.id, y.planned, actor)],
+        [`swapping a path to ${y.key}'s planned piece`, () => contentControl.swapInPlan(tx, x.id, `../${y.id}/content/${y.planned}`, actor)],
+        [`leaving a page of ${y.key}'s site alone`, () => contentControl.leavePageAlone(tx, x.id, `https://${y.domain}/guide`, actor)],
+        [`allowing changes to a page of ${y.key}'s site`, () => contentControl.allowPageAgain(tx, x.id, `https://${y.domain}/guide`, actor)],
         [`bringing back ${y.key}'s dismissed piece`, () => drafts.restorePiece(tx, x.id, y.dismissed, actor)],
         [`commenting on a path to ${y.key}'s draft`, () => drafts.commentOnPiece(tx, x.id, `../${y.id}/content/${y.piece}`, "An isolation comment", actor)],
         [`putting back a page ${y.key} improved`, () => contentControl.putBackPage(tx, x.id, y.piece, actor)],

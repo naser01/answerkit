@@ -228,6 +228,68 @@
   font-size: 13px;
 }
 
+.swap {
+  display: grid;
+  gap: 0.35rem;
+  max-width: 19rem;
+  padding: 0.5rem 0.6rem;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.swap button {
+  margin-top: 0.25rem;
+}
+
+.swapLabel {
+  font-size: 12.5px;
+  color: var(--color-ink-muted);
+}
+
+.menuHint {
+  margin-left: auto;
+  padding-left: 0.75rem;
+  font-size: 12.5px;
+  color: var(--color-ink-muted);
+}
+
+.skipWords {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+  margin-top: 0.25rem;
+  padding: 0.4rem 0.3rem 0.2rem 0.6rem;
+  border-top: 1px solid rgb(10 10 11 / 0.07);
+}
+
+.skipWords input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  height: 2rem;
+  padding: 0 0.5rem;
+  border: 1px solid rgb(10 10 11 / 0.16);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.skipWords button {
+  width: auto;
+}
+
+.skipMore > summary {
+  list-style: none;
+}
+
+.skipMore > summary::-webkit-details-marker {
+  display: none;
+}
+
+.skipMore[open] {
+  border-radius: 8px;
+  background: var(--color-porcelain);
+}
+
 .viewSwitch {
   display: inline-flex;
   padding: 0.2rem;

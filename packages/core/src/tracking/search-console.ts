@@ -22,16 +22,21 @@ export type SearchConsoleData = {
   totals: Omit<SearchRow, "key">;
   pages: SearchRow[];
   queries: SearchRow[];
+  /** The pages in the 28 days before these, and the 28 before those: what a page's clicks are compared with, whatever the days between checks (checks from before January 2027 don't have them). */
+  earlier?: SearchPeriod[];
   /** Which page was shown for which search (checks from before December 2026 don't have it). */
   pairs?: { query: string; page: string; clicks: number; impressions: number; position: number }[];
 };
+
+/** One period's pages: Google's top rows, so a page missing from a full list may still have had a few clicks. */
+export type SearchPeriod = { range: { start: string; end: string }; pages: SearchRow[] };
 
 type ApiResponse = { rows?: { keys?: string[]; clicks?: number; impressions?: number; ctr?: number; position?: number }[] };
 export type SearchPost = (url: string, body: unknown) => Promise<ApiResponse>;
 
 export const SEARCH_DAYS = 28;
 const DELAY_DAYS = 3;
-const TOP_ROWS = 50;
+export const TOP_ROWS = 50;
 
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 
@@ -59,14 +64,17 @@ export async function fetchSearchConsole(property: string, options: { now?: Date
   const post: SearchPost = options.post ?? ((url, body) => googleJson<ApiResponse>(url, [SCOPES.searchConsole], body));
   const url = `https://searchconsole.googleapis.com/webmasters/v3/sites/${encodeURIComponent(property)}/searchAnalytics/query`;
   const range = searchRange(options.now);
-  const query = (dimensions: string[]) =>
+  const query = (dimensions: string[], period = range) =>
     post(url, {
-      startDate: range.start,
-      endDate: range.end,
+      startDate: period.start,
+      endDate: period.end,
       type: "web",
       ...(dimensions.length ? { dimensions, rowLimit: TOP_ROWS } : {}),
     });
-  const [totals, pages, queries, both] = await Promise.all([query([]), query(["page"]), query(["query"]), query(["query", "page"])]);
+  const before = (periods: number) => searchRange(new Date((options.now ?? new Date()).getTime() - periods * SEARCH_DAYS * 86_400_000));
+  // The periods before are only for comparing pages: without them, the rest still counts.
+  const pagesIn = (period: SearchPeriod["range"]) => query(["page"], period).then((answer): SearchPeriod | null => ({ range: period, pages: (answer.rows ?? []).map(row) }), () => null);
+  const [totals, pages, queries, both, last, beforeLast] = await Promise.all([query([]), query(["page"]), query(["query"]), query(["query", "page"]), pagesIn(before(1)), pagesIn(before(2))]);
   const total = totals.rows?.[0];
   return {
     property,
@@ -75,6 +83,7 @@ export async function fetchSearchConsole(property: string, options: { now?: Date
     totals: { clicks: total?.clicks ?? 0, impressions: total?.impressions ?? 0, ctr: total?.ctr ?? 0, position: total?.position ?? 0 },
     pages: (pages.rows ?? []).map(row),
     queries: (queries.rows ?? []).map(row),
+    ...(last ? { earlier: beforeLast ? [last, beforeLast] : [last] } : {}),
     pairs: (both.rows ?? [])
       .filter((item) => (item.keys ?? []).length >= 2)
       .map((item) => ({ query: item.keys![0], page: item.keys![1], clicks: item.clicks ?? 0, impressions: item.impressions ?? 0, position: item.position ?? 0 })),

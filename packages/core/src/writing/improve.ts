@@ -223,8 +223,16 @@ async function readPage(workspace: string, piece: Piece, url: string, languages:
   return { draft, info };
 }
 
+/** The other format a page takes when an improvement in its own didn't lift it. */
+const angleOf = (piece: Pick<Piece, "evidence">) => {
+  const { angle } = piece.evidence as { angle?: unknown };
+  return typeof angle === "string" && angle ? angle : null;
+};
+
 /** The format an improvement is read against: the piece's own, else the one its question or its name suggests. */
 function formatOf(formats: Map<string, Format>, piece: Piece, before: string): Format | null {
+  const angle = angleOf(piece);
+  if (angle) return formats.get(formatId(angle) ?? "") ?? null;
   const { meta } = parseDraft(before);
   return formats.get(formatId(meta.format ?? null) ?? "") ?? formats.get(formatId(piece.format) ?? "") ?? null;
 }
@@ -313,6 +321,8 @@ export function kindOf(piece: Piece, diagnosis: Diagnosis | null): { kind: Impro
     const { impressions, clicks } = piece.evidence as { impressions: number; clicks: number };
     return { kind: "title", why: `It was shown ${impressions.toLocaleString("en-US")} times in Google and clicked ${clicks.toLocaleString("en-US")} time${clicks === 1 ? "" : "s"}: people see it and don't choose it, so its title and description change and the page stays as it is.` };
   }
+  const angle = angleOf(piece);
+  if (angle) return { kind: "rewrite", why: `An earlier improvement didn't lift it, so the page is reworked in another form: ${angle}.` };
   const sound = diagnosis && piece.source !== "fact" && !diagnosis.missing.length && !diagnosis.outdated.length && !diagnosis.lacks.some((item) => !(OPENING.test(item) && !diagnosis.summary));
   if (sound && diagnosis.summary) {
     return { kind: "title", why: "It opens with the answer and covers what it should, so its text stays as it is: only its title and description change." };
@@ -334,7 +344,7 @@ export const MOST_WORDS = 5000;
 const LEAST_WORDS = 60;
 
 /** The new draft, from what the writer returned: the page's address and language kept, and for a small change everything else too. */
-function composed(piece: Pick<Piece, "id" | "targetQuestions">, kind: ImprovementKind, before: string, returned: string) {
+function composed(piece: Pick<Piece, "id" | "targetQuestions" | "evidence">, kind: ImprovementKind, before: string, returned: string) {
   const old = parseDraft(before);
   const made = parseDraft(returned);
   const title = typeof made.meta.title === "string" && made.meta.title.trim() ? made.meta.title : old.meta.title;
@@ -347,7 +357,8 @@ function composed(piece: Pick<Piece, "id" | "targetQuestions">, kind: Improvemen
   }
   const heading = old.body.match(/^#\s+.+$/m)?.[0];
   const body = made.body.trim();
-  return asDraft(piece, { ...old.meta, title, description }, /^#\s/m.test(body) || !heading ? body : `${heading}\n\n${body}`);
+  const angle = formatId(angleOf(piece));
+  return asDraft(piece, { ...old.meta, title, description, ...(angle ? { format: angle } : {}) }, /^#\s/m.test(body) || !heading ? body : `${heading}\n\n${body}`);
 }
 
 /** Revises an improvement as it was written: a small one stays small. Used by polishDraft. */

@@ -158,7 +158,7 @@ function NeedsYou({ data, base }: { data: HomeScreen; base: string }) {
     );
   }
   return (
-    <Card title={items.length ? `Needs you (${items.length})` : "Needs you"} tone={data.waiting.length ? "lime" : undefined}>
+    <Card title={items.length ? `Needs you (${items.length})` : "Needs you"} tone={data.waiting.length ? "lime" : undefined} action={<Link href={`${base}/content/week`}>This week →</Link>}>
       {items.length ? (
         <ul className={styles.rows}>{items}</ul>
       ) : (

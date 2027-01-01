@@ -6,8 +6,13 @@ import { loadWorkspace } from "../workspace/load.ts";
 import { setSettingText, SettingsTextError } from "../workspace/settings-text.ts";
 import { changePiece } from "../writing/revise.ts";
 import { paceOf, planMarkdown } from "./make.ts";
-import { brandSpelling, formatFor, loadPlan, PLAN_FORMAT, savePlan, schedule, uniqueId, WEEKDAYS, type Pace, type Piece, type Plan } from "./plan.ts";
+import { brandSpelling, formatFor, loadPlan, PLAN_FORMAT, savePlan, schedule, uniqueId, weekOf, WEEKDAYS, type Pace, type Piece, type Plan } from "./plan.ts";
 import { sameTopicAs } from "./topics.ts";
+import { LEFT_ALONE } from "./results.ts";
+import { nextInLine } from "./week.ts";
+import { matchKey } from "../audit/order.ts";
+import { leavePageAlone, rejectTopic, SKIP_REASONS, takeBack, takeBackTopics } from "../tracking/decisions.ts";
+import { isOwnDomain } from "../tracking/report.ts";
 
 /* ---------------------------------------------------------------
    The owner steering the plan: a topic of their own, a piece written
@@ -80,6 +85,8 @@ export function addTopic(workspace: string, topic: string, now = new Date()): { 
   };
   const updated: Plan = { ...plan, updatedAt: stamp, pieces: schedule([...plan.pieces, piece], plan.pace, now) };
   savePlan(workspace, updated, planMarkdown(updated, brandOf(workspace), now));
+  // Asking for it takes back an earlier "skip".
+  takeBackTopics(workspace, (topic) => sameTopicAs(topic, [words]) !== null);
   appendLog(workspace, { command: "plan", added: piece.id, by: "owner" }, now);
   return { piece: updated.pieces.find((item) => item.id === piece.id)!, added: true };
 }
@@ -105,6 +112,103 @@ export function writeNext(workspace: string, id: string, now = new Date()) {
   const day = nextWritingDay(piece.kind === "refresh" ? { ...plan.pace, perWeek: plan.pace.improvementsPerWeek! } : plan.pace, now);
   if (!day) throw new PlanChangeError("The pace writes on no day (content: per_week is 0, or no days): set one first.");
   return changePiece(workspace, id, { date: day }, now);
+}
+
+const openOne = (workspace: string, id: string) => {
+  const plan = loadPlan(workspace);
+  const piece = plan?.pieces.find((item) => item.id === id);
+  if (!plan || !piece) throw new PlanChangeError(`There's no piece called ${id} in the plan.`);
+  return { plan, piece };
+};
+const keep = (workspace: string, plan: Plan, pieces: Piece[], now: Date) => {
+  const updated: Plan = { ...plan, updatedAt: now.toISOString(), pieces: schedule(pieces, plan.pace, now) };
+  savePlan(workspace, updated, planMarkdown(updated, brandOf(workspace), now));
+  return updated;
+};
+/** What a piece is about, as a topic to remember. */
+const topicOf = (piece: Piece) => piece.targetQuestions[0]?.text ?? piece.title;
+/** Reasons that say the subject itself is wrong for the business, not just this change to a page. */
+const OFF_SUBJECT = /customer|offer/i;
+
+/**
+ * `answerkit plan <piece> --skip "<why>"`: the piece is taken off the plan
+ * and the reason kept with the owner's other answers (tracking.yaml), so
+ * nothing on the same topic is proposed in other words, and the next topic
+ * pick is told why. "Not now" holds eight weeks.
+ */
+export function skipPiece(workspace: string, id: string, why: string, now = new Date()) {
+  const { piece } = openOne(workspace, id);
+  const given = why.replace(/\s+/g, " ").trim();
+  if (!given) throw new PlanChangeError(`Say why, in a few words: ${SKIP_REASONS.join(", ")}, or your own.`);
+  if (given.length > 200) throw new PlanChangeError("Keep the reason under 200 characters.");
+  if (piece.status === "dismissed") throw new PlanChangeError(`${id} is off the plan already.`);
+  if (piece.status === "published" || piece.status === "approved") throw new PlanChangeError(`${id} is ${piece.status}: only a piece not approved yet can be skipped.`);
+  const reason = SKIP_REASONS.find((item) => item === given.toLowerCase().replace(/[.!]+$/, "").replace(/’/g, "'")) ?? given;
+  const skipped = { why: reason, on: localDay(now) };
+  if (piece.kind === "new_page" || (piece.kind === "refresh" && OFF_SUBJECT.test(reason) && piece.targetQuestions.length)) rejectTopic(workspace, { topic: topicOf(piece), ...skipped });
+  changePiece(workspace, id, { status: "dismissed" }, now);
+  const { plan } = openOne(workspace, id);
+  return keep(workspace, plan, plan.pieces.map((item) => (item.id === id ? { ...item, skipped } : item)), now).pieces.find((item) => item.id === id)!;
+}
+
+/** Takes back a skip, when a piece is brought back: its topic may be proposed again. */
+export function takeBackSkip(workspace: string, piece: Piece) {
+  return takeBackTopics(workspace, (topic) => topic === topicOf(piece) || sameTopicAs(topic, [topicOf(piece), piece.title]) !== null);
+}
+
+/**
+ * `answerkit plan <piece> --swap`: the next in line takes this piece's
+ * place this week, and this one waits for a later week.
+ */
+export function swapPiece(workspace: string, id: string, now = new Date()) {
+  const { plan, piece } = openOne(workspace, id);
+  if (piece.status !== "planned" && piece.status !== "researched") throw new PlanChangeError(`${id} is ${piece.status}: only a piece not started yet can be swapped.`);
+  const next = nextInLine(plan, piece, now);
+  if (!next) throw new PlanChangeError("Nothing else is waiting to take its place.");
+  const today = localDay(now);
+  // One that was due already gives its place to the next writing day.
+  const date = piece.date && piece.date > today ? piece.date : nextWritingDay(piece.kind === "refresh" && plan.pace.improvementsPerWeek ? { ...plan.pace, perWeek: plan.pace.improvementsPerWeek } : plan.pace, now);
+  if (!date) throw new PlanChangeError("The pace writes on no day (content: per_week is 0, or no days): set one first.");
+  const stamp = now.toISOString();
+  const updated = keep(workspace, plan, plan.pieces.map((item) => (item.id === id ? { ...item, pinned: false, date: null, swappedOut: weekOf(today), updatedAt: stamp } : item.id === next.id ? { ...item, pinned: true, date, updatedAt: stamp } : item)), now);
+  appendLog(workspace, { command: "plan", piece: id, swappedFor: next.id, date }, now);
+  const one = (wanted: string) => updated.pieces.find((item) => item.id === wanted)!;
+  return { out: one(id), in: one(next.id) };
+}
+
+/**
+ * `answerkit plan --leave <page>`: a page of the site the plan never
+ * proposes to change. Changes to it not written yet come off the plan;
+ * one already written stays for the owner to decide.
+ */
+export function leavePage(workspace: string, url: string, now = new Date()) {
+  if (!/^https?:\/\/[^\s/]+/i.test(url.trim())) throw new PlanChangeError(`"${url}" isn't a page's web address.`);
+  const loaded = loadWorkspace(workspace);
+  const host = new URL(url.trim()).hostname.toLowerCase().replace(/^www\./, "");
+  if (loaded.profile.domains.length && !isOwnDomain(host, loaded.profile.domains)) throw new PlanChangeError(`${url} isn't a page of your site (${loaded.profile.domains.join(", ")}).`);
+  const added = leavePageAlone(workspace, url);
+  const key = matchKey(url.trim());
+  const plan = loadPlan(workspace);
+  const off = (piece: Piece) => piece.kind === "refresh" && (piece.status === "planned" || piece.status === "researched") && Boolean(piece.page) && matchKey(piece.page!) === key;
+  const gone = plan?.pieces.filter(off) ?? [];
+  if (plan) {
+    const pages = plan.pages?.map((page) => (page.pages.includes(key) ? { ...page, state: "left-alone" as const, next: LEFT_ALONE } : page));
+    keep(workspace, { ...plan, ...(pages ? { pages } : {}) }, plan.pieces.filter((piece) => !off(piece)), now);
+  }
+  if (added) appendLog(workspace, { command: "plan", leave: url.trim() }, now);
+  return { added, gone: gone.map((piece) => piece.id) };
+}
+
+/** `answerkit plan --allow <page>`: the page may be proposed again, from the next time the plan is made. */
+export function allowPage(workspace: string, url: string, now = new Date()) {
+  if (!takeBack(workspace, "leave_alone", url)) return false;
+  const plan = loadPlan(workspace);
+  const key = matchKey(url.trim());
+  if (plan?.pages?.some((page) => page.pages.includes(key))) {
+    keep(workspace, { ...plan, pages: plan.pages.map((page) => (page.pages.includes(key) ? { ...page, state: "waiting" as const, next: "You allowed changes to it again: the next plan looks at it." } : page)) }, plan.pieces, now);
+  }
+  appendLog(workspace, { command: "plan", allow: url.trim() }, now);
+  return true;
 }
 
 /**

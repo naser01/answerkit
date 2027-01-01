@@ -335,7 +335,7 @@ describe("questions worth pausing", () => {
   });
 
   test("never named: proposed while you're named elsewhere, not while a piece aims at it, nor once kept", () => {
-    const keep = { corrections: { sites: {}, pages: {} }, notCompetitors: [], notAliases: [], notWrong: [], notQuestions: [], keepAsking: [Q.q1.text, Q.q2.text] };
+    const keep = { corrections: { sites: {}, pages: {} }, notCompetitors: [], notAliases: [], notWrong: [], notQuestions: [], keepAsking: [Q.q1.text, Q.q2.text], notTopics: [], leaveAlone: [] };
     const d = buildDashboard(input(mixed, { decisions: keep }));
     assert.deepEqual(d.suggest.pause.map((item) => [item.text, item.state]), [[Q.q3.text, "never"]]);
     const plan = { pieces: [{ id: "teams", title: "Teams", status: "writing", targetQuestions: [{ id: "q-3", text: Q.q3.text }] }] } as unknown as Plan;

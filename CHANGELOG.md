@@ -41,6 +41,32 @@ version, and so does the kit (`kit.md`).
   one goes live by itself (off unless you turn it on).
 - A plan's limits say how many of a month's improvements may be whole
   rewrites.
+- Results decide what's improved, with nothing connected but the checks.
+  Where pages are improved at a pace of their own, a page whose four-week
+  re-check shows no rise gets an improvement; after one that didn't help,
+  another format or a page beside it; after three rounds the kit stops and
+  says so. A page that moved up is left, and one or two pages around it are
+  proposed. A page AI stopped citing is improved. Nothing is proposed for a
+  page changed less than four weeks ago, or one you left alone.
+- With Search Console, two more signs: a page shown over 200 times and
+  clicked under 1% gets a new title and description, and a page losing
+  clicks two periods running gets an improvement. Losing clicks is now 28
+  days against the 28 before; with daily checks it used to compare periods
+  that were almost the same, and never showed.
+- `plan --week`: this week's new pages and improvements, each with why and
+  its figures, and what became of last week's. `plan <piece> --swap` takes
+  the next in line instead.
+- `plan <piece> --skip "<why>"`: the reason is kept in tracking.yaml, the
+  topic doesn't come back in other words, and the next topic pick is told.
+  "Not now" holds eight weeks.
+- `plan --leave <page>`: the plan never proposes a change to that page,
+  until `--allow <page>`.
+- The plan and the proof keep each page's history: every change with its
+  date, what changed, and the figures before and after.
+- The portal has Content → This week: approve all that are ready or one at
+  a time, swap, and skip with a reason. The Monday email has the same list.
+  A page's history is on its piece and in Results, with "Leave this page
+  alone".
 
 - The editor no longer refuses a draft for saying what a "Never claim" line
   itself allows ("free trial", under "never that it's free (it has a free

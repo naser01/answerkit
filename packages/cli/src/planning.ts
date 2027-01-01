@@ -1,6 +1,7 @@
 import path from "node:path";
 import {
   addTopic,
+  allowPage,
   appendLog,
   buildReport,
   buildResearch,
@@ -8,8 +9,10 @@ import {
   FileCheckStore,
   sitePages,
   loadPlan,
+  leavePage,
   loadWorkspace,
   makePlan,
+  NOT_NOW_DAYS,
   paceText,
   PieceError,
   putBack,
@@ -21,6 +24,10 @@ import {
   rank,
   savePlan,
   setPace,
+  skipPiece,
+  swapPiece,
+  takeBackSkip,
+  weekPlan,
   writeNext,
   type PieceStatus,
   type Report,
@@ -40,7 +47,7 @@ function planOrError(workspace: string) {
   }
 }
 
-export type PlanOptions = { dir?: string; status?: string; date?: string; json?: boolean; add?: string; pace?: string; days?: string; improvements?: string; next?: boolean; "put-back"?: boolean };
+export type PlanOptions = { dir?: string; status?: string; date?: string; json?: boolean; add?: string; pace?: string; days?: string; improvements?: string; next?: boolean; "put-back"?: boolean; week?: boolean; skip?: string; swap?: boolean; leave?: string; allow?: string };
 
 /** The owner's own changes: a topic, the pace, or a piece written next. */
 function steer(workspace: string, change: () => void) {
@@ -54,9 +61,58 @@ function steer(workspace: string, change: () => void) {
   return 0;
 }
 
+const STATE = { live: "live", site: "on your site, waiting to be published", approved: "approved, not sent yet", review: "waiting for you", unwritten: "not written" } as const;
+
+/** This week, and what became of the one before. */
+function week(workspace: string, json: boolean, style: Style) {
+  const current = planOrError(workspace);
+  if (!current) throw new CliError("There's no plan yet. Make one first: npx answerkit plan");
+  const { from, to, items, last } = weekPlan(workspace, current);
+  if (json) {
+    console.log(JSON.stringify({ from, to, items, last }, null, 2));
+    return 0;
+  }
+  console.log(`${style.highlight(`This week, ${from} to ${to}`)}: ${items.length ? `${items.length} piece${items.length === 1 ? "" : "s"}` : "nothing planned"}.`);
+  for (const { piece, why, evidence } of items) {
+    console.log("");
+    console.log(`  ${piece.date ?? "no day"}  ${KIND[piece.kind]}, ${piece.status}: ${piece.title}  ${style.dim(piece.id)}`);
+    console.log(`              ${why}.`);
+    for (const line of evidence) console.log(style.dim(`              ${line}`));
+  }
+  if (last.items.length) console.log(`\nLast week:`);
+  for (const { piece, state, url } of last.items) console.log(`  ${piece.title}: ${STATE[state]}${url ? `, ${url}` : ""}`);
+  return 0;
+}
+
 export async function plan(id: string | undefined, options: PlanOptions, style: Style) {
   const workspace = workspaceFrom(options.dir);
   const pieceChange = options.status !== undefined || options.date !== undefined || options.next;
+
+  // These go on their own: each is one answer of the owner's.
+  const alone = (["week", "skip", "swap", "leave", "allow"] as const).filter((name) => options[name] !== undefined);
+  if (alone.length) {
+    const [what] = alone;
+    if (alone.length > 1 || pieceChange || options.add !== undefined || options.pace !== undefined || options.days !== undefined || options.improvements !== undefined || options["put-back"]) throw new CliError(`--${what} goes on its own.`, 2);
+    const ofPiece = what === "skip" || what === "swap";
+    if (ofPiece && !id) throw new CliError(`--${what} takes a piece: npx answerkit plan <piece> --${what}${what === "skip" ? ' "not our customer"' : ""}`, 2);
+    if (!ofPiece && id) throw new CliError(`--${what} doesn't take a piece.`, 2);
+    if (what === "week") return week(workspace, Boolean(options.json), style);
+    return steer(workspace, () => {
+      if (what === "skip") {
+        const piece = skipPiece(workspace, id!, options.skip!);
+        console.log(`${style.highlight("Skipped")} ${piece.id}: ${piece.skipped!.why}. ${piece.skipped!.why === "not now" ? `It may come back after ${NOT_NOW_DAYS / 7} weeks.` : "It won't come back."} To bring it back: npx answerkit plan ${piece.id} --status planned`);
+      } else if (what === "swap") {
+        const swapped = swapPiece(workspace, id!);
+        console.log(`${style.highlight(swapped.in.id)} takes its place, ${swapped.in.date}: "${swapped.in.title}". ${swapped.out.id} waits${swapped.out.date ? ` until ${swapped.out.date}` : ""}.`);
+      } else if (what === "leave") {
+        const { added, gone } = leavePage(workspace, options.leave!);
+        console.log(added ? `${style.highlight("Left alone")}: no change to ${options.leave} is proposed (tracking.yaml).${gone.length ? ` Taken off the plan: ${gone.join(", ")}.` : ""}` : `${options.leave} is left alone already.`);
+      } else {
+        if (!allowPage(workspace, options.allow!)) throw new PlanChangeError(`${options.allow} isn't a page left alone.`);
+        console.log(`${options.allow} may be proposed again, from the next time the plan is made.`);
+      }
+    });
+  }
 
   // A topic of the owner's own.
   if (options.add !== undefined) {
@@ -107,7 +163,7 @@ export async function plan(id: string | undefined, options: PlanOptions, style: 
 
   // Changing one piece.
   if (id) {
-    if (!options.status && options.date === undefined) throw new CliError("Say what to change: --status <status>, --date <YYYY-MM-DD|none> or --next.", 2);
+    if (!options.status && options.date === undefined) throw new CliError("Say what to change: --status <status>, --date <YYYY-MM-DD|none>, --next, --swap or --skip with a reason.", 2);
     if (options.status && !(PIECE_STATUSES as readonly string[]).includes(options.status)) {
       throw new CliError(`--status should be one of: ${PIECE_STATUSES.join(", ")}.`, 2);
     }
@@ -120,6 +176,9 @@ export async function plan(id: string | undefined, options: PlanOptions, style: 
     planOrError(workspace);
     if (!loadPlan(workspace)) throw new CliError("There's no plan yet. Make one first: npx answerkit plan");
     if (!loadPlan(workspace)!.pieces.some((piece) => piece.id === id)) throw new CliError(`There's no piece called ${id} in the plan. The piece names are in ${PLAN_MARKDOWN}.`, 2);
+    // Brought back: what was said when it was skipped no longer holds.
+    const before = loadPlan(workspace)!.pieces.find((item) => item.id === id)!;
+    if (before.skipped && options.status && options.status !== "dismissed") takeBackSkip(workspace, before);
     const piece = changePiece(workspace, id, { status: options.status as PieceStatus | undefined, date });
     console.log(`${style.highlight(piece.id)}: ${piece.status}${piece.date ? `, ${piece.date}${piece.pinned ? " (fixed)" : ""}` : ", not scheduled"}`);
     return 0;

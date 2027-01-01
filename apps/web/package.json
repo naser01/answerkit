@@ -47,7 +47,8 @@
     "test:signup-live": "node hosted/tests/signup-live.ts",
     "test:speed": "node hosted/tests/speed.ts",
     "test:team": "node hosted/tests/team.ts",
-    "test:visibility": "node hosted/tests/visibility.ts"
+    "test:visibility": "node hosted/tests/visibility.ts",
+    "test:week": "node hosted/tests/week.ts"
   },
   "dependencies": {
     "@answerkit/core": "file:../../packages/core",

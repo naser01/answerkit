@@ -6,8 +6,9 @@ import LiveStatus from "@/components/portal/ui/LiveStatus";
 import type { PlanItem, PlanScreen } from "@/hosted/drafts.ts";
 import { addTopicAction, approveSeveralAction, restorePieceAction } from "@/lib/server/draft-actions";
 import ContentCalendar from "./ContentCalendar";
+import ContentSwitch from "./ContentSwitch";
 import { ScheduledMenu } from "./plan-actions";
-import { KIND_WORDS, StatusPill, dueWords, onDate, paceWords, plural, shortReason } from "./shared";
+import { KIND_WORDS, StatusPill, dueWords, onDate, paceWords, plural, readable, shortReason } from "./shared";
 import styles from "./content.module.css";
 import control from "./control.module.css";
 
@@ -16,7 +17,8 @@ import control from "./control.module.css";
    addresses (?tab=review, scheduled …), or as a month's calendar
    (?view=calendar&month=2027-01). Each row says why the piece is in the
    plan, when it's due, and what can be done with it: review it, approve
-   several at once, write one next, move it to a day, skip it. A topic of
+   several at once, write one next, move it to a day, skip it with a reason. The week's own list is beside
+   it (WeekView). A topic of
    the client's own goes in from the Scheduled tab.
    --------------------------------------------------------------- */
 
@@ -29,7 +31,7 @@ const TABS: { id: ContentTab; label: string; statuses: PlanItem["status"][]; emp
   { id: "scheduled", label: "Scheduled", statuses: ["planned", "researched"], empty: "Nothing is scheduled. The plan is made from your checks: the questions AI doesn't name you for yet. Add a topic of your own above." },
   { id: "approved", label: "Approved", statuses: ["approved"], empty: "Nothing approved yet. Approved drafts go to your site as drafts, and improvements as changes waiting on the page; nothing goes live without you." },
   { id: "published", label: "Published", statuses: ["published"], empty: "Nothing published yet. Once a page is live, its questions are asked again at two, four and eight weeks." },
-  { id: "dismissed", label: "Dismissed", statuses: ["dismissed"], empty: "Nothing dismissed." },
+  { id: "dismissed", label: "Skipped", statuses: ["dismissed"], empty: "Nothing skipped. What you skip is kept here with your reason, and can be brought back." },
 ];
 
 /** The tab a page opens on when the address doesn't say: drafts to review first, then what's scheduled. */
@@ -102,14 +104,7 @@ export default function ContentView({
         title="Content"
         meta={meta}
         actions={
-          <nav className={control.viewSwitch} aria-label="Show as">
-            <Link href={`${basePath}/content${calendar ? "" : `?tab=${current.id}`}`} aria-current={calendar ? undefined : "page"} scroll={false}>
-              List
-            </Link>
-            <Link href={`${basePath}/content?view=calendar${mode.month ? `&month=${mode.month}` : ""}`} aria-current={calendar ? "page" : undefined} scroll={false}>
-              Calendar
-            </Link>
-          </nav>
+          <ContentSwitch basePath={basePath} current={calendar ? "calendar" : "list"} list={calendar ? "" : `?tab=${current.id}`} month={mode.month} />
         }
       />
       <Notice text={notice} />
@@ -179,7 +174,7 @@ export default function ContentView({
                           <span>{item.format}</span>
                           {item.openComments > 0 && <span>{plural(item.openComments, "open comment")}</span>}
                         </span>
-                        <span className={styles.rowReason}>{shortReason(item.reason)}</span>
+                        <span className={styles.rowReason}>{item.skipped ? `You said: ${item.skipped}` : shortReason(readable(item.reason))}</span>
                       </div>
                       <div className={styles.rowEnd}>
                         {item.status !== "review" && <StatusPill status={item.status} />}

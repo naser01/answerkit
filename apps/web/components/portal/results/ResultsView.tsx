@@ -2,11 +2,14 @@ import Link from "next/link";
 import type { Proof, ProofPiece } from "@answerkit/core";
 import Notice from "@/components/portal/ui/Notice";
 import Submit from "@/components/portal/ui/Submit";
-import { Banner, ButtonLink, EmptyState, Note, PageHeader, Pill, type Tone } from "@/components/portal/ui/parts";
+import { Banner, ButtonLink, buttonClass, EmptyState, Note, PageHeader, Pill, type Tone } from "@/components/portal/ui/parts";
 import BrandLines, { type ChartEvent } from "@/components/portal/visibility/BrandLines";
 import { dayWords, plural, Section, shortDay } from "@/components/portal/visibility/parts";
 import type { ArticleSummary } from "@/hosted/portal-data.ts";
 import type { ResultsScreen } from "@/hosted/results.ts";
+import PageChanges, { PageStatePill } from "@/components/portal/content/PageHistory";
+import { readable } from "@/components/portal/content/shared";
+import { LeavePage } from "@/components/portal/content/plan-actions";
 import { refreshResultsAction } from "@/lib/server/results-actions";
 import styles from "./results.module.css";
 
@@ -110,6 +113,7 @@ export default function ResultsView({ data, base, notice, preview = false }: { d
       <div className={styles.stack}>
         <SinceYouStarted proof={proof} brand={org.name} />
         <Published proof={proof} rows={published} base={base} other={otherPages} />
+        <Pages data={data} base={base} preview={preview} />
         <Fixes proof={proof} base={base} />
         <SearchAndVisits data={data} base={base} />
         <Section id="didnt-work" title="What didn't work" lede="Said plainly: it's why the rest can be believed.">
@@ -305,6 +309,52 @@ function Published({ proof, rows, base, other }: { proof: Proof; rows: { piece: 
         </>
       )}
       {proof.published.length > 0 && <p className={styles.small}>{Object.entries(proof.pieces).map(([status, count]) => `${count} ${status}`).join(" · ")} in your content plan.</p>}
+    </Section>
+  );
+}
+
+const shortUrl = (url: string) => url.replace(/^https?:\/\/(www\.)?/, "");
+
+/** Every page worked on: what was done to it, its figures before and after, and what happens next. */
+function Pages({ data, base, preview }: { data: ResultsScreen; base: string; preview: boolean }) {
+  const { pages, leftAlone, org } = data;
+  const canPlan = data.rights.plan && !preview;
+  if (!pages.length && !leftAlone.length) return null;
+  return (
+    <Section id="pages" title="What was done to each page" lede="Each change with its figures before and after, and what happens next.">
+      <ul className={styles.pieces}>
+        {pages.map((page) => (
+          <li key={page.root} className={styles.piece}>
+            <div className={styles.pieceHead}>
+              <div className={styles.pieceTitle}>
+                <Link href={`${base}/content/${page.root}`}>{page.title}</Link>
+                <p className={styles.small}>{readable(page.next)}</p>
+              </div>
+              <PageStatePill state={page.state} />
+            </div>
+            <details className={styles.more}>
+              <summary>{plural(page.changes.length, "change")}</summary>
+              <PageChanges history={{ ...page, next: "" }} />
+              {canPlan && (
+                <div className={styles.pageControl}>
+                  <LeavePage slug={org.slug} page={page.url} back="results" allow={page.state === "left-alone"} className={buttonClass("secondary", "sm")} />
+                </div>
+              )}
+            </details>
+          </li>
+        ))}
+        {leftAlone.map((url) => (
+          <li key={url} className={styles.piece}>
+            <div className={styles.pieceHead}>
+              <div className={styles.pieceTitle}>
+                <span className={styles.url}>{shortUrl(url)}</span>
+                <p className={styles.small}>You asked for it to be left alone: no change to it is suggested.</p>
+              </div>
+              {canPlan ? <LeavePage slug={org.slug} page={url} back="results" allow className={buttonClass("secondary", "sm")} /> : <PageStatePill state="left-alone" />}
+            </div>
+          </li>
+        ))}
+      </ul>
     </Section>
   );
 }

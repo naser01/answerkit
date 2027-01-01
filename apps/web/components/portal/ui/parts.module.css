@@ -375,6 +375,10 @@
   cursor: pointer;
 }
 
+.menuText {
+  cursor: pointer;
+}
+
 .menuButton:hover {
   border-color: rgb(10 10 11 / 0.32);
   color: var(--color-obsidian);

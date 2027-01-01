@@ -312,8 +312,8 @@ try {
     check(week.sent === 1 && outbox.length === 1 && outbox[0].to.toLowerCase() === (await emailOf(admin)), "one email, to the client admin who takes it: not the one who turned it off, not the viewer, not staff", { week, to: outbox.map((email) => email.to) });
     check(outbox[0]?.subject.startsWith("Acme Books (results test): your week to ") && text.includes(`Approved: “${piece.title}”`), "it names the brand and what was approved that week", { subject: outbox[0]?.subject, text: text.slice(0, 1200) });
     check(
-      waiting.length ? text.includes(waiting.length === 1 ? `/portal/${slug}/content/${waiting[0].id}` : `/portal/${slug}/content?tab=review`) : text.includes(`/portal/${slug}/results`),
-      waiting.length ? `with a link to the ${waiting.length === 1 ? "draft" : "drafts"} waiting` : "with a link to Results",
+      waiting.length ? text.includes(`/portal/${slug}/content/week`) && waiting.every((item) => text.includes(item.title)) : text.includes(`/portal/${slug}/content/week`) || text.includes(`/portal/${slug}/results`),
+      waiting.length ? "with what's waiting, and a link to the week it's on" : "with a link to the week, or to Results",
     );
     check(text.includes(`/portal/${slug}/settings/notifications`), "and where to choose the emails");
     const again = await digest.sendWeeklyDigest(tx, orgId, { send: mailer, now: at(29, 12) });
@@ -336,7 +336,7 @@ try {
     const leadId = await brand(`results-lead-${tag}`, "Lead (results test)", "https://lead.example", { plan: "free_check", kind: "prospect" });
     const lead = await digest.sendWeeklyDigest(tx, leadId, { send: mailer, now: at(28, 12) });
     check(lead.sent === 0 && lead.skipped === "not a client's brand", "a free check's brand: nothing", lead);
-    check(digest.weekParagraphs({ since: at(21), until: at(28), written: [], approved: [], live: [], fixes: [], waiting: [], lead: null }) === null, "nothing done and nothing waiting: no paragraphs to send");
+    check(digest.weekParagraphs({ since: at(21), until: at(28), written: [], approved: [], live: [], fixes: [], waiting: [], list: [], lead: null }) === null, "nothing done and nothing waiting: no paragraphs to send");
 
     /* ---------- 5 ---------- */
     section("5. The daily job: the proof after a run with checks, the week on Mondays");

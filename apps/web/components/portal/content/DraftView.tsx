@@ -12,7 +12,6 @@ import {
   answerCommentAction,
   approveDraftAction,
   commentDraftAction,
-  dismissPieceAction,
   markLiveAction,
   putBackAction,
   requestChangesAction,
@@ -23,8 +22,9 @@ import {
 } from "@/lib/server/draft-actions";
 import { canEdit } from "./EditView";
 import { Compare, DiagnosisCard, WhatChanged } from "./Improvement";
-import { MoveForm } from "./plan-actions";
-import { StatusPill, day, onDate, plural, when } from "./shared";
+import PageChanges, { PageStatePill } from "./PageHistory";
+import { LeavePage, MoveForm, SkipInMenu, SkipReasons } from "./plan-actions";
+import { StatusPill, day, onDate, plural, readable, when } from "./shared";
 import styles from "./content.module.css";
 import { instance } from "@/instance.config";
 
@@ -56,7 +56,7 @@ const EVENT_WORDS: Record<string, string> = {
   comment: "commented",
   revise: "had it revised",
   approve: "approved it",
-  dismiss: "dismissed it",
+  dismiss: "skipped it",
   restore: "brought it back",
   publish: "sent it to the site",
   live: "recorded it as live",
@@ -73,6 +73,8 @@ function eventWords(event: PieceScreen["events"][number]) {
   if (event.action === "approve" && typeof event.detail.handsOff === "number") return `approved it (hands-off: ${event.detail.handsOff} days without a comment)`;
   if (event.action === "restore" && typeof event.detail.putBack === "string") return "put the page back as it was before";
   if (event.action === "approve" && typeof event.detail.restores === "string") return "asked for the version before";
+  if (event.action === "dismiss" && typeof event.detail.why === "string") return `skipped it: ${event.detail.why}`;
+  if (event.action === "reschedule" && typeof event.detail.insteadOf === "string") return "chose it for the week, in place of another";
   if (event.action === "reschedule") return event.detail.unpinned ? "gave its day back to the plan" : event.detail.next ? "had it written next" : "moved it";
   return EVENT_WORDS[event.action] ?? event.action;
 }
@@ -115,8 +117,8 @@ function barText(data: PieceScreen, revising: boolean): ReactNode {
       if (improvement) return <><b>Live on your site.</b> Its questions are asked again at two, four and eight weeks to see what it changed.</>;
       return <><b>Published.</b> Its questions are asked again at two, four and eight weeks to see what it changed.</>;
     case "dismissed":
-      if (improvement) return <><b>Skipped.</b> The page stays as it is unless you bring this back.</>;
-      return <><b>Dismissed.</b> It won&apos;t be written unless you bring it back.</>;
+      if (piece.kind === "refresh") return <><b>Skipped{piece.skipped ? `: ${piece.skipped}` : ""}.</b> The page stays as it is unless you bring this back.</>;
+      return <><b>Skipped{piece.skipped ? `: ${piece.skipped}` : ""}.</b> It won&apos;t be written unless you bring it back.</>;
     default:
       return <><b>Scheduled{piece.date ? ` for ${day(piece.date)}` : ""}.</b> Here is why it&apos;s in the plan.</>;
   }
@@ -155,13 +157,9 @@ function Bar({ data, basePath, preview, revising, hidden }: { data: PieceScreen;
           </a>
         )}
         {improvement && canPlan && piece.status === "review" && !revising && (
-          <form action={dismissPieceAction}>
-            <Hidden slug={org.slug} piece={piece.id} />
-            <input type="hidden" name="skip" value="1" />
-            <Submit variant="secondary" pending="Skipping…">
-              Skip
-            </Submit>
-          </form>
+          <Menu text="Skip" label="Skip it, and say why">
+            <SkipReasons slug={org.slug} piece={piece.id} back={{ from: "piece" }} />
+          </Menu>
         )}
         {canPutBack && (
           <form action={putBackAction}>
@@ -197,13 +195,9 @@ function Bar({ data, basePath, preview, revising, hidden }: { data: PieceScreen;
             </a>
             {notStarted && <MoveForm slug={org.slug} piece={piece.id} pinned={piece.pinned} from="piece" />}
             {canPlan && (["planned", "researched", "writing"].includes(piece.status) || (piece.status === "review" && !improvement)) && (
-              <form action={dismissPieceAction}>
-                <Hidden slug={org.slug} piece={piece.id} />
-                <button type="submit" className={menuItemClass}>
-                  Dismiss this piece
-                </button>
-              </form>
+              <SkipInMenu slug={org.slug} piece={piece.id} back={{ from: "piece" }} />
             )}
+            {canPlan && piece.kind === "refresh" && piece.page && data.history?.state !== "left-alone" && <LeavePage slug={org.slug} page={piece.page} back="week" />}
             {canPlan && piece.status === "dismissed" && (
               <form action={restorePieceAction}>
                 <Hidden slug={org.slug} piece={piece.id} />
@@ -225,7 +219,7 @@ function Article({ data, basePath, showing, latest }: { data: PieceScreen; baseP
     return (
       <Card title="Not written yet">
         <p className={styles.reason}>{piece.date ? `It's planned for ${day(piece.date)}.` : "It isn't dated yet."} It&apos;s in the plan because:</p>
-        <p className={styles.reason}>{piece.reason}</p>
+        <p className={styles.reason}>{readable(piece.reason)}</p>
         {data.improves?.waits && <Note>It couldn&apos;t be improved yet: {data.improves.waits}. It&apos;s tried again after a week.</Note>}
       </Card>
     );
@@ -616,7 +610,7 @@ export default function DraftView({ data, basePath, notice, tab, preview = false
           {hidden ? (
             <Card title="Still being written">
               <p className={styles.reason}>It comes to you for review when it passes the editor&apos;s check. Here is why it&apos;s in the plan:</p>
-              <p className={styles.reason}>{piece.reason}</p>
+              <p className={styles.reason}>{readable(piece.reason)}</p>
             </Card>
           ) : (
             <>
@@ -658,7 +652,17 @@ export default function DraftView({ data, basePath, notice, tab, preview = false
 
         <aside className={styles.stack}>
           <Card title={piece.kind === "refresh" ? "Why this page" : "Why this article"}>
-            <p className={styles.reason}>{piece.reason}</p>
+            <p className={styles.reason}>{readable(piece.reason)}</p>
+            {data.evidence.length > 0 && (
+              <details className={styles.why}>
+                <summary>The figures</summary>
+                <ul>
+                  {data.evidence.map((line) => (
+                    <li key={line}>{readable(line)}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
             {piece.targetQuestions.length > 0 && (
               <div className={styles.questions}>
                 <span className={styles.label}>{improvement ? "The questions it's for" : "It answers"}</span>
@@ -691,6 +695,12 @@ export default function DraftView({ data, basePath, notice, tab, preview = false
               </Note>
             )}
           </Card>
+          {data.history && (
+            <Card title="This page so far" action={<PageStatePill state={data.history.state} />}>
+              {/* What happens next is this piece, until it's live. */}
+              <PageChanges history={piece.status === "published" ? data.history : { ...data.history, next: "" }} />
+            </Card>
+          )}
           {!hidden && improvement && <DiagnosisCard improvement={improvement} />}
           {piece.status === "review" && data.approvalBlocked.length > 0 && (
             <Card title="Before it can be approved">

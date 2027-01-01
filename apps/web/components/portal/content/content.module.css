@@ -718,3 +718,67 @@ a.rowTitle:hover {
   gap: 0.9rem;
 }
 
+/* ---------- This week, and what was done to a page ---------- */
+
+.why summary {
+  width: fit-content;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--color-ink-soft);
+  cursor: pointer;
+}
+
+.why summary:hover {
+  color: var(--color-obsidian);
+}
+
+.why p,
+.why ul {
+  max-width: 44rem;
+  margin-top: 0.4rem;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-ink-soft);
+}
+
+.why ul,
+.changeLines {
+  padding-left: 1.1rem;
+  list-style: disc;
+}
+
+.why li {
+  overflow-wrap: anywhere;
+}
+
+.rowUrl {
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.changes {
+  display: grid;
+  gap: 0.9rem;
+  margin-top: 0.9rem;
+}
+
+.changes > li {
+  display: grid;
+  gap: 0.25rem;
+  padding-left: 0.9rem;
+  border-left: 2px solid rgb(10 10 11 / 0.12);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.changeHead b {
+  font-weight: 600;
+}
+
+.changeLines,
+.changeFigures {
+  font-size: 13px;
+  color: var(--color-ink-soft);
+  overflow-wrap: anywhere;
+}

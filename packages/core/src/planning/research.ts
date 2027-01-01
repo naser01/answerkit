@@ -385,7 +385,9 @@ export async function buildResearch(input: ResearchInput) {
     }
     out.push("");
     if (piece.kind !== "refresh") {
-      const targets = linkTargets(terms, input.pages);
+      const around = (piece.evidence as { around?: { page: string; title: string } }).around;
+      const targets = linkTargets(terms, input.pages).filter((item) => !around || matchKey(item.page.url) !== matchKey(around.page));
+      if (around) out.push("## The page this one goes with", "", `- ${around.title}: ${around.page}`, "", "Link to it, near the top, with words that say what the reader finds there.", "");
       if (targets.length) {
         out.push("## Pages to link to", "");
         for (const item of targets) out.push(`- ${item.page.title || item.page.url}: ${item.page.url}${item.shared.length ? ` (shares ${item.shared.join(", ")})` : ` (your ${item.page.kind === "offer" ? "services" : item.page.kind} page)`}`);

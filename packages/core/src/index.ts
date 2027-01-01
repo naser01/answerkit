@@ -60,6 +60,8 @@ export * from "./planning/gaps.ts";
 export * from "./planning/plan.ts";
 export * from "./planning/research.ts";
 export * from "./planning/make.ts";
+export * from "./planning/results.ts";
+export * from "./planning/week.ts";
 export * from "./planning/owner.ts";
 export * from "./writing/draft.ts";
 export * from "./writing/formats.ts";

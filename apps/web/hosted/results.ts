@@ -1,4 +1,4 @@
-import { buildProof, latestProof, saveProof, type Dashboard, type Proof } from "@answerkit/core";
+import { buildProof, latestProof, loadPlan, loadTracking, matchKey, saveProof, type Dashboard, type PageHistory, type Proof } from "@answerkit/core";
 import type { Sql } from "postgres";
 import { noLinks, record, screenOrg, DraftRefused, type Actor, type DraftRights, type ScreenOrg } from "./drafts.ts";
 import { analyticsStatus, summariesFor, type AnalyticsStatus, type ArticleSummary } from "./portal-data.ts";
@@ -26,6 +26,10 @@ export type ResultsScreen = {
   rights: DraftRights;
   /** The newest proof saved; null before the first is worked out. */
   proof: Proof | null;
+  /** Every page worked on, with what was done to it and what came of it: the latest plan's (Leave alone shows at once), or the proof's. */
+  pages: PageHistory[];
+  /** Pages left alone that have no history: nothing of the plan's went live on them. */
+  leftAlone: string[];
   /** The newest check with counted answers, and whether the proof was worked out before it (Update brings it up to date). */
   newestCheck: string | null;
   stale: boolean;
@@ -51,11 +55,15 @@ export async function loadResults(sql: Sql, slug: string, now = new Date()): Pro
   if (!found) return null;
   const { org, rights, dir } = found;
   const [articles, analytics] = await Promise.all([summariesFor(sql, org.id, dir), analyticsStatus(sql, slug)]);
-  const empty: ResultsScreen = { org, rights, proof: null, newestCheck: null, stale: false, articles, analytics, google: null, visits: null };
+  const empty: ResultsScreen = { org, rights, proof: null, pages: [], leftAlone: [], newestCheck: null, stale: false, articles, analytics, google: null, visits: null };
   if (!hasWorkspace(org.id)) return empty;
   noLinks(dir, "proof");
   noLinks(dir, "checks");
+  noLinks(dir, "plan.json");
+  noLinks(dir, "tracking.yaml");
   const proof = latestProof(dir);
+  const pages = loadPlan(dir)?.pages ?? proof?.pages ?? [];
+  const leftAlone = loadTracking(dir).value.leaveAlone.filter((url) => !pages.some((page) => page.pages.includes(matchKey(url))));
   const index = await reportIndex(dir);
   const newestCheck = index.trend.at(-1)?.id ?? null;
   const report = newestCheck ? await cachedReport(dir, newestCheck, { days: null, assistant: null, topic: null }, now) : null;
@@ -63,6 +71,8 @@ export async function loadResults(sql: Sql, slug: string, now = new Date()): Pro
   return {
     ...empty,
     proof,
+    pages,
+    leftAlone,
     newestCheck,
     stale: Boolean(newestCheck && (!proof || proofCheck(proof) !== newestCheck)),
     google: data?.google ?? null,

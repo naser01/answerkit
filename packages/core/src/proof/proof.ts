@@ -3,6 +3,8 @@ import path from "node:path";
 import { AUDIT_DIR } from "../audit/audit.ts";
 import { fixWatches, watchLine, type FixWatch } from "../fixes/watch.ts";
 import { loadPlan } from "../planning/plan.ts";
+import { pageHistories, storedSearch, type PageHistory } from "../planning/results.ts";
+import { loadTracking } from "../tracking/decisions.ts";
 import { allPublished, recheckStatus, resultOf } from "../publishing/publish.ts";
 import { FileCheckStore } from "../tracking/file-store.ts";
 import type { Mode } from "../surfaces.ts";
@@ -49,6 +51,8 @@ export type Proof = {
   questions: ProofQuestion[];
   rivals: { name: string; before: number | null; after: number }[];
   published: ProofPiece[];
+  /** Each page's history: every change with its figures, where it stands and what's next (planning/results.ts). Missing from proofs saved before there was one. */
+  pages?: PageHistory[];
   audit: { first: ProofAudit; latest: ProofAudit; fixed: string[]; stillOpen: string[]; added: string[] } | null;
   /** Fixes marked done, and what moved in the search data for their pages. */
   fixes: FixWatch[];
@@ -159,6 +163,10 @@ export async function buildProof(workspace: string, now = new Date()): Promise<P
     return { piece: record.piece, title, live: record.live ? { url: record.live.url, date: record.live.date } : null, rechecks, verdict };
   });
 
+  // Every page's history, and the ones we stopped changing.
+  const pages = plan ? pageHistories(workspace, plan.pieces, { now, search: await storedSearch(workspace), leaveAlone: loadTracking(workspace).value.leaveAlone }) : [];
+  for (const page of pages.filter((item) => item.state === "stopped")) didntWork.push(`"${page.title}": ${page.next[0].toLowerCase()}${page.next.slice(1)}`);
+
   // Pieces by status; drafts that stalled.
   const pieces: Record<string, number> = {};
   for (const piece of plan?.pieces ?? []) pieces[piece.status] = (pieces[piece.status] ?? 0) + 1;
@@ -213,6 +221,7 @@ export async function buildProof(workspace: string, now = new Date()): Promise<P
     questions,
     rivals: comparison ? comparison.leaderboard.filter((entry) => !entry.isSelf).slice(0, 5).map((entry) => ({ name: entry.name, before: entry.before, after: entry.now })) : [],
     published,
+    pages,
     audit,
     fixes,
     pieces,

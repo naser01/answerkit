@@ -14,8 +14,15 @@ const timeFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "sh
 export const day = (value: string) => dayFormat.format(new Date(`${value.slice(0, 10)}T12:00:00Z`));
 /** A day as "24 Dec 2026". */
 export const onDate = (value: string) => dateFormat.format(new Date(`${value.slice(0, 10)}T12:00:00Z`));
+/** A sentence of the kit's with its days (2026-12-24) as people write them. */
+export const readable = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (value) => (Number.isNaN(Date.parse(value)) ? value : onDate(value)));
 /** A moment as "23 Dec, 14:05 UTC". */
 export const when = (value: Date | string) => `${timeFormat.format(new Date(value))} UTC`;
+/** A week as "4 to 10 January", or "28 December to 3 January". */
+export function weekWords(from: string, to: string) {
+  const part = (value: string, month: boolean) => new Intl.DateTimeFormat("en-GB", { day: "numeric", ...(month ? { month: "long" as const } : {}), timeZone: "UTC" }).format(new Date(`${value}T12:00:00Z`));
+  return `${part(from, from.slice(0, 7) !== to.slice(0, 7))} to ${part(to, true)}`;
+}
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
 export const today = () => new Date().toISOString().slice(0, 10);
 
@@ -35,7 +42,7 @@ const STATUS: Record<PlanItem["status"], { label: string; tone: Tone }> = {
   review: { label: "Waiting for you", tone: "lime" },
   approved: { label: "Approved", tone: "green" },
   published: { label: "Published", tone: "dark" },
-  dismissed: { label: "Dismissed", tone: "neutral" },
+  dismissed: { label: "Skipped", tone: "neutral" },
 };
 
 export function StatusPill({ status }: { status: PlanItem["status"] }) {

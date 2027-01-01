@@ -5,7 +5,7 @@ import { placeable } from "../tracking/kinds.ts";
 import { searchWanted } from "../tracking/search-states.ts";
 import { nameKey } from "../tracking/mentions.ts";
 import type { Report } from "../tracking/report.ts";
-import type { SearchConsoleData } from "../tracking/search-console.ts";
+import { TOP_ROWS, type SearchConsoleData, type SearchPeriod } from "../tracking/search-console.ts";
 
 /* ---------------------------------------------------------------
    Gaps: where the business is missing from AI answers, turned into a
@@ -210,13 +210,13 @@ export function gapsFromReport(report: Report): Gap[] {
 
 export type SearchOpportunity = {
   fingerprint: string;
-  kind: "near_first_page" | "slipping_page";
+  kind: "near_first_page" | "rarely_clicked" | "slipping_page";
   title: string;
   rationale: string;
   score: number;
   query?: string;
   page?: string;
-  evidence: { range: string; clicks: number; impressions: number; position?: number; before?: number };
+  evidence: { range: string; clicks: number; impressions: number; position?: number; before?: number; earlier?: number };
 };
 
 /* ---------------------------------------------------------------
@@ -263,12 +263,38 @@ export function auditRefreshes(audit: Pick<AuditResult, "order" | "startedAt"> |
 /** The words a refresh's title uses for what the audit found. */
 export const rewriteWords = (id: string) => REWRITE_WORDS[id] ?? id;
 
+/** Shown this often or more with fewer than RARELY of those clicked, on the first page: its title and description are what's wrong. */
+const SHOWN_OFTEN = 200;
+const RARELY = 0.01;
+/** Fewer clicks lost than this could be a quiet week. */
+const CLICKS_LOST = 10;
+
 /**
- * Google Search, from the checks' Search Console data: searches just off
- * the first page (positions 8 to 20 with real impressions), and pages that
- * lost clicks since the previous check's data.
+ * The 28 days before, and the 28 before those, to compare a check's
+ * Search Console pages with. They come with the check; for one from before
+ * they did, the checks on file that end about 28 days earlier stand in.
+ * Never a period that overlaps the one it's compared with: with daily
+ * checks the last check's 28 days are 27 of the same days.
  */
-export function searchOpportunities(now: SearchConsoleData | null, before: SearchConsoleData | null): SearchOpportunity[] {
+export function searchPeriods(now: SearchConsoleData | null, stored: SearchPeriod[] = []): [SearchPeriod | null, SearchPeriod | null] {
+  if (!now) return [null, null];
+  const preceding = (period: SearchPeriod, given?: SearchPeriod) => {
+    if (given) return given;
+    const start = Date.parse(period.range.start);
+    const days = (item: SearchPeriod) => (start - Date.parse(item.range.end)) / 86_400_000;
+    return stored.filter((item) => days(item) >= 1 && days(item) <= 15).sort((a, b) => days(a) - days(b))[0] ?? null;
+  };
+  const before = preceding(now, now.earlier?.[0]);
+  return [before, before ? preceding(before, now.earlier?.[1]) : null];
+}
+
+/**
+ * Google Search, from the check's Search Console data: searches just off
+ * the first page (positions 8 to 20 with real impressions), pages shown
+ * often and clicked rarely, and pages losing clicks: a sharp fall on the 28
+ * days before, or a smaller one in two periods running.
+ */
+export function searchOpportunities(now: SearchConsoleData | null, before: SearchPeriod | null, earlier: SearchPeriod | null = null): SearchOpportunity[] {
   if (!now) return [];
   const range = `${now.range.start} to ${now.range.end}`;
   const out: SearchOpportunity[] = [];
@@ -287,21 +313,37 @@ export function searchOpportunities(now: SearchConsoleData | null, before: Searc
       evidence: { range, clicks: row.clicks, impressions: row.impressions, position: row.position },
     });
   }
-  if (before) {
-    for (const row of before.pages) {
-      const current = now.pages.find((item) => item.key === row.key);
-      const clicks = current?.clicks ?? 0;
-      if (row.clicks < 10 || row.clicks - clicks < 10 || clicks > row.clicks * 0.7) continue;
-      out.push({
-        fingerprint: `page:${row.key}`,
-        kind: "slipping_page",
-        title: `Refresh ${row.key}: it is losing Google clicks`,
-        rationale: `${row.clicks} clicks in the 28 days to ${before.range.end}, ${clicks} in the 28 days to ${now.range.end}.`,
-        score: Math.round(Math.min(85, 40 + (row.clicks - clicks))),
-        page: row.key,
-        evidence: { range, clicks, impressions: current?.impressions ?? 0, before: row.clicks },
-      });
-    }
+  for (const row of now.pages) {
+    if (row.impressions <= SHOWN_OFTEN || row.clicks / row.impressions >= RARELY || row.position >= 8) continue;
+    out.push({
+      fingerprint: `title:${row.key}`,
+      kind: "rarely_clicked",
+      title: `Give ${row.key} a better title: people see it and don't click`,
+      rationale: `Shown ${row.impressions.toLocaleString("en-US")} times in Google and clicked ${row.clicks.toLocaleString("en-US")} time${row.clicks === 1 ? "" : "s"} (${range}), at an average position of ${row.position.toFixed(1)}: its title and description don't win the click.`,
+      score: Math.round(Math.min(75, 40 + row.impressions / 100)),
+      page: row.key,
+      evidence: { range, clicks: row.clicks, impressions: row.impressions, position: row.position },
+    });
+  }
+  // A page missing from a full list had at most as many clicks as the last one on it.
+  const clicksIn = (period: SearchPeriod, url: string) => period.pages.find((item) => item.key === url)?.clicks ?? (period.pages.length >= TOP_ROWS ? Math.min(...period.pages.map((item) => item.clicks)) : 0);
+  for (const row of before?.pages ?? []) {
+    const clicks = clicksIn(now, row.key);
+    const first = earlier?.pages.find((item) => item.key === row.key)?.clicks ?? null;
+    const sharp = row.clicks >= CLICKS_LOST && row.clicks - clicks >= CLICKS_LOST && clicks <= row.clicks * 0.7;
+    // Two falls running, each of a tenth or more: too steady to be chance, though neither is sharp.
+    const steady = first !== null && first - clicks >= CLICKS_LOST && row.clicks <= first * 0.9 && clicks <= row.clicks * 0.9;
+    if (!sharp && !steady) continue;
+    const from = first !== null && steady ? first : row.clicks;
+    out.push({
+      fingerprint: `page:${row.key}`,
+      kind: "slipping_page",
+      title: `Refresh ${row.key}: it is losing Google clicks`,
+      rationale: `${first !== null && steady ? `${first} clicks in the 28 days to ${earlier!.range.end}, ${row.clicks}` : `${row.clicks} clicks`} in the 28 days to ${before!.range.end}, ${clicks} in the 28 days to ${now.range.end}.`,
+      score: Math.round(Math.min(85, 40 + (from - clicks))),
+      page: row.key,
+      evidence: { range, clicks, impressions: now.pages.find((item) => item.key === row.key)?.impressions ?? 0, before: row.clicks, ...(first !== null && steady ? { earlier: first } : {}) },
+    });
   }
   return out;
 }
