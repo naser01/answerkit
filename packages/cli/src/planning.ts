@@ -11,6 +11,8 @@ import {
   loadWorkspace,
   makePlan,
   paceText,
+  PieceError,
+  putBack,
   PIECE_STATUSES,
   PLAN_MARKDOWN,
   PlanChangeError,
@@ -38,7 +40,7 @@ function planOrError(workspace: string) {
   }
 }
 
-export type PlanOptions = { dir?: string; status?: string; date?: string; json?: boolean; add?: string; pace?: string; days?: string; next?: boolean };
+export type PlanOptions = { dir?: string; status?: string; date?: string; json?: boolean; add?: string; pace?: string; days?: string; improvements?: string; next?: boolean; "put-back"?: boolean };
 
 /** The owner's own changes: a topic, the pace, or a piece written next. */
 function steer(workspace: string, change: () => void) {
@@ -46,7 +48,7 @@ function steer(workspace: string, change: () => void) {
   try {
     change();
   } catch (error) {
-    if (error instanceof PlanChangeError) throw new CliError(error.message, 2);
+    if (error instanceof PlanChangeError || error instanceof PieceError) throw new CliError(error.message, 2);
     throw error;
   }
   return 0;
@@ -58,7 +60,7 @@ export async function plan(id: string | undefined, options: PlanOptions, style: 
 
   // A topic of the owner's own.
   if (options.add !== undefined) {
-    if (id || pieceChange || options.pace !== undefined || options.days !== undefined) throw new CliError('--add takes a topic on its own: npx answerkit plan --add "how to choose a bookkeeper"', 2);
+    if (id || pieceChange || options.pace !== undefined || options.days !== undefined || options.improvements !== undefined || options["put-back"]) throw new CliError('--add takes a topic on its own: npx answerkit plan --add "how to choose a bookkeeper"', 2);
     return steer(workspace, () => {
       const { piece, added } = addTopic(workspace, options.add!);
       if (!added) console.log(`Already in the plan: ${style.highlight(piece.id)} ("${piece.title}", ${piece.status}${piece.date ? `, ${piece.date}` : ""}).`);
@@ -67,17 +69,29 @@ export async function plan(id: string | undefined, options: PlanOptions, style: 
   }
 
   // How many pieces a week, and on which days.
-  if (options.pace !== undefined || options.days !== undefined) {
-    if (id || pieceChange) throw new CliError("--pace and --days change the whole plan: npx answerkit plan --pace 3 --days monday,thursday", 2);
+  if (options.pace !== undefined || options.days !== undefined || options.improvements !== undefined) {
+    if (id || pieceChange || options["put-back"]) throw new CliError("--pace and --days change the whole plan: npx answerkit plan --pace 3 --days monday,thursday", 2);
     const perWeek = options.pace === undefined ? undefined : Number(options.pace);
     if (perWeek !== undefined && (!Number.isInteger(perWeek) || perWeek < 0)) throw new CliError("--pace should be a whole number of pieces a week, such as 3.", 2);
+    const improvementsPerWeek = options.improvements === undefined ? undefined : Number(options.improvements);
+    if (improvementsPerWeek !== undefined && (!Number.isInteger(improvementsPerWeek) || improvementsPerWeek < 0)) throw new CliError("--improvements should be a whole number of pages a week, such as 1.", 2);
     return steer(workspace, () => {
-      const { pace } = setPace(workspace, { perWeek, days: options.days?.split(/[\s,]+/) });
+      const { pace } = setPace(workspace, { perWeek, days: options.days?.split(/[\s,]+/), improvementsPerWeek });
       console.log(`${style.highlight("Pace")}: ${paceText(pace)}. Written in answerkit.yaml, and the plan is re-dated.`);
       // The runs write on schedule: write: days; a piece dated another day waits for the next of those.
       const runs = loadWorkspace(workspace).settings.schedule.write;
       const missed = pace.perWeek > 0 ? pace.days.filter((day) => !runs.includes(day)) : [];
       if (missed.length) console.log(style.dim(`  The daily run writes on ${runs.join(", ") || "no day"} (schedule: write:), so a piece dated ${missed.join(" or ")} is written at the next of those. Change write: too to match.`));
+    });
+  }
+
+  // The page as it was before an improvement.
+  if (options["put-back"]) {
+    if (!id) throw new CliError("--put-back takes the improvement to undo: npx answerkit plan <piece> --put-back", 2);
+    if (pieceChange) throw new CliError("--put-back goes on its own.", 2);
+    return steer(workspace, () => {
+      const back = putBack(workspace, id);
+      console.log(`${style.highlight("Ready")}: ${back.id} puts the page back as it was. The daily run sends it, or: npx answerkit publish ${back.id} --to <target>`);
     });
   }
 

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadEnv, useEnvFile } from "../env.ts";
 import { makePlan, planMarkdown } from "../planning/make.ts";
-import { loadPlan, rank, savePlan, schedule, WEEKDAYS, type Piece } from "../planning/plan.ts";
+import { dayShare, loadPlan, rank, savePlan, schedule, WEEKDAYS, type Piece } from "../planning/plan.ts";
 import { buildResearch, sitePages } from "../planning/research.ts";
 import { allPublished, loadPublish, publishPiece, PublishBlocked, recheckStatus, type PublishOptions, type Target } from "../publishing/publish.ts";
 import type { Fetcher } from "../site.ts";
@@ -21,7 +21,7 @@ import { fetchExtras } from "../addons/extras.ts";
 import { appendLog, FILES } from "../workspace/files.ts";
 import { parseLog } from "../workspace/formats.ts";
 import { loadWorkspace, type Workspace } from "../workspace/load.ts";
-import { apiWriter, draftWithApi, pageSuggester, seedProposer, topicPicker, writingWorstCase, type Writer } from "../writing/api-writer.ts";
+import { apiAnalyst, apiWriter, draftWithApi, pageSuggester, seedProposer, topicPicker, writingWorstCase, type Analyst, type Writer } from "../writing/api-writer.ts";
 import { BRAND_FACTS_NEEDED, sourcedFacts } from "../writing/editor.ts";
 import { formatId, loadFormats } from "../writing/formats.ts";
 import { loadTopics, type TopicPicker } from "../planning/topics.ts";
@@ -44,6 +44,7 @@ import { repoTokens } from "../publishing/repo.ts";
 import { offerLine } from "../hosted/offers.ts";
 import { detectColors, makeImages } from "../images/images.ts";
 import { DRAFT_FILE, pieceDir } from "../writing/pieces.ts";
+import { fillResearch, holdImprovement, improvable, improvementInfo, smallWorstCase, writeImprovement } from "../writing/improve.ts";
 import { logWriting, openComments, polishDraft, setPieceStatus, writingMaterial } from "../writing/revise.ts";
 import type { LinkStatus } from "../writing/editor.ts";
 import { loggedSpend } from "./spending.ts";
@@ -58,6 +59,7 @@ import { loggedSpend } from "./spending.ts";
                     one at each of the day's `times`
      writing days   refresh the plan, gather research, write the pieces
                     due (through the API when no agent is present),
+                    improve the live pages due, at their own pace,
                     revise drafts from the owner's comments, and send
                     approved pieces to their targets as drafts
                     (default Monday and Thursday)
@@ -68,7 +70,7 @@ import { loggedSpend } from "./spending.ts";
    --------------------------------------------------------------- */
 
 export type RunStep = {
-  job: "check" | "plan" | "topics" | "research" | "draft" | "revise" | "publish" | "live" | "fix" | "audit" | "llms";
+  job: "check" | "plan" | "topics" | "research" | "draft" | "improve" | "revise" | "publish" | "live" | "fix" | "audit" | "llms";
   piece?: string;
   outcome: "done" | "skipped" | "stopped" | "failed";
   detail: string;
@@ -86,6 +88,8 @@ export type RunOptions = {
   ask?: Asker;
   extract?: Extractor;
   writer?: Writer | null;
+  /** What reads before the writing (the diagnosis of a page, a research pack's outline); null does without. By default a small model, when the writer is the default one too. */
+  analyst?: Analyst | null;
   fetcher?: Fetcher;
   publishFetcher?: typeof fetch;
   /** For tests: topic finding's requests (Google's suggestions, DataForSEO), the seed proposal and the model's pick. */
@@ -143,6 +147,9 @@ export type RunOptions = {
    * Revisions, fixes and sending what's approved go on as usual.
    */
   newPieces?: number;
+  /** The most live pages this run may improve, and how many of those may be rewritten whole (the rest: a title and description, or a summary). */
+  improvements?: number;
+  rewrites?: number;
   /**
    * For a service running the kit for other people's sites: the audit and
    * llms.txt reach a site only on the public internet, on its usual port
@@ -375,6 +382,10 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
     !waitsForFacts(piece);
   const waiting = (loadPlan(workspace)?.pieces ?? []).filter((piece) => piece.kind === "new_page" && (piece.status === "planned" || piece.status === "researched" || piece.status === "writing") && Boolean(piece.date) && piece.date! <= today && !fs.existsSync(draftOf(piece.id)) && waitsForFacts(piece));
   const perDay = Math.min(options.newPieces ?? Infinity, Math.max(1, Math.ceil(loaded.settings.content.perWeek / Math.max(1, loaded.settings.content.days.length))));
+  // Live pages due to be improved, at a pace of their own. Noted before the refresh, which dates them ahead again.
+  const improving = loaded.settings.content.improvementsPerWeek ?? 0;
+  const toImprove = (piece: Piece) => piece.kind === "refresh" && (piece.status === "planned" || piece.status === "researched" || piece.status === "writing");
+  const improveIds = improving > 0 ? rank((loadPlan(workspace)?.pieces ?? []).filter((piece) => toImprove(piece) && Boolean(piece.date) && piece.date! <= today)).sort((a, b) => Number(b.pinned) - Number(a.pinned)).map((piece) => piece.id) : [];
   const hadPlan = loadPlan(workspace) !== null;
   // The oldest date first; on one day, a piece the owner pinned there (`plan <piece> --next`) before the rest.
   const dueIds = rank((loadPlan(workspace)?.pieces ?? []).filter(isDue))
@@ -411,6 +422,7 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
     return Math.max(0, Math.min(loaded.settings.caps.perRunUsd - thisRun, loaded.settings.caps.perMonthUsd - checksThisMonth - loggedSpend(workspace, since)));
   };
   const worst = writer ? writingWorstCase(model) : 0;
+  const analyst = !writer ? null : options.analyst !== undefined ? options.analyst : options.writer === undefined ? apiAnalyst() : null;
 
   // Topics that don't run out: with fewer than two weeks of new pages left, a round of topic finding adds more.
   // Google's suggestions and Search Console are free; the writing model picks (rules do without a key);
@@ -493,6 +505,16 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
       break;
     }
     const current = loadPlan(workspace)!.pieces.find((item) => item.id === piece.id)!;
+    // The pack's outline, and what each cited page covers and misses: an agent's job, done here when there's none.
+    if (analyst && worst + smallWorstCase(model) <= cap()) {
+      try {
+        const material = materialFor(current);
+        const readUsd = await fillResearch(workspace, analyst, current, material.facts, material.format, now);
+        if (readUsd) steps.push({ job: "research", piece: piece.id, outcome: "done", detail: "the outline and what each cited page covers and misses are written", spentUsd: readUsd });
+      } catch (error) {
+        steps.push({ job: "research", piece: piece.id, outcome: "failed", detail: `the pack's outline wasn't written (${(error as Error).message}): the draft goes on without it`, spentUsd: 0 });
+      }
+    }
     options.onProgress?.({ job: "draft", piece: piece.id });
     let written;
     try {
@@ -525,6 +547,54 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
     });
   }
 
+  // Live pages due to be improved. One that can't be today (its text isn't in its HTML, say) gives its place to the next by rank.
+  let improvements = improveIds.length ? Math.min(options.improvements ?? Infinity, dayShare(improving, loaded.settings.content.days)) : 0;
+  let rewritesLeft = options.rewrites ?? Infinity;
+  if (improvements > 0 && !writer) {
+    steps.push({ job: "improve", piece: improveIds[0], outcome: "skipped", detail: model === "none" ? "writer_model is none: it waits for the agent" : "no agent and no OpenAI or OpenRouter key to write with: it waits for the agent", spentUsd: 0 });
+  } else if (improvements > 0) {
+    const open = loadPlan(workspace)!.pieces.filter(toImprove);
+    const queue = [...improveIds, ...rank(open).map((piece) => piece.id).filter((id) => !improveIds.includes(id))];
+    let tries = improvements * 4;
+    for (const id of queue) {
+      if (improvements <= 0 || tries <= 0) break;
+      const current = loadPlan(workspace)!;
+      const piece = current.pieces.find((item) => item.id === id);
+      if (!piece || !toImprove(piece) || !improvable(workspace, piece, current, now)) continue;
+      tries--;
+      options.onProgress?.({ job: "improve", piece: id });
+      const before = piece.status === "writing" ? "researched" : piece.status;
+      setPieceStatus(workspace, id, "writing", now, brand);
+      let made;
+      try {
+        made = await writeImprovement({ workspace, loaded, writer: writer!, analyst, model, rewritesLeft, report, pages, material: materialFor, worst, cap, fetcher: options.pageFetcher ?? options.fetcher, checkLink: options.checkLink, now }, { ...piece, status: "writing" });
+      } catch (error) {
+        setPieceStatus(workspace, id, before, now, brand);
+        steps.push({ job: "improve", piece: id, outcome: "failed", detail: (error as Error).message, spentUsd: 0 });
+        continue;
+      }
+      if (made.outcome !== "written") {
+        setPieceStatus(workspace, id, before, now, brand);
+        steps.push({ job: "improve", piece: id, outcome: made.outcome === "waits" ? "skipped" : "stopped", detail: made.detail, spentUsd: made.spentUsd });
+        if (made.outcome === "stopped") break;
+        holdImprovement(workspace, id, made.detail, now);
+        continue;
+      }
+      improvements--;
+      if (made.kind === "rewrite") rewritesLeft--;
+      // A page the kit made has its cover and charts drawn again from the new text; any other keeps its own pictures.
+      const pictures = loaded.settings.images;
+      if (improvementInfo(workspace, id)?.from === "piece" && (pictures.covers !== "none" || pictures.charts)) {
+        try {
+          const colors = pictures.colors.length ? pictures.colors : loaded.profile.site ? await detectColors(workspace, loaded.profile.site, options.fetcher ?? fetchPage) : [];
+          makeImages(workspace, id, { brand, colors, covers: pictures.covers === "svg", charts: pictures.charts });
+        } catch {}
+      }
+      setPieceStatus(workspace, id, made.passes ? "review" : "writing", now, brand);
+      steps.push({ job: "improve", piece: id, outcome: made.passes ? "done" : "stopped", detail: made.detail, spentUsd: made.spentUsd });
+    }
+  }
+
   // Drafts with the owner's open comments: revised to answer them.
   for (const piece of loadPlan(workspace)!.pieces.filter((item) => (item.status === "review" || item.status === "writing") && fs.existsSync(path.join(pieceDir(workspace, item.id), DRAFT_FILE)))) {
     const comments = openComments(workspace, piece.id);
@@ -546,8 +616,9 @@ async function runWriting(workspace: string, loaded: Workspace, options: RunOpti
       if (sent[target]) continue;
       options.onProgress?.({ job: "publish", piece: piece.id });
       try {
-        await publishPiece(workspace, piece.id, target, { ...options.publish, push: true, fetcher: options.publishFetcher, now });
-        steps.push({ job: "publish", piece: piece.id, outcome: "done", detail: `sent to ${target} as a draft`, spentUsd: 0 });
+        const { result } = await publishPiece(workspace, piece.id, target, { ...options.publish, push: true, fetcher: options.publishFetcher, now });
+        const change = result.way === "document" ? `${target === "document" ? "a document" : `${target} can't hold this change, so it's a document`} with the steps: ${String(result.file)}` : result.way === "live" ? `live on ${target}` : `waiting on ${target}; the page stays as it is until it's applied there`;
+        steps.push({ job: "publish", piece: piece.id, outcome: "done", detail: result.way ? change : `sent to ${target} as a draft`, spentUsd: 0 });
       } catch (error) {
         const detail = error instanceof PublishBlocked ? error.reasons.join("; ") : (error as Error).message;
         steps.push({ job: "publish", piece: piece.id, outcome: error instanceof PublishBlocked ? "skipped" : "failed", detail: `${target}: ${detail}`, spentUsd: 0 });

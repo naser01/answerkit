@@ -13,6 +13,39 @@ version, and so does the kit (`kit.md`).
   and the filters for free checks and trials are gone too, unless the
   server lets strangers sign up.
 - The README shows the portal.
+- Live pages are improved with no agent there. With `content:
+  improvements_per_week:` (`plan --improvements 2`), the daily run takes the
+  refreshes the plan is due, at a pace of their own beside the articles. It
+  reads the page, writes down what it lacks against the pages AI cites, the
+  facts and its format's guide, then changes its title and description,
+  adds a summary, or rewrites it, with a few lines on what changed and why.
+  A page whose text lacks nothing isn't rewritten, and a rewrite keeps the
+  page's length, sections, pictures and figures.
+  The same editor checks it, and it waits for the owner. A workspace
+  without the setting works as before.
+- An approved improvement never takes the page down: it's a pull request
+  that changes the page's own file, an autosave in WordPress, a staged
+  version in Webflow, or a document with steps where the site can't hold a
+  change safely (a page builder, a form in the text). `improvements_live:
+  true` puts it live at once on WordPress and Webflow. `plan <piece>
+  --put-back` puts back the version before.
+- A question a published page didn't settle no longer blocks it: four weeks
+  after the page went live, the plan asks for an improvement of that page.
+- A new page's research pack gets its outline, and what each cited page
+  covers and misses, before the run writes it. The writer is told the
+  site's own pages from the last crawl.
+- The portal shows an improvement as the old page beside the new one, with
+  what changed, why, and what was wrong before. Approve it, ask for
+  changes or skip it; an approved one can be put back as it was. Settings →
+  Content has how many pages are improved a week, and whether an approved
+  one goes live by itself (off unless you turn it on).
+- A plan's limits say how many of a month's improvements may be whole
+  rewrites.
+
+- The editor no longer refuses a draft for saying what a "Never claim" line
+  itself allows ("free trial", under "never that it's free (it has a free
+  trial)"), for denying the claim ("without tracking visitors": now
+  something to look at), or for counting ("the first page").
 
 ## 0.12.0
 

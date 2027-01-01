@@ -10,6 +10,7 @@ import {
   DRAFT_FILE,
   figureHtml,
   imageMarkdown,
+  improvementInfo,
   isPrivateAddress,
   loadPlan,
   loadPublish,
@@ -116,7 +117,7 @@ export type ApiListItem = Pick<ApiArticle, "slug" | "title" | "metaTitle" | "des
 
 type Kept = Record<string, { hash: string; piece: string; added: string; changed: string }>;
 
-type Built = { piece: Piece; article: Omit<ApiArticle, "published" | "modified">; hash: string; images: OutgoingImage[] };
+type Built = { piece: Piece; /** The article itself, when `piece` is an improvement of it: the day it went live is its own. */ first?: string; article: Omit<ApiArticle, "published" | "modified">; hash: string; images: OutgoingImage[] };
 
 const SERVED: Piece["status"][] = ["approved", "published"];
 
@@ -199,8 +200,8 @@ async function buildArticle(dir: string, piece: Piece, slug: string, options: { 
  * The brand's articles as the API gives them: approved pieces (and those
  * since published) that are new pages, newest first. Two with the same
  * address name: the newer. An approved refresh of a page the API gives
- * (its page is at that article's address) takes that article's place,
- * keeping its name.
+ * (its page is at that article's address, or it was written from that
+ * article) takes that article's place, keeping its name.
  */
 export async function apiArticles(dir: string, options: { images?: string; address?: string | null; only?: string } = {}) {
   const plan = loadPlan(dir);
@@ -221,18 +222,24 @@ export async function apiArticles(dir: string, options: { images?: string; addre
     const slug = slugOf(piece);
     if (slug && !chosen.has(slug)) chosen.set(slug, piece);
   }
-  if (settings.address) {
-    const at = new Map([...chosen.keys()].map((slug) => [normalised(articleAddressFor(settings.address!, slug, slug)), slug]));
-    for (const piece of served.filter((item) => item.kind === "refresh" && item.page)) {
-      const slug = at.get(normalised(piece.page!));
-      if (slug && piece.updatedAt > chosen.get(slug)!.updatedAt) chosen.set(slug, piece);
-    }
+  const at = settings.address ? new Map([...chosen.keys()].map((slug) => [normalised(articleAddressFor(settings.address!, slug, slug)), slug])) : null;
+  const first = new Map([...chosen].map(([slug, piece]) => [piece.id, slug]));
+  // The article an improvement was written from, or that one's own: back to the page's first article.
+  const origin = (piece: Piece, steps = 0): string | undefined => {
+    const source = improvementInfo(dir, piece.id)?.source;
+    const from = source ? plan.pieces.find((item) => item.id === source) : undefined;
+    return !from || steps > 20 ? undefined : first.get(from.id) ?? origin(from, steps + 1);
+  };
+  for (const piece of served.filter((item) => item.kind === "refresh" && item.page)) {
+    const slug = at?.get(normalised(piece.page!)) ?? origin(piece);
+    if (slug && piece.updatedAt > chosen.get(slug)!.updatedAt) chosen.set(slug, piece);
   }
   const out: Built[] = [];
   for (const [slug, piece] of chosen) {
     if (options.only !== undefined && slug !== options.only) continue;
     const built = await buildArticle(dir, piece, slug, settings);
-    if (built) out.push(built);
+    const original = built && piece.kind === "refresh" ? [...first].find(([, name]) => name === slug)?.[0] : undefined;
+    if (built) out.push(original ? { ...built, first: original } : built);
   }
   return out;
 }
@@ -240,7 +247,7 @@ export async function apiArticles(dir: string, options: { images?: string; addre
 /** The dates the site shows: live on the site, else first given by the API; changed when its text last did. */
 function dated(dir: string, built: Built, kept: Kept, today: string): ApiArticle {
   const before = kept[built.article.slug];
-  const live = loadPublish(dir, built.piece.id)?.live?.date ?? null;
+  const live = loadPublish(dir, built.first ?? built.piece.id)?.live?.date ?? null;
   const published = live ?? before?.added ?? today;
   const modified = before && before.hash === built.hash ? before.changed : today;
   const article: ApiArticle = { ...built.article, published, modified: modified < published ? published : modified };

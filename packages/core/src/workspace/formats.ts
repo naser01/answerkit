@@ -36,8 +36,13 @@ export type Settings = {
   };
   /** Google Search Console property, such as sc-domain:example.com (optional). */
   searchConsole: string | null;
-  /** The content plan's pace: pieces of writing a week, and the days they're planned for. */
-  content: { perWeek: number; days: string[] };
+  /**
+   * The content plan's pace: pieces of writing a week, and the days they're planned for.
+   * `improvementsPerWeek`: existing pages improved a week, on a pace of their own (missing: the runs
+   * improve none, and they share the articles' days, as before there was such a setting).
+   * `improvementsLive`: an approved improvement goes live on WordPress or Webflow at once, not as a waiting change.
+   */
+  content: { perWeek: number; days: string[]; improvementsPerWeek?: number; improvementsLive?: boolean };
   /** Where approved pieces go as drafts. Credentials live in .env. */
   publish: {
     /** format "html": a static page at <content_dir, default public>/<slug>/index.html, for sites without a Markdown blog. */
@@ -372,7 +377,7 @@ export function parseSettings(text: string): Parsed<Settings> {
   }
 
   reader.known.add("content");
-  const content = { ...DEFAULT_SETTINGS.content, days: [...DEFAULT_SETTINGS.content.days] };
+  const content: Settings["content"] = { ...DEFAULT_SETTINGS.content, days: [...DEFAULT_SETTINGS.content.days] };
   const rawContent = obj.content;
   if (rawContent !== undefined && rawContent !== null) {
     if (typeof rawContent !== "object" || Array.isArray(rawContent)) {
@@ -380,6 +385,13 @@ export function parseSettings(text: string): Parsed<Settings> {
     } else {
       const contentReader = new Reader(rawContent as Bag, "content: ", issues);
       content.perWeek = contentReader.number("per_week", content.perWeek, { min: 0, max: 21, integer: true });
+      if ((rawContent as Bag).improvements_per_week !== undefined) content.improvementsPerWeek = contentReader.number("improvements_per_week", 0, { min: 0, max: 21, integer: true });
+      const live = (rawContent as Bag).improvements_live;
+      contentReader.known.add("improvements_live");
+      if (live !== undefined && live !== null) {
+        if (typeof live === "boolean") content.improvementsLive = live;
+        else contentReader.problem("`improvements_live` should be true or false.", "true puts an approved improvement live on WordPress or Webflow at once; false leaves it there as a change to publish.");
+      }
       const rawDays = (rawContent as Bag).days;
       const days = (typeof rawDays === "string" ? [rawDays] : contentReader.list("days")).map((day) => day.toLowerCase()).flatMap((day) => (day === "daily" ? WEEKDAY_NAMES : [day]));
       contentReader.known.add("days");

@@ -623,3 +623,98 @@ a.rowTitle:hover {
 .hunk {
   color: var(--color-ink-muted);
 }
+
+/* ---------- An improvement: the old page beside the new ---------- */
+
+.compareNote {
+  font-size: 13.5px;
+  color: var(--color-ink-muted);
+}
+
+.compare {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 1rem;
+}
+
+.side {
+  min-width: 0;
+  padding: 1.25rem;
+  border: 1px solid rgb(10 10 11 / 0.08);
+  border-radius: 12px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+
+.sideOld {
+  background: var(--color-porcelain);
+}
+
+@media (min-width: 760px) {
+  .compare {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.sideHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 13px;
+}
+
+.search {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0.9rem 0 1.25rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid rgb(10 10 11 / 0.08);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.search dt {
+  color: var(--color-ink-muted);
+  font-size: 12.5px;
+}
+
+.search dd {
+  margin: 0 0 0.5rem;
+}
+
+.block {
+  margin-top: 0.9rem;
+}
+
+.block > div {
+  margin-top: 0;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.blockNew,
+.blockGone {
+  padding-left: 0.75rem;
+  border-left: 3px solid #2f8f4e;
+}
+
+.blockGone {
+  border-left-color: #c0564c;
+}
+
+.changeList {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.1rem;
+  list-style: disc;
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+.diagnosis {
+  display: grid;
+  gap: 0.9rem;
+}
+

@@ -5,12 +5,14 @@ import { CHECK_FILES, FileCheckStore } from "../tracking/file-store.ts";
 import { stillWaiting } from "../tracking/store.ts";
 import { buildReport, countedRows, type Report } from "../tracking/report.ts";
 import type { SearchConsoleData } from "../tracking/search-console.ts";
+import type { Settings } from "../workspace/formats.ts";
 import { loadWorkspace } from "../workspace/load.ts";
 import { latestAudit } from "../audit/audit.ts";
 import { loadView } from "../tracking/view.ts";
 import { auditRefreshes, changedFacts, gapsFromReport, placementsFromGaps, searchesForPlan, searchOpportunities, withPlacements } from "./gaps.ts";
 import { loadPlan, rank, refreshPlan, savePlan, schedule, WEEKDAYS, type Pace, type Piece, type Plan, type PieceStatus } from "./plan.ts";
 import { sitePages, type OwnPage } from "./research.ts";
+import { livePieces } from "../writing/pieces.ts";
 
 /**
  * `answerkit plan`: the content plan from everything the workspace knows:
@@ -40,6 +42,12 @@ export async function latestEvidence(workspace: string) {
     }
   }
   return { report, searchNow: search[0] ?? null, searchBefore: search[1] ?? null };
+}
+
+/** The pace in answerkit.yaml, as the plan keeps it. */
+export function paceOf(settings: Settings): Pace {
+  const { perWeek, days, improvementsPerWeek } = settings.content;
+  return { perWeek, days, ...(improvementsPerWeek === undefined ? {} : { improvementsPerWeek }) };
 }
 
 /** Learned pages that still state a changed fact. */
@@ -83,8 +91,9 @@ export async function makePlan(workspace: string, options: { now?: Date } = {}) 
       audit: auditRefreshes(latestAudit(workspace)?.result ?? null),
       searches: tracked ? searchesForPlan(tracked.dashboard.searches.rows, brandWords) : [],
       names: [loaded.profile.name, ...loaded.profile.aliases, ...loaded.competitors.flatMap((competitor) => [competitor.name, ...competitor.aliases])],
+      live: livePieces(workspace),
     },
-    { pace: loaded.settings.content, check: report?.check.id ?? previous?.basedOn.check ?? null, facts: current, now: options.now },
+    { pace: paceOf(loaded.settings), check: report?.check.id ?? previous?.basedOn.check ?? null, facts: current, now: options.now },
   );
   savePlan(workspace, result.plan, planMarkdown(result.plan, loaded.profile.name || "your business", options.now));
   return { ...result, report };
@@ -117,7 +126,7 @@ const list = (items: string[]) => new Intl.ListFormat("en", { style: "long", typ
 
 export function paceText(pace: Pace) {
   const days = pace.days.filter((day) => WEEKDAYS.includes(day)).map((day) => day[0].toUpperCase() + day.slice(1));
-  return `${pace.perWeek} piece${pace.perWeek === 1 ? "" : "s"} of writing a week, on ${list(days)}; placement briefs one a week`;
+  return `${pace.perWeek} piece${pace.perWeek === 1 ? "" : "s"} of writing a week, on ${list(days)}${pace.improvementsPerWeek === undefined ? "" : `; ${pace.improvementsPerWeek || "no"} improvement${pace.improvementsPerWeek === 1 ? "" : "s"} of pages you have a week`}; placement briefs one a week`;
 }
 
 export function planMarkdown(plan: Plan, brand: string, now = new Date()): string {

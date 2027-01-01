@@ -7,12 +7,12 @@ import { loadPieceScreen } from "@/hosted/drafts.ts";
 import { asViewer, requireViewer } from "@/lib/server/auth";
 
 /* One piece: its draft (or an earlier version, ?v=2;
-   ?tab=changes, research), the editor's check, the comments and the
+   ?tab=compare, changes, research), the editor's check, the comments and the
    decision. The piece is looked up in the workspace of the brand the
    database returned, so another brand's piece is never found here. */
 
 const versionFrom = (value: string | string[] | undefined) => (typeof value === "string" && /^\d{1,4}$/.test(value) ? Number(value) : null);
-const tabFrom = (value: string | string[] | undefined): DraftTab => (value === "changes" || value === "research" ? value : "article");
+const tabFrom = (value: string | string[] | undefined): DraftTab | undefined => (value === "article" || value === "compare" || value === "changes" || value === "research" ? value : undefined);
 
 const load = cache(async (slug: string, piece: string, version: number | null) => {
   const viewer = await requireViewer(`/portal/${slug}/content/${piece}`);

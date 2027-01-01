@@ -106,6 +106,10 @@ function PlanForm({ plan, preview }: { plan: PlanSetting; preview: boolean }) {
           <input className={styles.input} name="improvements_month" type="number" min={0} max={200} defaultValue={limits.improvementsPerMonth ?? ""} />
         </label>
         <label className={styles.field}>
+          Of them, full rewrites (default {defaults.rewritesPerMonth})
+          <input className={styles.input} name="rewrites_month" type="number" min={0} max={200} defaultValue={limits.rewritesPerMonth ?? ""} />
+        </label>
+        <label className={styles.field}>
           Answers a month (default {defaults.answersPerMonth?.toLocaleString("en")})
           <input className={styles.input} name="answers_month" type="number" min={1} max={200000} defaultValue={limits.answersPerMonth ?? ""} />
         </label>

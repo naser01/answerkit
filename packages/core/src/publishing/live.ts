@@ -8,6 +8,7 @@ import { sitemapUrls, type Fetcher } from "../site.ts";
 import { localDay } from "../tracking/run.ts";
 import { loadWorkspace } from "../workspace/load.ts";
 import { parseDraft, sentences } from "../writing/draft.ts";
+import { changedText, improvementInfo, pageBefore } from "../writing/improve.ts";
 import { DRAFT_FILE, pieceDir } from "../writing/pieces.ts";
 import { wordPressCaller } from "./cms.ts";
 import { markdownToHtml } from "./markdown.ts";
@@ -200,6 +201,65 @@ export async function checkLivePage(url: string, params: { site: string; article
       ? `live at ${page.url}`
       : `${page.url} has the article's title in its HTML but not its words: they're added in the visitor's browser, so AI crawlers read none of it. Have the site put the article in the page's HTML (made on the server or when the site is built)`,
   };
+}
+
+/* ---------- An improvement: is the page the new version yet? ---------- */
+
+/** Whether a live page shows an improvement: words it has that the page before it didn't. Null when nothing tells the two apart. */
+export function improvementInPage(workspace: string, id: string, html: string): boolean | null {
+  const info = improvementInfo(workspace, id);
+  if (!info) return null;
+  const draft = fs.readFileSync(path.join(pieceDir(workspace, id), DRAFT_FILE), "utf8");
+  const before = pageBefore(workspace, id);
+  const old = parseDraft(before);
+  const made = parseDraft(draft);
+  const words = pageWords(html);
+  if (info.kind === "title" || info.kind === "summary") {
+    if (info.kind === "summary") {
+      const added = wordsOf(parseDraft(changedText(info, draft)).body.replace(/^#.*$/m, "")).trim().split(" ").slice(0, 12).join(" ");
+      return added ? words.includes(` ${added} `) : null;
+    }
+    // A site's template may add its name or cut a long title: the start of it is enough, or the new description.
+    const part = (text: unknown) => wordsOf(String(text ?? "")).trim().split(" ").slice(0, 5).join(" ");
+    const title = part(made.meta.title);
+    const description = part(made.meta.description);
+    const described = [...html.matchAll(/<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi)].filter((match) => /\b(?:name|property)\s*=\s*["']?(?:og:)?description\b/i.test(match[0])).map((match) => wordsOf(match[0].match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i)?.slice(1).find(Boolean) ?? ""));
+    const titleNew = title && title !== part(old.meta.title);
+    const descriptionNew = description && description !== part(old.meta.description);
+    if (!titleNew && !descriptionNew) return null;
+    return Boolean((titleNew && pageNames(html).some((name) => name.includes(` ${title} `))) || (descriptionNew && described.some((text) => text.includes(` ${description} `))));
+  }
+  const lines = (draft: typeof made) =>
+    sentences(draft.blocks)
+      .filter((sentence) => sentence.block.kind !== "table")
+      .map((sentence) => wordsOf(sentence.text).trim().split(" ").slice(0, 7).join(" "))
+      .filter((line) => line.split(" ").length >= 5);
+  const only = (these: string[], other: string) => these.filter((line) => !wordsOf(other.replace(/[*_`]/g, "")).includes(` ${line} `));
+  const found = (these: string[]) => {
+    const sampled = these.filter((_, index) => index % Math.max(1, Math.floor(these.length / 10)) === 0);
+    return sampled.filter((line) => words.includes(` ${line} `)).length / sampled.length;
+  };
+  const fresh = only(lines(made), old.body);
+  if (fresh.length) return found(fresh) >= 0.5;
+  // Nothing new, only less (a version put back): what was taken out is gone, and the rest is there.
+  const gone = only(lines(old), made.body);
+  if (!gone.length || !lines(made).length) return null;
+  return found(gone) <= 0.2 && found(lines(made)) >= 0.5;
+}
+
+/** Opens the page an improvement changes and says whether it's the new version there. */
+async function checkImproved(workspace: string, id: string, url: string, params: { site: string; fetcher?: Fetcher }): Promise<PageCheck> {
+  const fail = (note: string): PageCheck => ({ shows: false, readable: false, url, note });
+  if (!params.site || !onSite(url, params.site)) return fail(`${url} isn't on the site in profile.yaml`);
+  let page: { url: string; html: string };
+  try {
+    page = await (params.fetcher ?? fetchPage)(url);
+  } catch (error) {
+    return fail(`${url} didn't open (${(error as Error).message})`);
+  }
+  const shown = improvementInPage(workspace, id, page.html);
+  if (shown === null) return fail("the new version can't be told from the one before by its words: say when it's live");
+  return shown ? { shows: true, readable: true, url, note: `the new version is live at ${url}` } : fail(`${url} still shows the version before`);
 }
 
 /* ---------- Asking where it went ---------- */
@@ -486,15 +546,21 @@ export async function findLive(workspace: string, options: FindLiveOptions = {})
   const since = now.getTime() - LOOK_DAYS * 86_400_000;
   const wanted = (id: string) => !options.pieces || options.pieces.includes(id);
   const records = allPublished(workspace);
+  // An approved improvement changes a page whose address is known: that page is looked at, wherever the change went.
+  const improving = new Set(plan.pieces.filter((piece) => piece.kind === "refresh" && improvementInfo(workspace, piece.id)).map((piece) => piece.id));
+  const changes = plan.pieces
+    .filter((piece) => improving.has(piece.id) && piece.status === "approved" && wanted(piece.id) && Date.parse(piece.updatedAt) >= since)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, MAX_PIECES);
   const sent: { record: PublishRecord | null; piece: string; at: string }[] = records
-    .filter((record) => !record.live && wanted(record.piece))
+    .filter((record) => !record.live && wanted(record.piece) && !improving.has(record.piece))
     .filter((record) => plan.pieces.some((piece) => piece.id === record.piece && piece.status !== "dismissed"))
     .filter((record) => SOURCES.some((source) => record.targets[source] && Date.parse(record.targets[source]!.at) >= since))
     .map((record) => ({ record, piece: record.piece, at: lastSent(record) }));
   const pattern = options.articleAddress?.includes("{slug}") ? options.articleAddress : null;
   const atAddress: typeof sent = pattern
     ? plan.pieces
-        .filter((piece) => piece.status === "approved" && wanted(piece.id) && Date.parse(piece.updatedAt) >= since)
+        .filter((piece) => piece.status === "approved" && !improving.has(piece.id) && wanted(piece.id) && Date.parse(piece.updatedAt) >= since)
         .map((piece) => ({ piece: piece.id, at: piece.updatedAt, record: records.find((record) => record.piece === piece.id) ?? null }))
         .filter((item) => !item.record?.live && !SOURCES.some((source) => item.record?.targets[source]))
     : [];
@@ -502,6 +568,16 @@ export async function findLive(workspace: string, options: FindLiveOptions = {})
   const pending = [...sent, ...atAddress].sort((a, b) => b.at.localeCompare(a.at)).slice(0, MAX_PIECES);
   const findings: LiveFinding[] = [];
   const late = () => Boolean(options.until && Date.now() >= options.until.getTime());
+  for (const { id } of changes) {
+    if (late()) break;
+    const url = improvementInfo(workspace, id)!.page;
+    const check = await checkImproved(workspace, id, url, { site, fetcher: options.fetcher });
+    if (check.shows) {
+      findings.push(await recordLive(workspace, id, check, { date: localDay(now), now, apiFetcher: options.apiFetcher }));
+      continue;
+    }
+    findings.push({ piece: id, outcome: "waiting", url: null, note: check.note, changed: keep(records.find((record) => record.piece === id) ?? null, { outcome: "waiting", url: null, note: check.note }, workspace, now) });
+  }
   for (const { record: kept, piece: id } of pending) {
     if (late()) break;
     let article: Article;
@@ -597,8 +673,14 @@ export async function confirmLive(workspace: string, id: string, url: string, op
   const piece = loadPlan(workspace)?.pieces.find((item) => item.id === id);
   if (!piece) throw new PublishError(`There's no piece called ${id} in the plan.`);
   if (piece.status !== "approved" && piece.status !== "published") throw new PublishError("Only an approved piece can be live.");
-  const article = articleOf(workspace, id);
   const site = loadWorkspace(workspace).profile.site;
+  const improves = improvementInfo(workspace, id);
+  if (improves) {
+    const check = await checkImproved(workspace, id, url.trim() || improves.page, { site, fetcher: options.fetcher });
+    if (!check.shows) throw new PublishError(check.note);
+    return recordLive(workspace, id, check, { date: options.date ?? localDay(now), now, apiFetcher: options.apiFetcher });
+  }
+  const article = articleOf(workspace, id);
   const check = await checkLivePage(url.trim(), { site, article, fetcher: options.fetcher ?? fetchPage });
   if (!check.shows) throw new PublishError(check.note);
   return recordLive(workspace, id, check, { date: options.date ?? localDay(now), now, apiFetcher: options.apiFetcher });

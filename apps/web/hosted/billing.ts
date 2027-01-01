@@ -189,7 +189,7 @@ export type PlanSettingInput = {
 };
 
 // Every field the owner can change in Admin → Plans (cited pages and the report's period were missing, so changes to them were dropped).
-const LIMIT_FIELDS = ["questions", "assistants", "answersPerQuestion", "checks", "perWeek", "fixes", "crawlPages", "citedPages", "reportDays", "sites", "places", "competitors", "answersPerMonth", "articlesPerMonth", "improvementsPerMonth", "caps"] as const;
+const LIMIT_FIELDS = ["questions", "assistants", "answersPerQuestion", "checks", "perWeek", "fixes", "crawlPages", "citedPages", "reportDays", "sites", "places", "competitors", "answersPerMonth", "articlesPerMonth", "improvementsPerMonth", "rewritesPerMonth", "caps"] as const;
 
 /** The fields of `limits` that differ from the defaults, or null when none do. */
 export function limitOverrides(limits: Limits, defaults: Limits): Partial<Limits> | null {

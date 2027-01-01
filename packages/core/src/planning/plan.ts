@@ -54,7 +54,8 @@ export type Piece = {
   research: string | null;
 };
 
-export type Pace = { perWeek: number; days: string[] };
+/** `improvementsPerWeek`: pages improved a week, in a lane of their own; missing, they share the articles' days (as before there was such a setting). */
+export type Pace = { perWeek: number; days: string[]; improvementsPerWeek?: number };
 export const DEFAULT_PACE: Pace = { perWeek: 2, days: ["monday", "thursday"] };
 export const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
@@ -99,6 +100,8 @@ export type PlanInputs = {
   searches?: AssistantSearch[];
   /** Brand names as their owners write them (the business's, its competitors', and their other spellings), for titles. */
   names?: string[];
+  /** Where each published piece is live, and since when: a question still open after that is improved there (see `nextRound`). */
+  live?: { piece: string; url: string; date: string }[];
 };
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, (character) => `\\${character}`);
@@ -293,6 +296,44 @@ export function uniqueId(title: string, taken: Set<string>) {
   return id;
 }
 
+/* ---------- Rounds: the same page again ---------- */
+
+/** A page isn't changed again sooner than this after it went live: its first re-checks need the time. */
+export const ROUND_DAYS = 28;
+const ROUND = / \(round (\d+)\)$/;
+/** Which round of work on its question or page a piece is: 1 for the first. */
+export const roundOf = (piece: Pick<Piece, "fingerprint">) => Number(piece.fingerprint.match(ROUND)?.[1] ?? 1);
+
+/**
+ * What the evidence asks for, when a published piece already answered it:
+ * an improvement of that page, as a piece of its own (the next round),
+ * once the page has been live for ROUND_DAYS. While a round is open, the
+ * evidence keeps updating that round.
+ */
+export function nextRound<T extends Candidate>(item: T, old: Piece[], live: NonNullable<PlanInputs["live"]>, today: string): Candidate {
+  const rounds = old.filter((piece) => piece.fingerprint.replace(ROUND, "") === item.fingerprint).sort((a, b) => roundOf(b) - roundOf(a));
+  const last = rounds[0];
+  // A researched topic stays on file once it's written: it isn't a sign that its page needs more work.
+  if (!last || item.kind === "placement" || item.source === "keyword") return item;
+  const home = rounds.flatMap((piece) => live.filter((entry) => entry.piece === piece.id))[0];
+  const open = last.status !== "published";
+  if (open && roundOf(last) === 1) return item;
+  if (!home || (!open && Date.parse(today) - Date.parse(home.date) < ROUND_DAYS * 86_400_000)) return item;
+  const round = open ? roundOf(last) : roundOf(last) + 1;
+  const first = rounds.at(-1)!;
+  return {
+    ...item,
+    fingerprint: `${item.fingerprint} (round ${round})`,
+    kind: "refresh",
+    title: `Improve “${first.title.replace(/^Improve “(.*)”$/, "$1")}”`,
+    targetQuestions: item.targetQuestions.length ? item.targetQuestions : first.targetQuestions,
+    format: first.format,
+    reason: `${item.reason} The page for it has been live since ${home.date}: improve that page instead of writing another.`,
+    page: home.url,
+    evidence: { ...item.evidence, improves: first.id, round },
+  };
+}
+
 const STARTED: PieceStatus[] = ["researched", "writing", "review", "approved", "published", "dismissed"];
 /** A piece the evidence doesn't decide: started, pinned to a date, or one the owner added. */
 const keeps = (piece: Piece) => STARTED.includes(piece.status) || piece.pinned || piece.source === "owner";
@@ -313,7 +354,8 @@ export function refreshPlan(
   const stamp = now.toISOString();
   const old = previous?.pieces ?? [];
   const taken = new Set(old.map((piece) => piece.id));
-  const found = candidates(inputs);
+  // With a pace for improvements, a question a published page didn't settle comes back as work on that page.
+  const found = options.pace.improvementsPerWeek === undefined ? candidates(inputs) : candidates(inputs).map((item) => nextRound(item, old, inputs.live ?? [], localDay(now)));
   const fingerprints = new Set(found.map((item) => item.fingerprint));
 
   const added: Piece[] = [];
@@ -335,7 +377,7 @@ export function refreshPlan(
   for (const item of found) {
     if (old.some((piece) => piece.fingerprint === item.fingerprint)) continue;
     // Never two pages on one topic: a keyword topic that repeats a piece already in the plan is left out.
-    if ((item.source === "keyword" || item.source === "ai-search") && sameTopicAs(item.targetQuestions[0]?.text ?? item.title, pieces.filter((piece) => piece.status !== "dismissed").flatMap((piece) => [piece.title, ...piece.targetQuestions.map((question) => question.text)]))) continue;
+    if ((item.source === "keyword" || item.source === "ai-search") && roundOf(item) === 1 && sameTopicAs(item.targetQuestions[0]?.text ?? item.title, pieces.filter((piece) => piece.status !== "dismissed").flatMap((piece) => [piece.title, ...piece.targetQuestions.map((question) => question.text)]))) continue;
     const piece: Piece = { id: uniqueId(item.title, taken), ...item, status: "planned", date: null, pinned: false, addedAt: stamp, updatedAt: stamp, research: null };
     added.push(piece);
     pieces.push(piece);
@@ -355,8 +397,8 @@ export function refreshPlan(
 /* ---------- The calendar ---------- */
 
 const KIND_ORDER: Record<PieceKind, number> = { new_page: 0, refresh: 1, placement: 2 };
-/** Pieces of writing per day at most, so a week's work isn't all on one day. */
-const perDay = (pace: Pace) => Math.max(1, Math.ceil(pace.perWeek / Math.max(1, pace.days.length)));
+/** Pieces per day at most, so a week's work isn't all on one day. */
+export const dayShare = (perWeek: number, days: string[]) => Math.max(1, Math.ceil(perWeek / Math.max(1, days.length)));
 
 /** The Monday of a date's week, as YYYY-MM-DD. */
 export function weekOf(day: string) {
@@ -373,21 +415,28 @@ export function rank(pieces: Piece[]) {
  * Dates every open piece. Pieces in progress, approved or pinned keep
  * their dates and use up their week's room; the rest are placed by rank on
  * the owner's writing days from tomorrow, at most `perWeek` pieces of
- * writing a week. Placement briefs are outreach, not writing: one a week,
- * on the week's first writing day.
+ * writing a week. Improvements of existing pages have days of their own
+ * when the pace says how many a week (`improvementsPerWeek`), so one never
+ * takes an article's. Placement briefs are outreach, not writing: one a
+ * week, on the week's first writing day.
  */
 export function schedule(pieces: Piece[], pace: Pace, now = new Date()): Piece[] {
   const days = pace.days.filter((day) => WEEKDAYS.includes(day));
   const open = (piece: Piece) => piece.status !== "published" && piece.status !== "dismissed";
   const fixed = (piece: Piece) => piece.pinned || piece.status === "writing" || piece.status === "review" || piece.status === "approved";
-  const writing = new Map<string, number>();
-  const writingByDay = new Map<string, number>();
+  const own = pace.improvementsPerWeek !== undefined;
+  const improves = (piece: Piece) => own && piece.kind === "refresh";
+  const lanes = { writing: new Map<string, number>(), improving: new Map<string, number>() };
+  const byDay = { writing: new Map<string, number>(), improving: new Map<string, number>() };
   const outreach = new Map<string, number>();
+  const add = (counts: Map<string, number>, key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
   for (const piece of pieces) {
     if (!open(piece) || !fixed(piece) || !piece.date) continue;
-    const lane = piece.kind === "placement" ? outreach : writing;
-    lane.set(weekOf(piece.date), (lane.get(weekOf(piece.date)) ?? 0) + 1);
-    if (piece.kind !== "placement") writingByDay.set(piece.date, (writingByDay.get(piece.date) ?? 0) + 1);
+    if (piece.kind === "placement") add(outreach, weekOf(piece.date));
+    else {
+      add(lanes[improves(piece) ? "improving" : "writing"], weekOf(piece.date));
+      add(byDay[improves(piece) ? "improving" : "writing"], piece.date);
+    }
   }
 
   const slots = function* () {
@@ -401,20 +450,24 @@ export function schedule(pieces: Piece[], pace: Pace, now = new Date()): Piece[]
 
   const dated = new Map<string, string | null>();
   const toPlace = rank(pieces.filter((piece) => open(piece) && !fixed(piece)));
-  const writingQueue = toPlace.filter((piece) => piece.kind !== "placement");
   const outreachQueue = toPlace.filter((piece) => piece.kind === "placement");
-  if (days.length && pace.perWeek > 0) {
+  const place = (lane: "writing" | "improving", queue: Piece[], perWeek: number) => {
+    if (perWeek <= 0) return;
     let next = 0;
     for (const day of slots()) {
-      if (next >= writingQueue.length) break;
+      if (next >= queue.length) break;
       const week = weekOf(day);
-      while (next < writingQueue.length && (writing.get(week) ?? 0) < pace.perWeek && (writingByDay.get(day) ?? 0) < perDay(pace)) {
-        dated.set(writingQueue[next++].id, day);
-        writing.set(week, (writing.get(week) ?? 0) + 1);
-        writingByDay.set(day, (writingByDay.get(day) ?? 0) + 1);
+      while (next < queue.length && (lanes[lane].get(week) ?? 0) < perWeek && (byDay[lane].get(day) ?? 0) < dayShare(perWeek, pace.days)) {
+        dated.set(queue[next++].id, day);
+        add(lanes[lane], week);
+        add(byDay[lane], day);
       }
     }
-    next = 0;
+  };
+  if (days.length) place("improving", toPlace.filter(improves), pace.improvementsPerWeek ?? 0);
+  if (days.length && pace.perWeek > 0) {
+    place("writing", toPlace.filter((piece) => piece.kind !== "placement" && !improves(piece)), pace.perWeek);
+    let next = 0;
     for (const day of slots()) {
       if (next >= outreachQueue.length) break;
       const week = weekOf(day);

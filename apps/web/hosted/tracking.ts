@@ -351,7 +351,7 @@ export async function sendDraftEmails(
   options: { now?: Date; send?: Sender } = {},
 ): Promise<DraftEmails> {
   const now = options.now ?? new Date();
-  const written = [...new Set(steps.filter((step) => (step.job === "draft" || step.job === "revise") && step.outcome === "done" && step.piece).map((step) => step.piece!))];
+  const written = [...new Set(steps.filter((step) => (step.job === "draft" || step.job === "improve" || step.job === "revise") && step.outcome === "done" && step.piece).map((step) => step.piece!))];
   if (!written.length) return { sent: 0, pieces: [], skipped: "no new draft" };
   if (!hasWorkspace(organizationId)) return { sent: 0, pieces: [], skipped: "no workspace" };
   const plan = loadPlan(workspaceDir(organizationId));
@@ -365,6 +365,11 @@ export async function sendDraftEmails(
   if (!people.length) return { sent: 0, pieces: ready.map((piece) => piece.id), skipped: "no client admin takes them" };
   const revisedOnly = ready.every((piece) => steps.some((step) => step.job === "revise" && step.piece === piece.id && step.outcome === "done"));
   const one = ready.length === 1;
+  // All of them changes to pages the site has: said as that, since those pages are live.
+  const improves = ready.every((piece) => piece.kind === "refresh");
+  const mixed = !improves && ready.some((piece) => piece.kind === "refresh");
+  const what = improves ? "improvement" : "draft";
+  const newOne = improves ? "an improvement to a page" : "a new draft";
   const named = ready.slice(0, 3).map((piece) => `“${piece.title}”`);
   const more = ready.length - named.length;
   const link = siteLink(one ? `/portal/${org.slug}/content/${ready[0].id}` : `/portal/${org.slug}/content?tab=review`);
@@ -380,15 +385,17 @@ export async function sendDraftEmails(
         organizationId,
         email: {
           to: person.email,
-          subject: one ? `${org.name}: ${revisedOnly ? "your revised draft" : "a new draft"} is ready for you` : `${org.name}: ${ready.length} drafts are ready for you`,
-          heading: one ? (revisedOnly ? "Your revised draft is ready" : "A new draft is ready for you") : `${ready.length} drafts are ready for you`,
+          subject: one ? `${org.name}: ${revisedOnly ? `your revised ${what}` : newOne} is ready for you` : `${org.name}: ${ready.length} ${what}s are ready for you`,
+          heading: one ? (revisedOnly ? `Your revised ${what} is ready` : `${newOne[0].toUpperCase()}${newOne.slice(1)} is ready for you`) : `${ready.length} ${what}s are ready for you`,
           paragraphs: [
             one
               ? `${named[0]} ${revisedOnly ? "answers your comments and" : ""} passed our editor's check.`.replace(/\s+/g, " ")
               : `${named.join(", ")}${more ? ` and ${more} more` : ""} passed our editor's check.`,
-            "Read it, then approve it or ask for changes. Nothing goes to your site until you approve it, and then only as a draft.",
+            improves
+              ? "See the page as it is beside the page as it would be, and why. Then approve it, ask for changes or skip it: the page on your site stays as it is until you approve."
+              : `Read it, then approve it or ask for changes. Nothing goes to your site until you approve it, and then only as a draft${mixed ? " (or, for a page you already have, as a change to it)" : ""}.`,
           ],
-          button: { label: one ? "Read the draft" : "Read the drafts", url: link },
+          button: { label: one ? (improves ? "See the change" : "Read the draft") : improves ? "See the changes" : "Read the drafts", url: link },
           footer: `You get this as an admin of ${org.name} on ${instance.name}. Choose your emails in Settings → Notifications: ${siteLink(`/portal/${org.slug}/settings/notifications`)}`,
         },
       },

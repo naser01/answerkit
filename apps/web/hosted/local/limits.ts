@@ -30,6 +30,7 @@ export function localLimits(dir: string): Limits {
     answersPerMonth: settings.caps.answersPerMonth ?? null,
     articlesPerMonth: null,
     improvementsPerMonth: null,
+    rewritesPerMonth: null,
     caps: { perRunUsd: settings.caps.perRunUsd, perMonthUsd: settings.caps.perMonthUsd },
     writerModel: settings.schedule.writerModel,
   };

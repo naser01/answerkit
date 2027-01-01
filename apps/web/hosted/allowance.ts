@@ -1,10 +1,10 @@
 import { planWords, sellsPlans } from "./selling.ts";
-import { loadFixes, loadWorkspace, FILES } from "@answerkit/core";
+import { improvementsWritten, loadFixes, loadWorkspace, FILES } from "@answerkit/core";
 import { withRetry, type Sql } from "./lib/db.ts";
 import { DraftRefused, noLinks } from "./drafts.ts";
-import { limitsFor, sitePace, type Limits } from "./plans.ts";
+import { improvementPace, limitsFor, sitePace, type Limits } from "./plans.ts";
 import { monthUse } from "./report-cache.ts";
-import { articlesSince, improvementsSince } from "./usage.ts";
+import { articlesSince, improvementsSince, openImprovements } from "./usage.ts";
 import { hasWorkspace, workspaceDir, type PlanKey } from "./workspaces.ts";
 
 /* ---------------------------------------------------------------
@@ -23,12 +23,17 @@ import { hasWorkspace, workspaceDir, type PlanKey } from "./workspaces.ts";
    - Answers: the kit's own ceiling (answers_per_month), lowered by what
      the other sites used.
    - Articles: a run may write only what's left (the kit's newPieces).
-   - Improvements: no fix is prepared once the month's are made or
-     waiting for someone to make them. Only the ones made are "used".
+   - Improvements: no fix is prepared and no page is improved once the
+     month's are made or waiting for someone to make or approve them.
+     Only the ones made are "used". A page due to be improved goes before
+     the day's fix when there's room for one of them.
+   - Rewrites: of the improvements, how many may be whole rewrites.
+     Counted when they're written, whatever becomes of them: each has
+     been paid for by then.
    - Money: the monthly cap, lowered by what the other sites spent.
    --------------------------------------------------------------- */
 
-export type SiteUse = { id: string; pays: boolean; /** Not paused: a paused site asks nothing, so it holds none of the plan's questions. */ runs: boolean; questions: number; answers: number; articles: number; improvements: number; waitingFixes: number; spentUsd: number };
+export type SiteUse = { id: string; pays: boolean; /** Not paused: a paused site asks nothing, so it holds none of the plan's questions. */ runs: boolean; questions: number; answers: number; articles: number; improvements: number; waitingFixes: number; /** Written improvements nobody has approved yet: they hold their room. */ waitingImprovements: number; /** Existing pages in its plan still to be improved. */ toImprove: number; /** Whole rewrites written. */ rewrites: number; spentUsd: number };
 
 export type Allowance = {
   limits: Limits;
@@ -47,10 +52,11 @@ function activeQuestions(dir: string) {
 }
 
 async function useOf(id: string, pays: boolean, runs: boolean, since: Date, now: Date): Promise<SiteUse> {
-  if (!hasWorkspace(id)) return { id, pays, runs, questions: 0, answers: 0, articles: 0, improvements: 0, waitingFixes: 0, spentUsd: 0 };
+  if (!hasWorkspace(id)) return { id, pays, runs, questions: 0, answers: 0, articles: 0, improvements: 0, waitingFixes: 0, waitingImprovements: 0, toImprove: 0, rewrites: 0, spentUsd: 0 };
   const dir = workspaceDir(id);
   for (const file of ["checks", "plan.json", "content", "fixes", "log.jsonl"]) noLinks(dir, file);
   const month = await monthUse(dir, now);
+  const open = openImprovements(dir);
   return {
     id,
     pays,
@@ -60,6 +66,9 @@ async function useOf(id: string, pays: boolean, runs: boolean, since: Date, now:
     articles: articlesSince(dir, since),
     improvements: improvementsSince(dir, since).total,
     waitingFixes: loadFixes(dir).fixes.filter((fix) => fix.status === "sent").length,
+    waitingImprovements: open.waiting,
+    toImprove: open.planned,
+    rewrites: improvementsWritten(dir, since).rewrite,
     spentUsd: month.spent.total,
   };
 }
@@ -101,7 +110,14 @@ export async function askedElsewhere(sql: Sql, organizationId: string) {
   return rows.reduce((sum, row) => sum + (hasWorkspace(row.organization_id as string) ? activeQuestions(workspaceDir(row.organization_id as string)) : 0), 0);
 }
 
-export type RunAllowance = { limits: Limits; newPieces: number | undefined; fixes: boolean };
+export type RunAllowance = {
+  limits: Limits;
+  newPieces: number | undefined;
+  fixes: boolean;
+  /** Existing pages the run may improve, and how many of them may be rewritten whole; undefined: no number. */
+  improvements: number | undefined;
+  rewrites: number | undefined;
+};
 
 /** The limits a run on this site keeps to: the plan's, less what its other sites used. */
 export function runAllowance(allowance: Allowance, organizationId: string): RunAllowance {
@@ -109,19 +125,26 @@ export function runAllowance(allowance: Allowance, organizationId: string): RunA
   const at = Math.max(0, sites.findIndex((site) => site.id === organizationId));
   const others = sites.filter((site) => site.id !== organizationId);
   const before = sites.slice(0, at).reduce((sum, site) => sum + site.questions, 0);
-  const waiting = sites.reduce((sum, site) => sum + site.waitingFixes, 0);
+  const running = Math.max(1, sites.filter((site) => site.runs).length);
+  const waiting = sites.reduce((sum, site) => sum + site.waitingFixes + site.waitingImprovements, 0);
+  const room = limits.improvementsPerMonth === null ? null : Math.max(0, limits.improvementsPerMonth - used.improvements - waiting);
+  // The day's fix takes one too: a page due to be improved goes first when only one is left.
+  const due = (sites[at]?.toImprove ?? 0) > 0;
   const total = (field: "answers" | "spentUsd") => others.reduce((sum, site) => sum + site[field], 0);
   const perMonthUsd = Math.max(0, Math.round((limits.caps.perMonthUsd - total("spentUsd")) * 100) / 100);
   return {
     limits: {
       ...limits,
       questions: Math.max(0, limits.questions - before),
-      perWeek: sitePace(limits, Math.max(1, sites.filter((site) => site.runs).length)),
+      perWeek: sitePace(limits, running),
+      improvementsPerWeek: improvementPace(limits, undefined, running),
       answersPerMonth: limits.answersPerMonth === null ? null : Math.max(0, limits.answersPerMonth - total("answers")),
       caps: { perRunUsd: Math.min(limits.caps.perRunUsd, perMonthUsd), perMonthUsd },
     },
     newPieces: limits.articlesPerMonth === null ? undefined : Math.max(0, limits.articlesPerMonth - used.articles),
-    fixes: limits.improvementsPerMonth === null || used.improvements + waiting < limits.improvementsPerMonth,
+    fixes: room === null || room > (due ? 1 : 0),
+    improvements: room === null ? undefined : room > 1 ? room - 1 : room,
+    rewrites: limits.rewritesPerMonth === null ? undefined : Math.max(0, limits.rewritesPerMonth - sites.reduce((sum, site) => sum + site.rewrites, 0)),
   };
 }
 

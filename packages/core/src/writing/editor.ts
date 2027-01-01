@@ -45,6 +45,12 @@ export type EditorInput = {
   otherDrafts?: { id: string; text: string }[];
   /** Addresses on the site known to exist (learned pages, the latest audit). */
   knownPages?: string[];
+  /**
+   * An improvement of a live page: the page as it is now. What it already says is the owner's, so a claim kept from it
+   * is a warning, not a failure; `small`: only what changed is given, so the whole page's checks don't apply;
+   * `stale`: what the facts no longer say, which must be gone.
+   */
+  improves?: { before: string; small: boolean; stale: string[] };
   voice?: VoiceStats | null;
   openComments?: number;
   /** Checks a link's status; omit to work offline. */
@@ -64,6 +70,10 @@ const CLAIM_PATTERNS = [
 const YEAR = /\b(?:19|20)\d{2}\b/g;
 const SUPERLATIVE = /\b(the best|#1|number one|no\.? ?1|leading|the only|the first|fastest|cheapest|most (?:popular|trusted|affordable|advanced|reliable)|award[- ]winning|guaranteed?|guarantees|unmatched|unrivall?ed|world-class|industry-leading)\b/i;
 const NOT_SUPERLATIVE = /\b(best for|best if|best when|best way|best fit|best suited|best option for)\b/i;
+/** "The first page", "the only reason": counting, not boasting. */
+const COUNTING = /\bthe (?:first|only) (?:page|step|case|time|visit|session|screen|row|column|line|sentence|paragraph|reason|thing|part|question|one|two|three|few|day|week|month|year)s?\b/gi;
+/** A sentence that says the business does not do something. */
+const DENIES = /\b(?:without(?! (?:a )?(?:doubt|question))|never|neither|not(?! (?:just|only|merely))|no(?! (?:doubt|question|other|one)))\b|n['’]t\b/i;
 const FIRST_PERSON = /\b(we|we're|we've|we'll|our|ours|us)\b|(?:^|\s)(نحن|لدينا|خدماتنا|عملاؤنا)(?:\s|$)/i;
 const MARKED = /\[(to confirm|unknown)[^\]]*\]/i;
 
@@ -92,6 +102,25 @@ function customerNames(sentence: string): string[] {
   return names.filter((name) => !/^(The|Our|We|And|Many|Some|Teams|Studios|Agencies|Companies|Brands)$/.test(name));
 }
 
+/**
+ * A sentence without the phrases that are true of the business though a
+ * "never claim" line shares their words: "never that it's free (it has a
+ * free trial)" leaves "a free trial" to be said. A phrase is two words in
+ * a row that the line's own brackets or a fact holds, and that the line
+ * itself, outside its brackets, doesn't.
+ */
+function withoutAllowed(sentence: string, rule: string, facts: string) {
+  const words = (text: string) => text.toLowerCase().normalize("NFKD").match(/[\p{L}\p{N}]+/gu) ?? [];
+  const pairs = (text: string) => {
+    const all = words(text);
+    return new Set(all.slice(1).map((word, index) => `${all[index]} ${word}`).filter((pair) => pair.split(" ").every((word) => keywords(word).length)));
+  };
+  const forbidden = pairs(rule.replace(/\([^)]*\)/g, " | "));
+  const allowed = new Set([...(rule.match(/\([^)]*\)/g) ?? []), ...facts.split("\n")].flatMap((text) => [...pairs(text)]).filter((pair) => !forbidden.has(pair)));
+  const all = words(sentence);
+  return all.filter((word, index) => !allowed.has(`${all[index - 1]} ${word}`) && !allowed.has(`${word} ${all[index + 1]}`)).join(" ");
+}
+
 const normaliseText = (text: string) => text.toLowerCase().replace(/[“”"'‘’]/g, "").replace(/\s+/g, " ").trim();
 
 function checkClaims(draft: Draft, input: EditorInput): { check: EditorCheck; toConfirm: EditorCheck } {
@@ -112,6 +141,11 @@ function checkClaims(draft: Draft, input: EditorInput): { check: EditorCheck; to
   const fails: EditorCheck["details"] = [];
   const warns: EditorCheck["details"] = [];
   const marked: EditorCheck["details"] = [];
+  // Kept from the live page: the owner's own words, to be looked at, not a claim this draft makes up.
+  const standing = input.improves ? normaliseText(plain(input.improves.before)) : "";
+  const stale = new Set((input.improves?.stale ?? []).map(normaliseMarker));
+  const stood = new Set(input.improves ? claimMarkers(plain(input.improves.before), true).map(normaliseMarker) : []);
+  const kept = (marker: string) => stood.has(normaliseMarker(marker)) && !stale.has(normaliseMarker(marker));
   for (const sentence of sentences(draft.blocks)) {
     if (MARKED.test(sentence.text)) {
       marked.push({ line: sentence.line, text: sentence.text });
@@ -125,7 +159,11 @@ function checkClaims(draft: Draft, input: EditorInput): { check: EditorCheck; to
     for (const marker of markers) {
       const facts = index.get(normaliseMarker(marker)) ?? [];
       if (own) {
-        if (!facts.length) {
+        if (stale.has(normaliseMarker(marker))) {
+          fails.push({ line: sentence.line, text: `"${marker}" is what the page said before the fact base changed: ${sentence.text}` });
+        } else if (!facts.length && kept(marker)) {
+          warns.push({ line: sentence.line, text: `"${marker}" was already on the page but isn't in the fact base: check it's still true.` });
+        } else if (!facts.length) {
           const money = /^[$€£¥₹]|\d\s?(usd|eur|gbp|aed|sar|dollar|euro|pound)/i.test(marker) && moneyFacts.length;
           fails.push({
             line: sentence.line,
@@ -139,24 +177,31 @@ function checkClaims(draft: Draft, input: EditorInput): { check: EditorCheck; to
       }
     }
     if (own) {
-      const superlative = sentence.text.match(SUPERLATIVE);
+      const superlative = sentence.text.replace(COUNTING, "").match(SUPERLATIVE);
       if (superlative && !NOT_SUPERLATIVE.test(sentence.text) && !factText.includes(superlative[1].toLowerCase())) {
-        fails.push({ line: sentence.line, text: `"${superlative[1]}" is a claim the fact base doesn't support: ${sentence.text}` });
+        (standing.includes(superlative[1].toLowerCase()) ? warns : fails).push({ line: sentence.line, text: `"${superlative[1]}" is a claim the fact base doesn't support: ${sentence.text}` });
       }
       for (const rule of never) {
         const terms = keywords(rule.text);
-        const hits = terms.filter((term) => keywords(sentence.text).includes(term)).length;
-        if (terms.length && hits >= Math.max(1, Math.ceil(terms.length * 0.6))) {
-          fails.push({ line: sentence.line, text: `makes a claim facts.md says never to make ("${rule.text}", line ${rule.line}): ${sentence.text}` });
+        const said = keywords(withoutAllowed(sentence.text, rule.text, real.map((fact) => fact.text).join("\n")));
+        const hits = terms.filter((term) => said.includes(term)).length;
+        // What's in the line's brackets is what's true: a sentence made only of that isn't the claim.
+        const core = keywords(rule.text.replace(/\([^)]*\)/g, " ")).filter((term) => !textNames(term, brand) && !keywords([brand.name ?? "", ...brand.aliases].join(" ")).includes(term));
+        if (terms.length && (!core.length || core.some((term) => said.includes(term))) && hits >= Math.max(1, Math.ceil(terms.length * 0.6))) {
+          // "Without tracking visitors" isn't the claim that it tracks them: for a person to look at.
+          const before = sentence.text.slice(0, sentence.text.search(DENIES) + 1);
+          const denied = before && !DENIES.test(rule.text) && !keywords(before).some((word) => terms.includes(word) && !textNames(word, brand));
+          if (denied) warns.push({ line: sentence.line, text: `seems to say the opposite of what facts.md says never to claim ("${rule.text}", line ${rule.line}): check it reads that way: ${sentence.text}` });
+          else fails.push({ line: sentence.line, text: `makes a claim facts.md says never to make ("${rule.text}", line ${rule.line}): ${sentence.text}` });
         }
       }
     }
     for (const name of customerNames(sentence.text)) {
-      if (factText.includes(name.toLowerCase()) || (!own && sourced)) continue;
+      if (factText.includes(name.toLowerCase()) || standing.includes(name.toLowerCase()) || (!own && sourced)) continue;
       (own || /^(used|trusted|loved|chosen) by/i.test(sentence.text) ? fails : warns).push({ line: sentence.line, text: `names "${name}" as a customer or user, which the fact base doesn't: ${sentence.text}` });
     }
     for (const match of sentence.raw.matchAll(/[“"]([^”"]{25,})[”"]/g)) {
-      if (match[1].split(/\s+/).length < 6 || factText.includes(normaliseText(match[1])) || sourced) continue;
+      if (match[1].split(/\s+/).length < 6 || factText.includes(normaliseText(match[1])) || standing.includes(normaliseText(match[1])) || sourced) continue;
       fails.push({ line: sentence.line, text: `a quote the fact base doesn't hold and no source backs: "${match[1].slice(0, 80)}"` });
     }
   }
@@ -258,6 +303,8 @@ const result = (id: string, title: string, fails: EditorCheck["details"], warns:
 
 export async function runEditor(input: EditorInput): Promise<Scorecard> {
   const mode = input.mode ?? "draft";
+  // A small improvement gives only what it changes: the checks on a whole page don't apply to it.
+  const whole = mode === "draft" && !input.improves?.small;
   const draft = parseDraft(input.text);
   const meta = draft.meta;
   const bodyText = draft.blocks.filter((block) => block.kind !== "code").map((block) => block.text).join("\n");
@@ -278,11 +325,13 @@ export async function runEditor(input: EditorInput): Promise<Scorecard> {
     const description = typeof meta.description === "string" ? meta.description.trim() : "";
     if (!description) warns.push({ line: 1, text: "no `description`" });
     else if (description.length < 110 || description.length > 165) warns.push({ line: 1, text: `the description is ${description.length} characters; aim for 110 to 165` });
-    if (!meta.slug) warns.push({ line: 1, text: "no `slug` (the page's address)" });
+    if (input.improves) {
+      // The page keeps the address it has.
+    } else if (!meta.slug) warns.push({ line: 1, text: "no `slug` (the page's address)" });
     else if (!/^\/?[a-z0-9][a-z0-9/-]*$/.test(String(meta.slug))) fails.push({ line: 1, text: `the slug "${meta.slug}" should be lowercase letters, digits, hyphens and slashes` });
     if (!meta.target_questions?.length && !input.piece?.targetQuestions.length) warns.push({ line: 1, text: "no `target_questions`" });
     const images = Array.isArray(meta.images) ? meta.images : [];
-    if (!images.length) warns.push({ line: 1, text: "no image suggestions (`images` with description and alt)" });
+    if (!images.length && !input.improves) warns.push({ line: 1, text: "no image suggestions (`images` with description and alt)" });
     images.forEach((image, index) => {
       if (!image?.alt) fails.push({ line: 1, text: `image ${index + 1} has no alt text` });
     });
@@ -302,15 +351,15 @@ export async function runEditor(input: EditorInput): Promise<Scorecard> {
   }
 
   // Structure: one main heading, the format's parts.
-  if (mode === "draft") {
+  if (whole) {
     const fails: EditorCheck["details"] = [];
     const warns: EditorCheck["details"] = [];
     const h1 = draft.blocks.filter((block) => block.kind === "heading" && block.level === 1);
     if (h1.length !== 1) fails.push({ line: h1[1]?.line ?? draft.bodyLine, text: h1.length ? `${h1.length} main headings (#); use one` : "no main heading (# ...)" });
-    if (!format) warns.push({ line: 1, text: `the format "${meta.format ?? input.piece?.format ?? "none"}" isn't one the editor knows; checked as an answer page` });
+    if (!format && !input.improves) warns.push({ line: 1, text: `the format "${meta.format ?? input.piece?.format ?? "none"}" isn't one the editor knows; checked as an answer page` });
     for (const requirement of format?.requires ?? []) {
       const missing = checkRequirement(requirement, draft.blocks);
-      if (missing) fails.push({ text: `a ${format!.name} needs ${missing}` });
+      if (missing) (input.improves ? warns : fails).push({ text: `a ${format!.name} needs ${missing}` });
     }
     const sections = draft.blocks.filter((block) => block.kind === "heading" && block.level === 2).length;
     if ((format?.words[0] ?? 600) >= 800 && sections < 3) warns.push({ text: `${sections} sections (##); headings that follow the buyer's sub-questions help readers and assistants` });
@@ -318,7 +367,7 @@ export async function runEditor(input: EditorInput): Promise<Scorecard> {
   }
 
   // The opening answers the question.
-  if (mode === "draft") {
+  if (whole) {
     const warns: EditorCheck["details"] = [];
     const h1 = draft.blocks.findIndex((block) => block.kind === "heading" && block.level === 1);
     const opening = draft.blocks.slice(h1 + 1).find((block) => block.kind !== "heading" && block.kind !== "code");
@@ -346,10 +395,10 @@ export async function runEditor(input: EditorInput): Promise<Scorecard> {
   const claims = checkClaims(draft, input);
   checks.push(claims.check, claims.toConfirm);
 
-  if (mode === "draft" && format?.compares && input.profile.name) checks.push(checkBrandPresented(draft, input, format));
+  if (whole && format?.compares && input.profile.name) checks.push(checkBrandPresented(draft, input, format));
 
   // Repeating the business's own pages, or another draft. A change to an existing page repeats it by design.
-  if (mode === "draft") {
+  if (whole) {
     const fails: EditorCheck["details"] = [];
     const warns: EditorCheck["details"] = [];
     const mine = shingles(bodyText);
@@ -364,6 +413,24 @@ export async function runEditor(input: EditorInput): Promise<Scorecard> {
     checks.push(result("overlap", "Not a copy of a page or draft you have", fails, warns));
   }
 
+  // An improvement keeps what the page already carries: its pictures, its links, its length.
+  if (whole && input.improves) {
+    const before = parseDraft(input.improves.before);
+    const pictures = (text: string) => [...text.matchAll(/!\[[^\]]*\]\(\s*<?([^)\s>]+)/g)].map((match) => match[1]);
+    // The same address with the site's name in it or without.
+    const bare = (url: string) => url.replace(/^https?:\/\/[^/]+(?=\/)/i, "");
+    const now = new Set(pictures(draft.body).map(bare));
+    const fails = pictures(before.body).filter((src, index, all) => all.indexOf(src) === index && !now.has(bare(src))).map((src) => ({ text: `the page's picture ${src} is gone: keep its line, ![...](${src})` }));
+    const links = new Set(linksOf(draft.blocks).map((link) => bare(link.url)));
+    // A link to one of the page's own sections (its table of contents) goes with the section.
+    const lostLinks = [...new Set(linksOf(before.blocks).map((link) => link.url))].filter((url) => !links.has(bare(url)) && !(url.includes("#") && (url.startsWith("#") || pathOf(url) === pathOf(String(before.meta.slug ?? "")))));
+    const warns: EditorCheck["details"] = [];
+    if (lostLinks.length) warns.push({ text: `${lostLinks.length} of the page's links ${lostLinks.length === 1 ? "is" : "are"} gone: ${lostLinks.slice(0, 4).join(", ")}${lostLinks.length > 4 ? " and more" : ""}` });
+    const was = wordCount(before.blocks.filter((block) => block.kind !== "code").map((block) => block.text).join("\n"));
+    if (was >= 200 && words < was * 0.6) fails.push({ text: `${words} words, where the page has ${was}: an improvement keeps what the page already covers` });
+    checks.push(result("kept", "Keeps what the page already has", fails, warns));
+  }
+
   // Links: they work; the page links to the business's own pages and to its sources.
   {
     const fails: EditorCheck["details"] = [];
@@ -371,9 +438,11 @@ export async function runEditor(input: EditorInput): Promise<Scorecard> {
     const links = linksOf(draft.blocks).filter((link) => !/^(mailto:|tel:|#)/i.test(link.url));
     const internal = links.filter((link) => isOwnUrl(link.url, input.profile));
     const known = new Set((input.knownPages ?? []).map((url) => pathOf(url)));
-    if (mode === "draft" && !internal.length) warns.push({ text: "no links to your own pages; link the pages a reader should go to next" });
+    // A link the live page already has is the owner's, and isn't news.
+    const standing = new Set(input.improves ? linksOf(parseDraft(input.improves.before).blocks).map((link) => pathOf(link.url)) : []);
+    if (whole && !internal.length) warns.push({ text: "no links to your own pages; link the pages a reader should go to next" });
     for (const link of internal) {
-      if (known.size && !known.has(pathOf(link.url)) && !input.checkLink) warns.push({ line: link.line, text: `${link.url} isn't among the pages read from your site; check it exists` });
+      if (known.size && !known.has(pathOf(link.url)) && !standing.has(pathOf(link.url)) && !input.checkLink) warns.push({ line: link.line, text: `${link.url} isn't among the pages read from your site; check it exists` });
     }
     if (input.checkLink) {
       const site = input.profile.site ? new URL(input.profile.site) : null;
@@ -393,7 +462,7 @@ export async function runEditor(input: EditorInput): Promise<Scorecard> {
   }
 
   // Structured data.
-  if (mode === "draft" || meta.schema) {
+  if ((mode === "draft" && !input.improves) || (meta.schema && !input.improves?.small)) {
     const fails: EditorCheck["details"] = [];
     const warns: EditorCheck["details"] = [];
     if (meta.schema === undefined || meta.schema === null || meta.schema === "") {
@@ -426,8 +495,8 @@ export async function runEditor(input: EditorInput): Promise<Scorecard> {
     checks.push(result("cliches", "No filler or AI clichés", [], warns));
   }
 
-  // Length for the format.
-  if (mode === "draft") {
+  // Length for the format (an improvement's is the page's own, checked above).
+  if (whole && !input.improves) {
     const [least, most] = format?.words ?? [600, 1500];
     const fails = words < least * 0.4 ? [{ text: `${words} words; a ${format?.name ?? "page"} needs about ${least} to ${most}` }] : [];
     const warns = !fails.length && (words < least * 0.7 || words > most * 1.3) ? [{ text: `${words} words; a ${format?.name ?? "page"} is usually ${least} to ${most}` }] : [];

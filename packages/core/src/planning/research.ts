@@ -261,6 +261,50 @@ export type ResearchInput = {
 const KIND_LABEL = { new_page: "New page", refresh: "Change an existing page", placement: "Placement (outreach)" } as const;
 const quote = (text: string) => text.split("\n").map((line) => `> ${line}`).join("\n");
 
+/** The pages a refresh is measured against: those its evidence names, else those the check's answers cite for its question, else those that rank. */
+function rivalPages(piece: Piece, citations: { url: string; domain: string; title?: string | null }[]) {
+  const evidence = piece.evidence as { pages?: { url: string; title: string | null; domain: string; answers: number }[]; serp?: { url: string; title: string; domain: string }[] };
+  const counted = new Map<string, { url: string; domain: string; title: string | null; answers: number }>();
+  for (const page of evidence.pages ?? []) counted.set(matchKey(page.url), page);
+  if (!counted.size) {
+    for (const page of citations) {
+      const entry = counted.get(matchKey(page.url)) ?? { url: page.url, domain: page.domain, title: page.title ?? null, answers: 0 };
+      entry.answers++;
+      counted.set(matchKey(page.url), entry);
+    }
+  }
+  if (!counted.size) for (const page of evidence.serp ?? []) counted.set(matchKey(page.url), { ...page, answers: 0 });
+  const own = new URL(piece.page!).hostname.replace(/^www\./, "");
+  return [...counted.values()].filter((page) => page.domain.replace(/^www\./, "") !== own).sort((a, b) => b.answers - a.answers).slice(0, MAX_CITED - 1);
+}
+
+/** Whether a pack still has parts only a reader can write: notes on the cited pages, or the outline. */
+export const packUnwritten = (pack: string) => /^- What it covers and misses: _to write_$/m.test(pack) || /^_To write: see the answerkit-plan skill\._$/m.test(pack);
+
+/** The cited pages a pack keeps copies of: each one's address, and the copy's text. */
+export function packPages(workspace: string, pack: string): { url: string; text: string }[] {
+  return [...pack.matchAll(/^- (https?:\/\/\S+)[^\n]*\n(?:- (?!Saved copy)[^\n]*\n)*- Saved copy: (\S+)$/gm)].flatMap((match) => {
+    if (!match[2].startsWith(`${RESEARCH_DIR}/`) || match[2].includes("..")) return [];
+    try {
+      const saved = fs.readFileSync(path.join(workspace, match[2]), "utf8");
+      return [{ url: match[1], text: saved.match(/\n## Text\n\n([\s\S]*)$/)?.[1]?.trim() ?? "" }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** Writes the parts of a pack left for a reader, where they're still empty: a note on each page (by its address), and the outline. */
+export function writePackNotes(pack: string, notes: { url: string; note: string }[], outline: string) {
+  let text = pack;
+  const line = (value: string) => value.replace(/\s+/g, " ").trim();
+  for (const { url, note } of notes) {
+    if (!line(note)) continue;
+    text = text.replace(new RegExp(`(^- ${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?: [^\\n]*)?\\n(?:- (?!What it covers)[^\\n]*\\n)*- What it covers and misses: )_to write_`, "m"), (_, before: string) => `${before}${line(note)}`);
+  }
+  return outline.trim() ? text.replace("_To write: see the answerkit-plan skill._", () => outline.trim()) : text;
+}
+
 /** Builds content/<piece>/research.md. Returns its path (relative to the workspace) and what it found. */
 export async function buildResearch(input: ResearchInput) {
   const { piece, report } = input;
@@ -303,13 +347,18 @@ export async function buildResearch(input: ResearchInput) {
   }
 
   // The pages AI cites (or, for a refresh, the page to change).
-  const toRead = piece.kind === "refresh" && piece.page ? [{ url: piece.page, domain: new URL(piece.page).hostname, title: null, answers: 0 }] : (evidence.pages ?? []).slice(0, MAX_CITED);
+  const refreshes = piece.kind === "refresh" && piece.page;
+  const toRead = refreshes ? [{ url: piece.page!, domain: new URL(piece.page!).hostname, title: null, answers: 0 }] : (evidence.pages ?? []).slice(0, MAX_CITED);
   const names = [input.brand.name, ...rivals.map((rival) => rival.name)];
   const cited: CitedPage[] = [];
   for (const page of toRead) cited.push(await readCited(input.workspace, page, names, fetcher, now));
-  if (cited.length) {
-    out.push(piece.kind === "refresh" ? "## The page to change" : "## Pages AI cites", "");
-    cited.forEach((page, index) => {
+  // For a refresh, also the pages AI cites (or that rank) for its question: what the page is measured against.
+  const against: CitedPage[] = [];
+  for (const page of refreshes ? rivalPages(piece, answers.flatMap((question) => question.answers.flatMap((answer) => answer.citations))) : []) against.push(await readCited(input.workspace, page, names, fetcher, now));
+  const pagesSection = (title: string, pages: CitedPage[]) => {
+    if (!pages.length) return;
+    out.push(title, "");
+    pages.forEach((page, index) => {
       out.push(`### ${index + 1}. ${page.title}`, "");
       out.push(`- ${page.url}${page.answers ? ` (cited in ${page.answers} answer${page.answers === 1 ? "" : "s"})` : ""}`);
       if (page.error) {
@@ -321,7 +370,9 @@ export async function buildResearch(input: ResearchInput) {
       if (page.headings.length) out.push(`- Outline: ${page.headings.slice(0, 15).join(" / ")}`);
       out.push("- What it covers and misses: _to write_", "");
     });
-  }
+  };
+  pagesSection(piece.kind === "refresh" ? "## The page to change" : "## Pages AI cites", cited);
+  pagesSection("## Pages AI cites or search shows for this question", against);
 
   if (piece.kind !== "placement") {
     out.push("## Your own pages on this topic", "");
@@ -406,5 +457,5 @@ export async function buildResearch(input: ResearchInput) {
   }
   if (tail) text = text.replace("_To write: see the answerkit-plan skill._", () => tail!);
   fs.writeFileSync(file, text);
-  return { file: relative, cited: cited.length, unreadable: cited.filter((page) => page.error).length, ownPages: input.pages.length, terms };
+  return { file: relative, cited: cited.length + against.length, unreadable: cited.filter((page) => page.error).length, ownPages: input.pages.length, terms };
 }

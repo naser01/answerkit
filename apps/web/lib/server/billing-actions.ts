@@ -187,6 +187,7 @@ export async function savePlanSettingAction(formData: FormData) {
       answersPerMonth: whole(field(formData, "answers_month", 6)),
       articlesPerMonth: whole(field(formData, "articles_month", 3)),
       improvementsPerMonth: whole(field(formData, "improvements_month", 3)),
+      rewritesPerMonth: whole(field(formData, "rewrites_month", 3)),
       caps: { perRunUsd: run, perMonthUsd: month },
     };
     // Without plans to sell the form has limits alone, and a price sent with it is ignored.

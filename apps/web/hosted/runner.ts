@@ -190,7 +190,7 @@ export async function runWorkspace(
       }
       if (org.covered_by && !org.setup_done_at) return { ...base, outcome: "skipped" as const, detail: "setup isn't finished" };
       const allowance = await allowanceFor(sql, org.id, row.plan, now, org.trial_started_at ? new Date(org.trial_started_at) : null);
-      const { limits, newPieces, fixes } = runAllowance(allowance, org.id);
+      const { limits, newPieces, fixes, improvements, rewrites } = runAllowance(allowance, org.id);
       if (options.capUsd !== undefined) {
         limits.caps = { perRunUsd: Math.min(limits.caps.perRunUsd, options.capUsd), perMonthUsd: limits.caps.perMonthUsd };
       }
@@ -228,6 +228,9 @@ export async function runWorkspace(
           questions: limits.questions,
           // The month's articles left on the plan: a revision isn't one, nor a draft that failed.
           ...(newPieces === undefined ? {} : { newPieces }),
+          // The month's improvements left, and how many of them may be whole rewrites.
+          ...(improvements === undefined ? {} : { improvements }),
+          ...(rewrites === undefined ? {} : { rewrites }),
           // Cited pages, research and a site's colours are read under the rules for clients' sites, up to the plan's number.
           citedPages: limits.citedPages,
           fetcher: citedPageFetch,

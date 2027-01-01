@@ -274,6 +274,8 @@ export function searchOpportunities(now: SearchConsoleData | null, before: Searc
   const out: SearchOpportunity[] = [];
   for (const row of now.queries) {
     if (row.position < 8 || row.position > 20 || row.impressions < 50) continue;
+    // The page Google shows for it, when the check's data says which.
+    const shown = (now.pairs ?? []).filter((pair) => pair.query === row.key).sort((a, b) => b.impressions - a.impressions)[0];
     out.push({
       fingerprint: `query:${row.key.toLowerCase()}`,
       kind: "near_first_page",
@@ -281,6 +283,7 @@ export function searchOpportunities(now: SearchConsoleData | null, before: Searc
       rationale: `Shown ${row.impressions} times in Google at an average position of ${row.position.toFixed(1)} (${range}); a few places higher puts it on the first page.`,
       score: Math.round(Math.min(80, 35 + row.impressions / 40 + (row.position <= 12 ? 10 : 0))),
       query: row.key,
+      ...(shown ? { page: shown.page } : {}),
       evidence: { range, clicks: row.clicks, impressions: row.impressions, position: row.position },
     });
   }

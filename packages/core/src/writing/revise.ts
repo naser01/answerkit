@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { planMarkdown, updatePiece } from "../planning/make.ts";
 import { loadPlan, savePlan, type Piece, type PieceStatus } from "../planning/plan.ts";
-import { learnedPages } from "../planning/research.ts";
+import { keywords, matches, sitePages, type OwnPage } from "../planning/research.ts";
 import { FileCheckStore } from "../tracking/file-store.ts";
 import { monthStart } from "../tracking/run.ts";
 import { spendOf } from "../tracking/store.ts";
@@ -13,6 +13,7 @@ import { reviseWithApi, writingWorstCase, type Writer, type WritingMaterial } fr
 import { editPiece, PieceError } from "./edit.ts";
 import type { LinkStatus } from "./editor.ts";
 import { formatId, loadFormats } from "./formats.ts";
+import { improvementInfo, reviseImprovement } from "./improve.ts";
 import { addComment, COMMENTS_FILE, DRAFT_FILE, pieceDir, readComments, type Comment } from "./pieces.ts";
 
 /* ---------------------------------------------------------------
@@ -66,10 +67,21 @@ export function setPieceStatus(workspace: string, id: string, status: PieceStatu
   savePlan(workspace, updated, planMarkdown(updated, brand, now));
 }
 
+/** The most of the site's own pages the writer is told about. */
+const OWN_PAGES = 40;
+
+/** The site's pages a piece could link to: all of them on a small site, those nearest its topic on a large one. */
+function nearestPages(pages: OwnPage[], piece: Piece) {
+  if (pages.length <= OWN_PAGES) return pages;
+  const terms = keywords([piece.title, ...piece.targetQuestions.map((question) => question.text)].join(" "));
+  const near = (page: OwnPage) => matches(terms, `${page.title} ${page.headings.join(" ")}`).length + (page.kind === "pricing" || page.kind === "offer" ? 1 : 0);
+  return pages.map((page, index) => ({ page, index, score: near(page) })).sort((a, b) => b.score - a.score || a.index - b.index).slice(0, OWN_PAGES).map((item) => item.page);
+}
+
 /** What the API writer is given for a piece: its research pack, the fact base, the voice and the site's own pages. */
 export function writingMaterial(workspace: string, loaded: Workspace): (piece: Piece) => WritingMaterial {
   const { formats } = loadFormats(workspace);
-  const pages = learnedPages(workspace);
+  const pages = sitePages(workspace);
   const read = (file: string) => {
     try {
       return fs.readFileSync(path.join(workspace, file), "utf8");
@@ -85,7 +97,7 @@ export function writingMaterial(workspace: string, loaded: Workspace): (piece: P
     research: read(path.join("content", piece.id, "research.md")),
     facts: read(FILES.facts),
     voice: read(FILES.voice),
-    ownPages: pages.map((page) => ({ url: page.url, title: page.title })),
+    ownPages: nearestPages(pages, piece).map((page) => ({ url: page.url, title: page.title })),
   });
 }
 
@@ -119,7 +131,9 @@ export async function polishDraft(context: Polishing, piece: Piece, comments: st
   for (let round = 0; round < 2 && writer && (!edited.scorecard.passes || comments.length); round++) {
     if (context.worst > context.cap()) break;
     const draftFile = path.join(pieceDir(workspace, piece.id), DRAFT_FILE);
-    const revised = await reviseWithApi(writer, { ...context.material(piece), draft: fs.readFileSync(draftFile, "utf8"), findings: edited.scorecard.checks, comments });
+    const asked = { ...context.material(piece), draft: fs.readFileSync(draftFile, "utf8"), findings: edited.scorecard.checks, comments };
+    const improves = improvementInfo(workspace, piece.id);
+    const revised = improves ? await reviseImprovement(writer, workspace, improves, asked) : await reviseWithApi(writer, asked);
     spent += revised.costUsd;
     logWriting(workspace, piece.id, revised.model, revised.costUsd, "revise", now);
     fs.writeFileSync(draftFile, revised.draft);

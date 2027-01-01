@@ -140,6 +140,31 @@ describe("the automatic editor", () => {
     assert.doesNotMatch(text, /best for shops/, '"best for" is a recommendation, not a superlative');
   });
 
+  test("what a never-claim line itself allows, or a fact says, can be said", async () => {
+    const never = { ...input("").facts.find((fact) => fact.status === "never-claim")!, text: "That Acme Books is free (it has a free trial, then paid plans)." };
+    const base = input(goodDraft("\nStart a free trial of Acme Books, then choose from its paid plans.\n"));
+    assert.doesNotMatch(details(await runEditor({ ...base, facts: [...base.facts, never] }), "claims"), /never to make \("That Acme Books is free/);
+    const paid = input(goodDraft("\nAcme Books is paid after the trial: its plans start once the trial ends.\n"));
+    assert.doesNotMatch(details(await runEditor({ ...paid, facts: [...paid.facts, never] }), "claims"), /never to make \("That Acme Books is free/);
+    const broken = input(goodDraft("\nAcme Books is free: there are no plans, paid or otherwise, and no trial.\n"));
+    assert.match(details(await runEditor({ ...broken, facts: [...broken.facts, never] }), "claims"), /never to make \("That Acme Books is free/);
+  });
+
+  test("saying the opposite of a never-claim line is for a person to look at; counting isn't boasting", async () => {
+    const never = { ...input("").facts.find((fact) => fact.status === "never-claim")!, text: "That it tracks individual visitors or builds visitor profiles." };
+    const claims = async (line: string) => {
+      const base = input(goodDraft(`\n${line}\n`));
+      return (await runEditor({ ...base, facts: [...base.facts, never] })).checks.find((check) => check.id === "claims")!;
+    };
+    const denied = await claims("Acme Books counts visits without tracking individual visitors or building visitor profiles.");
+    assert.notEqual(denied.status, "fail");
+    assert.match(denied.details.map((detail) => detail.text).join("\n"), /seems to say the opposite/);
+    assert.equal((await claims("Acme Books tracks individual visitors and builds visitor profiles.")).status, "fail");
+    assert.equal((await claims("Acme Books tracks individual visitors and builds visitor profiles, without cookies.")).status, "fail");
+    assert.notEqual((await claims("Acme Books shows the price on the first page.")).status, "fail");
+    assert.equal((await claims("Acme Books is the first bookkeeping service for shops.")).status, "fail");
+  });
+
   test("a price in a paragraph about the business is the business's claim, even when the sentence doesn't name it", async () => {
     const scorecard = await runEditor(input(goodDraft("\nAcme Books keeps your books. Plans start at $29 a month.\n")));
     assert.match(details(scorecard, "claims"), /"\$29" isn't in the fact base/);

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadEnv } from "../env.ts";
 import { planMarkdown } from "../planning/make.ts";
+import { matchKey } from "../audit/order.ts";
 import { loadPlan, savePlan, weekOf, type Piece, type Plan } from "../planning/plan.ts";
 import { keywords } from "../planning/research.ts";
 import { FileCheckStore } from "../tracking/file-store.ts";
@@ -11,14 +12,16 @@ import type { Mode } from "../surfaces.ts";
 import { buildReport, reportMode, seriesOf } from "../tracking/report.ts";
 import { localDay } from "../tracking/run.ts";
 import type { Fact } from "../workspace/formats.ts";
-import { loadWorkspace } from "../workspace/load.ts";
+import { loadWorkspace, type Workspace } from "../workspace/load.ts";
 import { questionKey } from "../workspace/question-id.ts";
-import { parseDraft, sentences } from "../writing/draft.ts";
+import { parseDraft, sentences, type DraftMeta } from "../writing/draft.ts";
 import { editPiece } from "../writing/edit.ts";
+import { improvementInfo } from "../writing/improve.ts";
 import { DRAFT_FILE, pieceDir, readComments } from "../writing/pieces.ts";
 import { publishToWebflow, publishToWordPress, webflowFigure, wordPressFigure, type CmsImage, type PlacedImage, type SentImage } from "./cms.ts";
 import { draftDocx } from "./docx.ts";
 import { markdownToHtml } from "./markdown.ts";
+import { sendImprovement } from "./improve.ts";
 import { publishToRepo, repoTokens } from "./repo.ts";
 import { canonicalFor, staticPage, staticPagePath } from "./static.ts";
 import { figureHtml, outgoingImages, type OutgoingImage } from "../images/images.ts";
@@ -66,6 +69,8 @@ export type PublishRecord = {
   live: { url: string; date: string; indexnow: string | null } | null;
   /** What the last look for its page found, when that wasn't simply live (publishing/live.ts). */
   liveCheck?: LiveCheck;
+  /** The improvement that changed this page before its re-checks were done: the ones left are counted on that piece. */
+  supersededBy?: string;
 };
 
 /** Why a sent piece isn't recorded live yet, or why its page needs work: kept until that changes. */
@@ -143,6 +148,9 @@ export async function publishGates(workspace: string, piece: Piece, plan: Plan, 
     reasons.push(`there's no draft (content/${piece.id}/draft.md)`);
     return reasons;
   }
+  const improves = improvementInfo(workspace, piece.id);
+  // The version before, put back by the owner: it was live, so it isn't judged again.
+  if (improves?.kind === "back") return reasons;
   // The editor's verdict on the draft as it is now, not as it was.
   const edited = await editPiece(workspace, piece.id, { offline: true, now });
   const card = edited.scorecard;
@@ -151,6 +159,8 @@ export async function publishGates(workspace: string, piece: Piece, plan: Plan, 
   if (card.humanReview) reasons.push("it's a translation no one has reviewed yet (add reviewed_by to its header once someone has)");
   const open = readComments(workspace, piece.id).filter((comment) => comment.open).length;
   if (open) reasons.push(`${open} comment${open === 1 ? " is" : "s are"} still open in comments.md`);
+  // What's left is about new pages: an improvement changes one that's there, at a pace of its own.
+  if (improves) return reasons;
   const loaded = loadWorkspace(workspace);
   if (!firstHandFacts(fs.readFileSync(draft, "utf8"), loaded.facts, loaded.profile).length) {
     reasons.push("it uses none of the business's own facts from facts.md, so it says nothing a reader couldn't find elsewhere");
@@ -158,7 +168,7 @@ export async function publishGates(workspace: string, piece: Piece, plan: Plan, 
   // The weekly limit: pieces first sent out this week, this one aside.
   const week = weekOf(localDay(now));
   const thisWeek = allPublished(workspace).filter((record) => {
-    if (record.piece === piece.id) return false;
+    if (record.piece === piece.id || improvementInfo(workspace, record.piece)) return false;
     const first = Object.values(record.targets).map((target) => target!.at).sort()[0];
     return first && weekOf(localDay(new Date(first))) === week;
   }).length;
@@ -214,6 +224,8 @@ export type PublishOptions = {
   /** The Webflow image field that takes the cover (found when left out). */
   webflowImageField?: string;
   credentials?: PublishCredentials;
+  /** An approved improvement goes live in WordPress or Webflow at once (default: content: improvements_live in answerkit.yaml). */
+  improvementsLive?: boolean;
   fetcher?: typeof fetch;
   /** For addresses an API hands back to upload to (Webflow's, on Amazon S3), used exactly as given. Default: `fetcher`. */
   uploadFetcher?: typeof fetch;
@@ -235,13 +247,52 @@ const placing = (body: string, figure: (image: PlacedImage) => string) => (place
     },
   }).html;
 
-/** Sends an approved piece to one target as a draft, records it, and schedules its re-checks. */
 /** A static page's Markdown copy: the draft's text, under its heading. */
 export function markdownCopy(heading: string, body: string) {
   const text = body.replace(/^\s+/, "");
   return `${/^#\s/.test(text) ? text.trimEnd() : `# ${heading}\n\n${text.trimEnd()}`}\n`;
 }
 
+/** A static page and what goes beside it: its Markdown copy, its pictures (the cover under the heading, each chart after its table) and the cover's PNG as its share picture. */
+export function staticFiles(input: { draft: { meta: DraftMeta; body: string }; images: OutgoingImage[]; loaded: Workspace; folder: string; slug: string; title: string }) {
+  const { draft, images, loaded, slug, title } = input;
+  const at = staticPagePath(input.folder, slug);
+  const beside = (name: string) => `${path.posix.dirname(at)}/${name}`;
+  const canonical = canonicalFor(loaded.profile.site, slug);
+  const cover = images.find((image) => image.kind === "cover");
+  const share = cover?.png && canonical.startsWith("http") ? { url: `${canonical}cover.png`, alt: cover.alt, width: cover.png.width, height: cover.png.height } : null;
+  const { html } = markdownToHtml(draft.body, {
+    dropTitle: true,
+    afterTable: (index) => {
+      const chart = images.find((image) => image.kind === "chart" && image.table === index);
+      return chart ? figureHtml(chart, chart.file, { lazy: true }) : null;
+    },
+  });
+  const page = {
+    path: at,
+    text: staticPage({
+      title: String(draft.meta.title ?? title),
+      heading: title,
+      description: String(draft.meta.description ?? ""),
+      language: String(draft.meta.language ?? loaded.profile.languages[0] ?? "en"),
+      canonical,
+      schema: typeof draft.meta.schema === "string" ? draft.meta.schema : null,
+      html: cover ? `${figureHtml(cover, cover.file)}\n${html}` : html,
+      home: loaded.profile.site || "/",
+      brand: loaded.profile.name,
+      image: share,
+      markdown: "index.md",
+    }),
+  };
+  const extra: { path: string; text: string | Buffer }[] = [
+    { path: beside("index.md"), text: markdownCopy(title, draft.body) },
+    ...images.map((image) => ({ path: beside(image.file), text: image.svg })),
+    ...(share && cover?.png ? [{ path: beside("cover.png"), text: cover.png.png }] : []),
+  ];
+  return { page, extra, images: images.map((image) => beside(image.file)), shareImage: share?.url ?? null, noShareImage: Boolean(cover?.png && !share) };
+}
+
+/** Sends an approved piece to one target as a draft, records it, and schedules its re-checks. */
 export async function publishPiece(workspace: string, id: string, target: Target, options: PublishOptions = {}) {
   const now = options.now ?? new Date();
   const plan = loadPlan(workspace);
@@ -271,12 +322,15 @@ export async function publishPiece(workspace: string, id: string, target: Target
   const settings = loaded.settings.publish;
   const given = options.credentials;
   const slugName = (slug.split("/").filter(Boolean).pop() || id).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "page";
+  const improves = improvementInfo(workspace, id);
   const asHtml = target === "repo" && (options.repo?.format ?? settings.repo?.format) === "html";
   // A static page keeps its SVGs and needs only the cover's PNG (its share picture); every other target, a PNG of each.
   const outgoing = await outgoingImages(workspace, id, loaded.settings.images, { png: asHtml ? "cover" : true });
 
   let result: Record<string, unknown>;
-  switch (target) {
+  // A change to a page that's live: the page stays as it is until the owner applies it (publishing/improve.ts).
+  if (improves) result = await sendImprovement({ workspace, piece, info: improves, target, loaded, draft, images: improves.from === "piece" ? outgoing.images : [], cmsImages: improves.from === "piece" ? forCms(outgoing.images, slugName) : [], options, now });
+  else switch (target) {
     case "document": {
       const file = path.join(pieceDir(workspace, id), `${slug.split("/").filter(Boolean).pop() || id}.docx`);
       const pictures = withPng(outgoing.images).map((image) => ({ kind: image.kind, alt: image.alt, png: image.png.png, width: image.png.width, height: image.png.height, ...(image.table !== undefined ? { table: image.table } : {}) }));
@@ -289,39 +343,8 @@ export async function publishPiece(workspace: string, id: string, target: Target
       if (!repoPath) throw new PublishError("Say where the site's repository is: publish.repo.path in answerkit.yaml, or --repo <folder>.");
       // A site without a Markdown blog (a single-page app, say) gets a static page that needs no JavaScript to read:
       // its SVGs beside it (the cover under the heading, each chart after its table) and the cover's PNG as its share picture.
-      const staticPath = staticPagePath(options.repo?.contentDir ?? settings.repo?.contentDir ?? "public", slug);
-      const canonical = canonicalFor(loaded.profile.site, slug);
-      const pageCover = asHtml ? outgoing.images.find((image) => image.kind === "cover") : undefined;
-      const shareImage = pageCover?.png && canonical.startsWith("http") ? { url: `${canonical}cover.png`, alt: pageCover.alt, width: pageCover.png.width, height: pageCover.png.height } : null;
-      if (pageCover?.png && !shareImage) outgoing.notes.push("the page has no share picture: profile.yaml has no site address to give it a full address");
-      const pageHtml = asHtml
-        ? markdownToHtml(draft.body, {
-            dropTitle: true,
-            afterTable: (index) => {
-              const chart = outgoing.images.find((image) => image.kind === "chart" && image.table === index);
-              return chart ? figureHtml(chart, chart.file, { lazy: true }) : null;
-            },
-          }).html
-        : html;
-      const staticFile = asHtml
-        ? {
-            path: staticPath,
-            text: staticPage({
-              title: String(draft.meta.title ?? title),
-              heading: title,
-              description,
-              language: String(draft.meta.language ?? loaded.profile.languages[0] ?? "en"),
-              canonical,
-              schema: typeof draft.meta.schema === "string" ? draft.meta.schema : null,
-              html: pageCover ? `${figureHtml(pageCover, pageCover.file)}\n${pageHtml}` : pageHtml,
-              home: loaded.profile.site || "/",
-              brand: loaded.profile.name,
-              image: shareImage,
-              markdown: "index.md",
-            }),
-          }
-        : undefined;
-      const besidePage = (name: string) => `${path.posix.dirname(staticPath)}/${name}`;
+      const made = asHtml ? staticFiles({ draft, images: outgoing.images, loaded, folder: options.repo?.contentDir ?? settings.repo?.contentDir ?? "public", slug, title }) : null;
+      if (made?.noShareImage) outgoing.notes.push("the page has no share picture: profile.yaml has no site address to give it a full address");
       const repo = await publishToRepo({
         repoPath,
         contentDir: options.repo?.contentDir ?? settings.repo?.contentDir ?? undefined,
@@ -349,9 +372,9 @@ export async function publishPiece(workspace: string, id: string, target: Target
         fetcher: options.fetcher,
         // Sent before to this branch: reuse it (to push it, or open its pull request).
         reuse: existing?.targets.repo?.branch === `answerkit/${id}`.slice(0, 80),
-        file: staticFile,
+        file: made?.page,
         // Beside the page: its Markdown copy (the draft, which passed the editor), then its images.
-        extra: asHtml ? [{ path: besidePage("index.md"), text: markdownCopy(title, draft.body) }, ...outgoing.images.map((image) => ({ path: besidePage(image.file), text: image.svg })), ...(shareImage && pageCover?.png ? [{ path: besidePage("cover.png"), text: pageCover.png.png }] : [])] : undefined,
+        extra: made?.extra,
         images: asHtml ? undefined : withPng(outgoing.images).map((image) => ({ file: image.file, kind: image.kind, alt: image.alt, ...(image.table !== undefined ? { table: image.table } : {}), png: image.png.png, pngName: image.pngName })),
       });
       result = {
@@ -363,7 +386,7 @@ export async function publishPiece(workspace: string, id: string, target: Target
         pullRequest: repo.pullRequest,
         compareUrl: repo.compareUrl,
         note: repo.note,
-        ...(asHtml && outgoing.images.length ? { images: outgoing.images.map((image) => besidePage(image.file)), shareImage: shareImage?.url ?? null } : {}),
+        ...(asHtml && outgoing.images.length ? { images: made!.images, shareImage: made!.shareImage } : {}),
         ...(repo.images ? { images: repo.images.map((image) => image.path), imageNote: repo.imageNote } : {}),
       };
       break;
@@ -475,6 +498,13 @@ export async function markPublished(workspace: string, id: string, url: string, 
   }
   record.live = { url, date, indexnow };
   saveRecord(workspace, record);
+  // The page changed: what's left of the re-checks of the version before would measure this one, so they're counted here.
+  if (piece.kind === "refresh") {
+    for (const earlier of allPublished(workspace)) {
+      if (earlier.piece === id || !earlier.live || earlier.supersededBy || matchKey(earlier.live.url) !== matchKey(url)) continue;
+      saveRecord(workspace, { ...earlier, rechecks: earlier.rechecks.filter((recheck) => recheck.check), supersededBy: id });
+    }
+  }
   const updated: Plan = { ...plan, updatedAt: now.toISOString(), pieces: plan.pieces.map((item) => (item.id === id ? { ...item, status: "published" as const, updatedAt: now.toISOString() } : item)) };
   savePlan(workspace, updated, planMarkdown(updated, loaded.profile.name || "your business", now));
   return record;

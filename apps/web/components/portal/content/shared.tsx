@@ -80,12 +80,13 @@ export function daysWords(days: string[]) {
  * on Tuesdays and Fridays". `writes`: the writing model works for the
  * brand (otherwise its this server team writes).
  */
-export function paceWords(pace: { perWeek: number; days: string[] } | null, writes = true) {
+export function paceWords(pace: { perWeek: number; days: string[]; improvementsPerWeek?: number } | null, writes = true) {
   if (!writes) return `Written by your ${instance.name} team`;
   if (!pace) return "";
-  if (pace.perWeek <= 0) return "No new articles for now";
-  if (pace.days.length === 7 && pace.perWeek === 7) return "One article a day";
-  return `${plural(pace.perWeek, "article")} a week${pace.days.length && pace.days.length < 7 ? `, on ${daysWords(pace.days)}` : ""}`;
+  const improved = pace.improvementsPerWeek ? `, and ${plural(pace.improvementsPerWeek, "page")} improved${pace.perWeek > 0 ? "" : " a week"}` : "";
+  if (pace.perWeek <= 0) return `No new articles for now${improved}`;
+  if (pace.days.length === 7 && pace.perWeek === 7) return `One article a day${improved && `${improved} a week`}`;
+  return `${plural(pace.perWeek, "article")}${improved} a week${pace.days.length && pace.days.length < 7 ? `, on ${daysWords(pace.days)}` : ""}`;
 }
 
 /** A reason, in a sentence or two at most. */

@@ -51,6 +51,10 @@ export type Limits = {
   answersPerMonth: number | null;
   articlesPerMonth: number | null;
   improvementsPerMonth: number | null;
+  /** How many of the month's improvements may be whole rewrites; the rest are small (a title and description, a summary). null: no number. */
+  rewritesPerMonth: number | null;
+  /** Pages improved a week; left out, worked out from the month's (improvementPace). */
+  improvementsPerWeek?: number;
   caps: { perRunUsd: number; perMonthUsd: number };
   writerModel: string;
 };
@@ -86,6 +90,7 @@ export const PLANS: Record<"starter" | "growth" | "pro", Limits> = {
     answersPerMonth: 930,
     articlesPerMonth: 10,
     improvementsPerMonth: 10,
+    rewritesPerMonth: 5,
     caps: { ...PLAN_CAPS.starter },
     writerModel: "gpt-5.6-terra",
   },
@@ -107,6 +112,7 @@ export const PLANS: Record<"starter" | "growth" | "pro", Limits> = {
     answersPerMonth: 6200,
     articlesPerMonth: 30,
     improvementsPerMonth: 30,
+    rewritesPerMonth: 15,
     caps: { ...PLAN_CAPS.growth },
     writerModel: "gpt-5.6-terra",
   },
@@ -128,6 +134,7 @@ export const PLANS: Record<"starter" | "growth" | "pro", Limits> = {
     answersPerMonth: 18600,
     articlesPerMonth: 60,
     improvementsPerMonth: 60,
+    rewritesPerMonth: 30,
     caps: { ...PLAN_CAPS.pro },
     writerModel: "gpt-5.6-terra",
   },
@@ -140,7 +147,7 @@ export const PLANS: Record<"starter" | "growth" | "pro", Limits> = {
  * one a day, and 3 page improvements, within TRIAL.days of finishing setup. The runner stops writing at 3, and runs
  * nothing once the trial is over until a plan is chosen.
  */
-export const TRIAL = { questions: 10, articles: 3, improvements: 3, days: 14 };
+export const TRIAL = { questions: 10, articles: 3, improvements: 3, rewrites: 1, days: 14 };
 
 export const TRIAL_LIMITS: Limits = {
   questions: TRIAL.questions,
@@ -161,6 +168,9 @@ export const TRIAL_LIMITS: Limits = {
   // For the whole trial, not a month (allowance.ts counts from its start).
   articlesPerMonth: TRIAL.articles,
   improvementsPerMonth: TRIAL.improvements,
+  rewritesPerMonth: TRIAL.rewrites,
+  // One a day, like its articles: a trial is over in days.
+  improvementsPerWeek: 7,
   caps: { ...PLAN_CAPS.trial },
   writerModel: "gpt-5.6-terra",
 };
@@ -178,9 +188,9 @@ export type TrialState = {
 
 const WRITTEN = new Set(["writing", "review", "approved", "published"]);
 
-/** Pieces of the plan that are written (or being written). */
+/** Articles of the plan that are written (or being written). Improvements of existing pages are counted on their own. */
 export function writtenPieces(dir: string) {
-  return (loadPlan(dir)?.pieces ?? []).filter((piece) => WRITTEN.has(piece.status)).length;
+  return (loadPlan(dir)?.pieces ?? []).filter((piece) => piece.kind !== "refresh" && WRITTEN.has(piece.status)).length;
 }
 
 /**
@@ -214,6 +224,7 @@ export const FREE_CHECK: Limits = {
   answersPerMonth: null,
   articlesPerMonth: null,
   improvementsPerMonth: null,
+  rewritesPerMonth: null,
   caps: { ...PLAN_CAPS.free_check },
   writerModel: "none",
 };
@@ -247,7 +258,7 @@ export function parseLimits(value: unknown, defaults: Limits): Limits {
     if (typeof number !== "number" || !Number.isInteger(number) || number < min || number > max) throw new LimitsError(`${name} must be a whole number from ${min} to ${max}.`);
     return number;
   };
-  const known = new Set(["questions", "assistants", "answersPerQuestion", "checks", "perWeek", "fixes", "crawlPages", "citedPages", "reportDays", "sites", "places", "competitors", "answersPerMonth", "articlesPerMonth", "improvementsPerMonth", "caps"]);
+  const known = new Set(["questions", "assistants", "answersPerQuestion", "checks", "perWeek", "fixes", "crawlPages", "citedPages", "reportDays", "sites", "places", "competitors", "answersPerMonth", "articlesPerMonth", "improvementsPerMonth", "rewritesPerMonth", "caps"]);
   const unknown = Object.keys(input).filter((key) => !known.has(key));
   if (unknown.length) throw new LimitsError(`These can't be set here: ${unknown.join(", ")}.`);
   result.questions = whole("questions", 1, 500) ?? result.questions;
@@ -259,6 +270,7 @@ export function parseLimits(value: unknown, defaults: Limits): Limits {
   result.answersPerMonth = whole("answersPerMonth", 1, 200_000) ?? result.answersPerMonth;
   result.articlesPerMonth = whole("articlesPerMonth", 0, 200) ?? result.articlesPerMonth;
   result.improvementsPerMonth = whole("improvementsPerMonth", 0, 200) ?? result.improvementsPerMonth;
+  result.rewritesPerMonth = whole("rewritesPerMonth", 0, 200) ?? result.rewritesPerMonth;
   result.crawlPages = whole("crawlPages", MIN_CRAWL_PAGES, MAX_AUDIT_PAGES) ?? result.crawlPages;
   result.citedPages = whole("citedPages", 0, MAX_CITED_PAGES) ?? result.citedPages;
   const reportDays = whole("reportDays", REPORT_PERIODS[0], REPORT_PERIODS.at(-1)!);
@@ -395,6 +407,7 @@ function planLimits(
     answersPerMonth: null,
     articlesPerMonth: null,
     improvementsPerMonth: null,
+    rewritesPerMonth: null,
     caps: { perRunUsd: budget, perMonthUsd: budget },
     writerModel: "none",
   };
@@ -411,8 +424,9 @@ const list = (items: string[]) => `[${items.join(", ")}]`;
 
 /* ---------------------------------------------------------------
    The client's own choices for their content (Settings → Content),
-   kept in workspaces.preferences: articles a week and which days, and
-   hands-off approval. They can only lower what the plan allows: the
+   kept in workspaces.preferences: articles a week, pages improved a week
+   and which days, hands-off approval, and whether an approved improvement
+   goes live at once. They can only lower what the plan allows: the
    pace a run writes at is the lower of the two, on the chosen days among
    the plan's (contentPace), so nothing saved there can raise a limit.
    --------------------------------------------------------------- */
@@ -427,6 +441,10 @@ export type ContentPreferences = {
   days: string[] | null;
   /** Hands-off approval after this many days; null: off. */
   handsOffDays: (typeof HANDS_OFF_DAYS)[number] | null;
+  /** Existing pages improved a week, at most the plan's; missing: the plan's. */
+  improvementsPerWeek?: number;
+  /** An approved improvement goes live on the site at once (WordPress, Webflow); missing: it waits there. */
+  improvementsLive?: boolean;
 };
 
 export const NO_PREFERENCES: ContentPreferences = { perWeek: null, days: null, handsOffDays: null };
@@ -438,18 +456,36 @@ export const WEEK_ORDER = [...WEEKDAYS.slice(1), WEEKDAYS[0]];
 export function readPreferences(value: unknown): ContentPreferences {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ...NO_PREFERENCES };
   const input = value as Record<string, unknown>;
-  const perWeek = typeof input.perWeek === "number" && Number.isInteger(input.perWeek) && input.perWeek >= 0 && input.perWeek <= 21 ? input.perWeek : null;
+  const aWeek = (value: unknown) => (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 21 ? value : null);
   const given = Array.isArray(input.days) ? input.days.filter((day): day is string => typeof day === "string") : [];
   const days = WEEK_ORDER.filter((day) => given.includes(day));
   const handsOff = HANDS_OFF_DAYS.find((days) => days === input.handsOffDays) ?? null;
-  return { perWeek, days: days.length ? days : null, handsOffDays: handsOff };
+  const improvements = aWeek(input.improvementsPerWeek);
+  return {
+    perWeek: aWeek(input.perWeek),
+    days: days.length ? days : null,
+    handsOffDays: handsOff,
+    ...(improvements === null ? {} : { improvementsPerWeek: improvements }),
+    ...(input.improvementsLive === true ? { improvementsLive: true } : {}),
+  };
 }
 
 /** The pace a run writes at: the plan's, lowered by the client's choice, never raised. */
 export function contentPace(limits: Limits, preferences: ContentPreferences = NO_PREFERENCES) {
   const perWeek = preferences.perWeek === null ? limits.perWeek : Math.min(limits.perWeek, preferences.perWeek);
   const chosen = preferences.days ? WEEK_ORDER.filter((day) => preferences.days!.includes(day) && limits.writeDays.includes(day)) : [];
-  return { perWeek, days: chosen.length ? chosen : limits.writeDays };
+  return { perWeek, days: chosen.length ? chosen : limits.writeDays, improvementsPerWeek: improvementPace(limits, preferences) };
+}
+
+/**
+ * Existing pages improved a week, so the month's number lasts the month:
+ * an even share for each of the plan's sites, rounded up, lowered by the
+ * client's choice. None where a plan makes no changes to existing pages.
+ */
+export function improvementPace(limits: Limits, preferences: ContentPreferences = NO_PREFERENCES, sites = 1) {
+  if (!limits.fixes || limits.improvementsPerMonth === null) return 0;
+  const most = limits.improvementsPerWeek ?? Math.min(21, Math.ceil((limits.improvementsPerMonth * 12) / 52 / Math.max(1, sites)));
+  return preferences.improvementsPerWeek === undefined ? most : Math.min(most, preferences.improvementsPerWeek);
 }
 
 /**
@@ -496,6 +532,8 @@ export function hostedSettingsYaml(limits: Limits, options: { trackToday: string
     "content:",
     `  per_week: ${writes ? pace.perWeek : limits.perWeek}`,
     `  days: ${list(writes ? pace.days : ["monday"])}`,
+    ...(writes ? [`  improvements_per_week: ${pace.improvementsPerWeek}`] : []),
+    ...(writes && options.preferences?.improvementsLive ? ["  improvements_live: true"] : []),
     "schedule:",
     `  track: ${list(!options.trackToday ? [] : options.daily ? DAILY : [options.trackToday])}`,
     `  write: ${list(writes ? limits.writeDays : [])}`,

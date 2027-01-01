@@ -649,8 +649,10 @@ export async function sendChangesToRepo(params: {
   repoPath: string;
   base?: string;
   branch: string;
-  changes: RepoChange[];
+  changes: { path: string; text: string | Buffer }[];
   message: string;
+  /** The commit message's second line: what the change comes from. */
+  from?: string;
   push: boolean;
   pullRequest: { title: string; body: string };
   token?: string | RepoTokens;
@@ -660,7 +662,7 @@ export async function sendChangesToRepo(params: {
   if (git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${params.branch}`]).status === 0) {
     throw new RepoError(`The branch ${params.branch} already exists in ${root}: this was sent before. Delete the branch to send it again.`);
   }
-  const { commit, pushed } = commitOnBranch(root, params.branch, startPoint, params.changes, [params.message, "From Answerkit's site audit. Not for merging until the owner approves it."], params.push);
+  const { commit, pushed } = commitOnBranch(root, params.branch, startPoint, params.changes, [params.message, `${params.from ?? "From Answerkit's site audit."} Not for merging until the owner approves it.`], params.push);
   const { opened, compareUrl, note } = await openPullRequest(root, base, params.branch, pushed, params.pullRequest, params.token, params.fetcher);
   return { root, base, branch: params.branch, files: params.changes.map((change) => change.path), commit, pushed, pullRequest: opened, compareUrl, note };
 }

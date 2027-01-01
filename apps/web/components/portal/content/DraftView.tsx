@@ -14,6 +14,7 @@ import {
   commentDraftAction,
   dismissPieceAction,
   markLiveAction,
+  putBackAction,
   requestChangesAction,
   restorePieceAction,
   reviseDraftAction,
@@ -21,6 +22,7 @@ import {
   writeNextAction,
 } from "@/lib/server/draft-actions";
 import { canEdit } from "./EditView";
+import { Compare, DiagnosisCard, WhatChanged } from "./Improvement";
 import { MoveForm } from "./plan-actions";
 import { StatusPill, day, onDate, plural, when } from "./shared";
 import styles from "./content.module.css";
@@ -32,11 +34,14 @@ import { instance } from "@/instance.config";
    changes, and beside it why it was written, the editor's check in
    plain words, the comments, and where it goes once approved.
 
+   An improvement of a page the site has opens on the old page beside the
+   new one, with what changed and why, and what was wrong before.
+
    Every form works without JavaScript; with it, a revision appears by
    itself when it's done.
    --------------------------------------------------------------- */
 
-export type DraftTab = "article" | "changes" | "research";
+export type DraftTab = "article" | "compare" | "changes" | "research";
 
 function Hidden({ slug, piece }: { slug: string; piece: string }) {
   return (
@@ -66,6 +71,8 @@ const WHO_WORDS = { you: "You", agency: instance.name, client: "Your team", run:
 function eventWords(event: PieceScreen["events"][number]) {
   if (event.action === "live" && event.who === "run") return "found it live";
   if (event.action === "approve" && typeof event.detail.handsOff === "number") return `approved it (hands-off: ${event.detail.handsOff} days without a comment)`;
+  if (event.action === "restore" && typeof event.detail.putBack === "string") return "put the page back as it was before";
+  if (event.action === "approve" && typeof event.detail.restores === "string") return "asked for the version before";
   if (event.action === "reschedule") return event.detail.unpinned ? "gave its day back to the plan" : event.detail.next ? "had it written next" : "moved it";
   return EVENT_WORDS[event.action] ?? event.action;
 }
@@ -80,7 +87,7 @@ function editedBy(data: PieceScreen) {
 
 /** The sentence on the bar: where the piece stands, and what's next. */
 function barText(data: PieceScreen, revising: boolean): ReactNode {
-  const { piece, org } = data;
+  const { piece, org, improvement } = data;
   if (revising) return <><b>Being revised now.</b> The new version appears here when it&apos;s ready, usually within a minute or two.</>;
   switch (piece.status) {
     case "review":
@@ -88,7 +95,7 @@ function barText(data: PieceScreen, revising: boolean): ReactNode {
         <><b>Not ready to approve:</b> {plural(data.approvalBlocked.length, "thing")} to settle first (beside the article).</>
       ) : (
         <>
-          <b>Ready for you.</b> It passed the editor&apos;s check. Read it, then approve it or ask for changes.
+          <b>Ready for you.</b> It passed the editor&apos;s check. {improvement ? "See the old page beside the new one, then approve the change, ask for more or skip it." : "Read it, then approve it or ask for changes."}
           {data.handsOffOn && <> If nobody comments, it&apos;s approved for you from {day(data.handsOffOn)}.</>}
         </>
       );
@@ -100,23 +107,38 @@ function barText(data: PieceScreen, revising: boolean): ReactNode {
         <><b>Still being written.</b> It comes to you for review when it passes the editor&apos;s check.</>
       );
     case "approved":
+      if (improvement) return sentWords(data);
       return <><b>Approved.</b> It goes to your site as a draft; nothing goes live without you.</>;
     case "published":
+      if (improvement?.putBackBy) return <><b>Live, and being put back.</b> The version before is on its way to the page.</>;
+      if (improvement?.kind === "back") return <><b>Put back.</b> The page is as it was before the change.</>;
+      if (improvement) return <><b>Live on your site.</b> Its questions are asked again at two, four and eight weeks to see what it changed.</>;
       return <><b>Published.</b> Its questions are asked again at two, four and eight weeks to see what it changed.</>;
     case "dismissed":
+      if (improvement) return <><b>Skipped.</b> The page stays as it is unless you bring this back.</>;
       return <><b>Dismissed.</b> It won&apos;t be written unless you bring it back.</>;
     default:
       return <><b>Scheduled{piece.date ? ` for ${day(piece.date)}` : ""}.</b> Here is why it&apos;s in the plan.</>;
   }
 }
 
+/** Where an approved improvement stands. */
+function sentWords(data: PieceScreen) {
+  const ways = data.site.sent.map((sent) => sent.way);
+  if (ways.includes("live")) return <><b>Approved and sent live.</b> The daily run looks at the page and starts its re-checks.</>;
+  if (ways.includes("waiting")) return <><b>Waiting on your site.</b> The page stays as it is until you publish the change there.</>;
+  if (ways.includes("document")) return <><b>Ready to put on your site.</b> The steps are under Where it goes.</>;
+  return <><b>Approved.</b> It goes to your site as a change to the page, which stays as it is meanwhile.</>;
+}
+
 function Bar({ data, basePath, preview, revising, hidden }: { data: PieceScreen; basePath: string; preview: boolean; revising: boolean; hidden: boolean }) {
-  const { org, rights, piece, draft } = data;
+  const { org, rights, piece, draft, improvement } = data;
+  const canPutBack = rights.approve && !preview && piece.status === "published" && Boolean(improvement?.before) && improvement?.kind !== "back" && !improvement?.putBackBy;
   const canApprove = rights.approve && !preview && piece.status === "review" && Boolean(draft) && !data.approvalBlocked.length && !revising;
   const canRequest = rights.review && !preview && !hidden && (piece.status === "review" || piece.status === "writing") && Boolean(draft) && !revising;
   const canPlan = rights.plan && !preview;
   const editable = canEdit(data) && !preview && !revising;
-  const notStarted = canPlan && piece.kind === "new_page" && (piece.status === "planned" || piece.status === "researched");
+  const notStarted = canPlan && (piece.kind === "new_page" || Boolean(data.improves?.onPace)) && (piece.status === "planned" || piece.status === "researched");
   return (
     <div className={styles.bar}>
       <p className={styles.barText}>{barText(data, revising)}</p>
@@ -132,6 +154,23 @@ function Bar({ data, basePath, preview, revising, hidden }: { data: PieceScreen;
             Request changes
           </a>
         )}
+        {improvement && canPlan && piece.status === "review" && !revising && (
+          <form action={dismissPieceAction}>
+            <Hidden slug={org.slug} piece={piece.id} />
+            <input type="hidden" name="skip" value="1" />
+            <Submit variant="secondary" pending="Skipping…">
+              Skip
+            </Submit>
+          </form>
+        )}
+        {canPutBack && (
+          <form action={putBackAction}>
+            <Hidden slug={org.slug} piece={piece.id} />
+            <Submit variant="secondary" pending="Putting back…">
+              Put the old version back
+            </Submit>
+          </form>
+        )}
         {editable && (
           <ButtonLink href={`${basePath}/content/${piece.id}/edit`} variant={data.byPerson && piece.status === "writing" ? "primary" : "secondary"}>
             Edit
@@ -142,7 +181,7 @@ function Bar({ data, basePath, preview, revising, hidden }: { data: PieceScreen;
             <Hidden slug={org.slug} piece={piece.id} />
             <input type="hidden" name="from" value="piece" />
             <Submit variant="secondary" pending="Moving…">
-              Write this next
+              {piece.kind === "refresh" ? "Improve this next" : "Write this next"}
             </Submit>
           </form>
         )}
@@ -157,7 +196,7 @@ function Bar({ data, basePath, preview, revising, hidden }: { data: PieceScreen;
               History
             </a>
             {notStarted && <MoveForm slug={org.slug} piece={piece.id} pinned={piece.pinned} from="piece" />}
-            {canPlan && ["planned", "researched", "writing", "review"].includes(piece.status) && (
+            {canPlan && (["planned", "researched", "writing"].includes(piece.status) || (piece.status === "review" && !improvement)) && (
               <form action={dismissPieceAction}>
                 <Hidden slug={org.slug} piece={piece.id} />
                 <button type="submit" className={menuItemClass}>
@@ -187,6 +226,7 @@ function Article({ data, basePath, showing, latest }: { data: PieceScreen; baseP
       <Card title="Not written yet">
         <p className={styles.reason}>{piece.date ? `It's planned for ${day(piece.date)}.` : "It isn't dated yet."} It&apos;s in the plan because:</p>
         <p className={styles.reason}>{piece.reason}</p>
+        {data.improves?.waits && <Note>It couldn&apos;t be improved yet: {data.improves.waits}. It&apos;s tried again after a week.</Note>}
       </Card>
     );
   }
@@ -356,12 +396,12 @@ function EditorCheck({ data }: { data: PieceScreen }) {
 }
 
 function WhereItGoes({ data, basePath, preview }: { data: PieceScreen; basePath: string; preview: boolean }) {
-  const { org, rights, piece, draft, site } = data;
+  const { org, rights, piece, draft, site, improvement } = data;
   if (!draft || piece.status === "dismissed") return null;
   const approved = piece.status === "approved" || piece.status === "published";
   const canSend = rights.plan && !preview && approved;
   const sendable = (site.connected as Kind[])
-    .filter((kind) => !isRepositoryKind(kind) || !site.sent.some((sent) => sent.target === "repo"))
+    .filter((kind) => !isRepositoryKind(kind) || !site.sent.some((sent) => sent.target === "repo" && sent.way !== "document"))
     // Live, a post isn't sent again: it would go back to being a draft on the site.
     .filter((kind) => !site.live || !site.sent.some((sent) => sent.target === TARGET_OF[kind]));
   return (
@@ -369,7 +409,7 @@ function WhereItGoes({ data, basePath, preview }: { data: PieceScreen; basePath:
       <ol className={styles.steps}>
         <li className={styles.step}>
           <span className={`${styles.stepDot} ${approved ? styles.stepDone : ""}`} aria-hidden="true" />
-          <span>{approved ? "Approved" : "Approve it, and it goes to your site as a draft."}</span>
+          <span>{approved ? "Approved" : improvement ? "Approve it, and it goes to your site as a change to the page. The page stays published." : "Approve it, and it goes to your site as a draft."}</span>
         </li>
         <li className={styles.step}>
           <span className={`${styles.stepDot} ${site.sent.length || (site.api && approved) ? styles.stepDone : ""}`} aria-hidden="true" />
@@ -377,18 +417,49 @@ function WhereItGoes({ data, basePath, preview }: { data: PieceScreen; basePath:
             {site.sent.length ? (
               site.sent.map((sent) => (
                 <span key={sent.target} style={{ display: "block" }}>
-                  Sent as {sent.what}, {when(sent.at)}.{" "}
+                  {sent.way === "document" ? "Made into" : "Sent as"} {sent.what}, {when(sent.at)}.{" "}
                   {sent.link && (
                     <a href={sent.link} target="_blank" rel="noreferrer noopener">
                       Open it →
                     </a>
                   )}
+                  {sent.reason && <span className={styles.stepNote} style={{ display: "block" }}>Your site couldn&apos;t be given it. {sent.reason}</span>}
+                  {sent.steps.length > 0 && !site.live && (
+                    <span className={styles.stepNote} style={{ display: "block" }} role="list">
+                      {sent.steps.map((step, index) => (
+                        <span key={step} role="listitem" style={{ display: "block", marginTop: "0.3rem" }}>
+                          {index + 1}. {step}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                  {sent.notes.map((note) => (
+                    <span key={note} className={styles.stepNote} style={{ display: "block" }}>
+                      {note}
+                    </span>
+                  ))}
                 </span>
               ))
             ) : site.api ? (
               approved ? "Your site's own code reads it from the API; it appears when your site is built again." : "Your site's own code reads it from the API once it's approved."
             ) : site.connected.length ? (
-              approved ? "Ready to send to your site as a draft." : "Sent to your site as a draft once approved."
+              improvement
+                ? approved ? "Ready to send to your site." : "Sent to your site once approved."
+                : approved ? "Ready to send to your site as a draft." : "Sent to your site as a draft once approved."
+            ) : improvement ? (
+              <>
+                No website connected, so it&apos;s put on the page by hand.
+                {approved && (
+                  <span className={styles.stepNote} style={{ display: "block" }} role="list">
+                    {improvement.steps.map((step, index) => (
+                      <span key={step} role="listitem" style={{ display: "block", marginTop: "0.3rem" }}>
+                        {index + 1}. {step}
+                      </span>
+                    ))}
+                  </span>
+                )}{" "}
+                {rights.plan && <Link href={`${basePath}/settings/website`}>Connect your website</Link>}
+              </>
             ) : (
               <>
                 No website connected: it downloads as a Word document.{" "}
@@ -435,14 +506,14 @@ function WhereItGoes({ data, basePath, preview }: { data: PieceScreen; basePath:
                 Not live yet. {site.waiting.note} <span className={styles.stepNote}>(Looked {when(site.waiting.at)}.)</span>
               </>
             ) : (
-              "Live once you publish it on your site: the daily run finds its page."
+              improvement ? "Live once the page shows it: the daily run looks at the page." : "Live once you publish it on your site: the daily run finds its page."
             )}
             {rights.plan && !preview && approved && !site.live && (
               <form action={markLiveAction} className={styles.request} style={{ marginTop: "0.6rem" }}>
                 <Hidden slug={org.slug} piece={piece.id} />
                 <label className={styles.stepNote}>
                   Already live? Its address
-                  <input name="url" type="url" required maxLength={2000} className={styles.input} defaultValue={site.api?.url ?? undefined} placeholder="https://example.com/blog/your-article" />
+                  <input name="url" type="url" required maxLength={2000} className={styles.input} defaultValue={improvement?.page ?? site.api?.url ?? undefined} placeholder="https://example.com/blog/your-article" />
                 </label>
                 <div className={styles.formRow}>
                   <Submit variant="secondary" size="sm" pending="Checking the page…">
@@ -491,8 +562,8 @@ function History({ data }: { data: PieceScreen }) {
   );
 }
 
-export default function DraftView({ data, basePath, notice, tab = "article", preview = false }: { data: PieceScreen; basePath: string; notice?: string | string[]; tab?: DraftTab; preview?: boolean }) {
-  const { org, rights, piece, draft, versions } = data;
+export default function DraftView({ data, basePath, notice, tab, preview = false }: { data: PieceScreen; basePath: string; notice?: string | string[]; tab?: DraftTab; preview?: boolean }) {
+  const { org, rights, piece, draft, versions, improvement } = data;
   const latest = versions.at(-1)?.n ?? null;
   const showing = draft?.version ?? null;
   const revising = org.busy === `revise ${piece.id}`;
@@ -501,19 +572,25 @@ export default function DraftView({ data, basePath, notice, tab = "article", pre
   const hidden = piece.status === "writing" && !rights.staff && !data.byPerson;
   const edited = editedBy(data);
   const tabs = [
-    { id: "article" as const, label: "Article" },
+    ...(improvement && draft ? [{ id: "compare" as const, label: "Old beside new" }] : []),
+    { id: "article" as const, label: improvement ? "The new page" : "Article" },
     ...(data.diff ? [{ id: "changes" as const, label: `What changed in v${data.diff.to}` }] : []),
     ...(data.research ? [{ id: "research" as const, label: "Research" }] : []),
   ];
-  const current = tabs.find((item) => item.id === tab)?.id ?? "article";
-  const href = (id: DraftTab) => `${basePath}/content/${piece.id}${id === "article" ? (showing ? `?v=${showing}` : "") : `?tab=${id}${showing ? `&v=${showing}` : ""}`}`;
+  const first: DraftTab = tabs[0].id;
+  const current = tabs.find((item) => item.id === tab)?.id ?? first;
+  const href = (id: DraftTab) => `${basePath}/content/${piece.id}${id === first ? (showing ? `?v=${showing}` : "") : `?tab=${id}${showing ? `&v=${showing}` : ""}`}`;
+  const versionHref = (n: number) => {
+    const asked = [first === "article" ? null : "tab=article", n === latest ? null : `v=${n}`].filter(Boolean).join("&");
+    return `${basePath}/content/${piece.id}${asked ? `?${asked}` : ""}`;
+  };
 
   return (
     <>
       <PageHeader
         back={{ href: `${basePath}/content`, label: "Content" }}
         eyebrow={`${piece.format}${piece.date ? ` · ${day(piece.date)}` : ""}`}
-        title={draft?.title || piece.title}
+        title={improvement ? piece.title : draft?.title || piece.title}
         meta={
           <>
             <StatusPill status={piece.status} />
@@ -549,7 +626,7 @@ export default function DraftView({ data, basePath, notice, tab = "article", pre
                   {versions.map((version) => (
                     <Link
                       key={version.n}
-                      href={version.n === latest ? `${basePath}/content/${piece.id}` : `${basePath}/content/${piece.id}?v=${version.n}`}
+                      href={versionHref(version.n)}
                       className={(showing ?? latest) === version.n ? styles.versionCurrent : styles.version}
                       aria-current={(showing ?? latest) === version.n ? "page" : undefined}
                       title={version.byPerson ? "Changed by hand" : undefined}
@@ -559,6 +636,12 @@ export default function DraftView({ data, basePath, notice, tab = "article", pre
                     </Link>
                   ))}
                 </nav>
+              )}
+              {current === "compare" && improvement && (
+                <>
+                  <WhatChanged improvement={improvement} />
+                  <Compare data={data} improvement={improvement} />
+                </>
               )}
               {current === "article" && <Article data={data} basePath={basePath} showing={showing} latest={latest} />}
               {current === "changes" && <Changes data={data} />}
@@ -574,11 +657,11 @@ export default function DraftView({ data, basePath, notice, tab = "article", pre
         </div>
 
         <aside className={styles.stack}>
-          <Card title="Why this article">
+          <Card title={piece.kind === "refresh" ? "Why this page" : "Why this article"}>
             <p className={styles.reason}>{piece.reason}</p>
             {piece.targetQuestions.length > 0 && (
               <div className={styles.questions}>
-                <span className={styles.label}>It answers</span>
+                <span className={styles.label}>{improvement ? "The questions it's for" : "It answers"}</span>
                 {piece.targetQuestions.map((question) => (
                   <span key={question}>{question}</span>
                 ))}
@@ -592,7 +675,23 @@ export default function DraftView({ data, basePath, notice, tab = "article", pre
                 </a>
               </Note>
             )}
+            {improvement && improvement.round > 2 && <Note>The page was improved before: this is round {improvement.round - 1}.</Note>}
+            {improvement?.restores && (
+              <Note>
+                <Link href={`${basePath}/content/${improvement.restores}`} className={styles.link}>
+                  The change it undoes
+                </Link>
+              </Note>
+            )}
+            {improvement?.putBackBy && (
+              <Note>
+                <Link href={`${basePath}/content/${improvement.putBackBy}`} className={styles.link}>
+                  The version before, on its way back
+                </Link>
+              </Note>
+            )}
           </Card>
+          {!hidden && improvement && <DiagnosisCard improvement={improvement} />}
           {piece.status === "review" && data.approvalBlocked.length > 0 && (
             <Card title="Before it can be approved">
               <ul className={styles.blocks}>

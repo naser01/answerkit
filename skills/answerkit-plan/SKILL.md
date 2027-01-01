@@ -74,6 +74,15 @@ explain the plan to the owner.
   changes only those lines in answerkit.yaml. If the daily run doesn't
   run on those days, say so and offer to change `schedule: write` too.
 
+- **Pages they already have:** `npx answerkit plan --improvements 2` sets
+  how many the daily run improves a week, beside the articles. Each comes
+  from the plan's refreshes. The run reads the page, says what it lacks
+  against the pages AI cites, the facts and its format, then changes the
+  title and description, adds a summary or rewrites it. The owner approves
+  it, comments or dismisses it like an article.
+- **Put a page back:** `npx answerkit plan <piece> --put-back`, for an
+  improvement that's live; then send it as the improvement was sent.
+
 ## Topics that don't run out
 
 The plan's own sources (the questions AI doesn't answer with the

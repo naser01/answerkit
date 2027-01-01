@@ -26,12 +26,18 @@ import {
   versionDiff,
   wordCount,
   FILES,
+  handSteps,
+  heldImprovement,
+  improvementInfo,
+  pageBefore,
   editPiece,
   loadWorkspace,
   makePlan,
   setPieceStatus,
   type AuditResult,
+  type Diagnosis,
   type FixRecord,
+  type ImprovementKind,
   type OrderedItem,
   type Piece,
   type PieceStatus,
@@ -303,7 +309,7 @@ export type PlanScreen = {
   org: ScreenOrg;
   rights: DraftRights;
   items: PlanItem[];
-  pace: { perWeek: number; days: string[] } | null;
+  pace: { perWeek: number; days: string[]; improvementsPerWeek?: number } | null;
   updatedAt: string | null;
   basedOn: string | null;
   /** Writing waits for facts about the brand (a page that compares can't present it yet). */
@@ -341,10 +347,32 @@ export type CommentView = {
 
 export type WorkspaceEvent = { action: string; at: Date; who: "you" | "agency" | "client" | "run"; detail: Record<string, unknown> };
 
+/** A change to a page the site has: the page as it was, what was found wrong with it, what changed and why. */
+export type ImprovementView = {
+  kind: ImprovementKind | null;
+  /** Why it's a small change or a rewrite. */
+  why: string;
+  page: string;
+  /** Which round of work on the page this is. */
+  round: number;
+  /** The page as it was. */
+  before: { title: string; description: string; body: string; words: number } | null;
+  diagnosis: Diagnosis | null;
+  changes: string[];
+  /** What to do on a site that can't be given the change. */
+  steps: string[];
+  /** The piece that put it back as it was, and for a put-back, the improvement it undoes. */
+  putBackBy: string | null;
+  restores: string | null;
+};
+
 export type PieceScreen = {
   org: ScreenOrg;
   rights: DraftRights;
   piece: PlanItem & { targetQuestions: string[]; page: string | null };
+  improvement: ImprovementView | null;
+  /** An existing page the run hasn't improved yet: whether the pace improves any, and why this one waits. */
+  improves: { onPace: boolean; waits: string | null } | null;
   /** The draft as it is now, or the version asked for. */
   draft: { title: string; description: string; slug: string; body: string; words: number; metaError: string | null; version: number | null } | null;
   scorecard: Scorecard | null;
@@ -377,7 +405,18 @@ export type PieceScreen = {
 /** When the brand's site reads its articles through the content API: where this one should appear (null: no article address set). */
 export type ApiPiece = { url: string | null };
 
-export type SentTo = { target: Target; at: string; link: string | null; what: string };
+export type SentTo = {
+  target: Target;
+  at: string;
+  link: string | null;
+  what: string;
+  /** For an improvement: waiting on the site, live there, or the text with its steps (the site couldn't be given it). */
+  way: "waiting" | "live" | "document" | null;
+  /** Why it came as a document. */
+  reason: string | null;
+  steps: string[];
+  notes: string[];
+};
 
 export type LiveState = {
   live: { url: string; date: string; rechecks: { weeks: number; due: string; done: boolean }[]; unreadable: string | null } | null;
@@ -421,6 +460,8 @@ export function sentLink(target: Target, result: Record<string, unknown>): strin
   return null;
 }
 
+const texts = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
+
 function sentTo(dir: string, pieceId: string): SentTo[] {
   const record = loadPublish(dir, pieceId);
   if (!record) return [];
@@ -428,8 +469,18 @@ function sentTo(dir: string, pieceId: string): SentTo[] {
     target,
     at: result.at,
     link: sentLink(target, result),
+    way: result.way === "waiting" || result.way === "live" || result.way === "document" ? result.way : null,
+    reason: typeof result.reason === "string" ? result.reason : null,
+    steps: texts(result.steps),
+    notes: texts(result.notes),
     what:
-      target === "wordpress"
+      result.way === "document"
+        ? "the new text with steps"
+        : target === "wordpress" && result.way
+          ? result.way === "live" ? "a change now live in WordPress" : "a change waiting on the post in WordPress"
+          : target === "webflow" && result.way
+            ? result.way === "live" ? "a change now live in Webflow" : "a change waiting on the item in Webflow"
+            : target === "wordpress"
         ? "a draft post in WordPress"
         : target === "webflow"
           ? `a draft item in Webflow${typeof result.collection === "string" ? ` (${result.collection})` : ""}`
@@ -545,6 +596,8 @@ export async function loadPieceScreen(sql: Sql, slug: string, pieceId: string, v
   const shownTo = wanted?.n ?? versions.at(-1)?.n;
   const diffed = shownTo && shownTo > 1 ? versionDiff(dir, pieceId, shownTo - 1, shownTo) : null;
   const scorecard = readJson<Scorecard>(dir, `${folder}/scorecard.json`);
+  const info = piece.kind === "refresh" ? improvementInfo(dir, pieceId) : null;
+  const was = info?.writtenAt ? parseDraft(pageBefore(dir, pieceId)) : null;
   const comments = readComments(dir, pieceId).map((comment) => parseComment(comment.text, comment.open));
   const images = loadImages(dir, pieceId).flatMap((image) => {
     if (!/^[a-z0-9-]+\.svg$/.test(image.file)) return [];
@@ -558,6 +611,21 @@ export async function loadPieceScreen(sql: Sql, slug: string, pieceId: string, v
     org,
     rights,
     piece: { ...item, targetQuestions: piece.targetQuestions.map((question) => question.text), page: piece.page },
+    improvement: info?.writtenAt
+      ? {
+          kind: info.kind,
+          why: info.why,
+          page: info.page,
+          round: info.round,
+          before: was && was.body.trim() ? { title: String(was.meta.title ?? ""), description: String(was.meta.description ?? ""), body: was.body, words: wordCount(was.body) } : null,
+          diagnosis: info.diagnosis,
+          changes: info.changes,
+          steps: handSteps(info),
+          putBackBy: plan?.pieces.find((item) => item.fingerprint === `back:${pieceId}` && item.status !== "dismissed")?.id ?? null,
+          restores: info.restores ?? null,
+        }
+      : null,
+    improves: piece.kind === "refresh" && !draft ? { onPace: (plan?.pace.improvementsPerWeek ?? 0) > 0, waits: heldImprovement(dir, pieceId)?.reason ?? null } : null,
     draft,
     scorecard,
     versions: versions.map((entry) => ({ n: entry.n, at: entry.at, words: entry.words, passes: entry.passes, byPerson: entry.by === "person" })),
@@ -580,7 +648,7 @@ export async function loadPieceScreen(sql: Sql, slug: string, pieceId: string, v
       connected: connections.map((row) => row.kind as string),
       // The same: only those who may plan the brand's content see whether its site reads the content API.
       api: ((row) =>
-        row ? { url: row.article_address && piece.kind === "new_page" ? articleAddressFor(row.article_address, String(parseDraft(readText(dir, `${folder}/draft.md`) ?? "").meta.slug || pieceId), pieceId) : null } : null)(apiRows[0]),
+        row ? { url: info ? info.page : row.article_address && piece.kind === "new_page" ? articleAddressFor(row.article_address, String(parseDraft(readText(dir, `${folder}/draft.md`) ?? "").meta.slug || pieceId), pieceId) : null } : null)(!info || info.source ? apiRows[0] : undefined),
       ...liveState(dir, pieceId),
     },
   };
@@ -821,6 +889,8 @@ function questionWords(who: string, detail: Record<string, unknown> | null) {
 
 function feedOf(events: { action: string; piece: string | null; created_at: Date; by_agency: boolean; mine: boolean; detail: Record<string, unknown> | null }[], run: HomeRow["last_run"], runAt: Date | null, titles: Map<string, string>): FeedItem[] {
   const title = (piece: string | null | undefined) => (piece ? `“${titles.get(piece) ?? piece}”` : "a draft");
+  /** An improvement by the page's own name: its title says "Improve “…”". */
+  const pageName = (piece: string | null | undefined) => `“${(titles.get(piece ?? "") ?? "a page").replace(/^Improve “(.*)”$/, "$1")}”`;
   const items: FeedItem[] = [];
   for (const event of events) {
     const who = event.mine ? WHO.you : event.detail?.by === "run" && event.by_agency ? WHO.run : event.by_agency ? WHO.agency : WHO.client;
@@ -828,14 +898,17 @@ function feedOf(events: { action: string; piece: string | null; created_at: Date
     const text =
       event.action === "comment" ? `${who} commented on ${title(event.piece)}`
       : event.action === "revise" ? (event.detail?.outcome === "done" ? `${title(event.piece)} was revised${typeof event.detail?.version === "number" ? ` (v${event.detail.version})` : ""}` : null)
+      : event.action === "approve" && typeof event.detail?.restores === "string" ? null
       : event.action === "approve" ? (typeof event.detail?.handsOff === "number" ? `${title(event.piece)} was approved for you after ${event.detail.handsOff} days without a comment` : `${who} approved ${title(event.piece)}`)
       : event.action === "edit" ? (event.detail?.changed === false ? null : `${who} changed ${title(event.piece)}${typeof event.detail?.version === "number" ? ` (v${event.detail.version})` : ""}`)
       : event.action === "answer" ? `${who} marked a comment answered on ${title(event.piece)}`
       : event.action === "topic" ? `${who} added a topic: ${title(event.piece)}`
       : event.action === "reschedule" ? (event.detail?.next ? `${who} asked for ${title(event.piece)} next` : event.detail?.unpinned || typeof event.detail?.date !== "string" ? `${who} let ${title(event.piece)} take its own day` : `${who} moved ${title(event.piece)} to ${feedDay(event.detail.date)}`)
-      : event.action === "preferences" ? (event.detail && "handsOffDays" in event.detail ? `${who} changed hands-off approval` : `${who} changed the writing pace`)
+      : event.action === "preferences" ? (event.detail && "handsOffDays" in event.detail ? `${who} changed hands-off approval` : event.detail && "improvementsLive" in event.detail ? `${who} changed how improvements reach your site` : `${who} changed the writing pace`)
       : event.action === "dismiss" ? `${who} dismissed ${title(event.piece)}`
+      : event.action === "restore" && typeof event.detail?.putBack === "string" ? `${who} put a page back as it was before ${title(event.piece)}`
       : event.action === "restore" ? `${who} brought back ${title(event.piece)}`
+      : event.action === "publish" && typeof event.detail?.way === "string" ? `${title(event.piece)} ${event.detail.way === "live" ? "went live on your site" : event.detail.way === "waiting" ? "is waiting on your site for you to publish" : "is ready to put on your site by hand"}`
       : event.action === "publish" ? `${title(event.piece)} was sent to your site as a draft`
       : event.action === "live" ? `${title(event.piece)} went live`
       : event.action === "connect" ? "Your website was connected"
@@ -856,6 +929,7 @@ function feedOf(events: { action: string; piece: string | null; created_at: Date
       if (step.outcome !== "done") continue;
       const text =
         step.job === "draft" ? `Wrote ${title(step.piece)}: it's waiting for you`
+        : step.job === "improve" ? `Improved ${pageName(step.piece)}: it's waiting for you`
         : step.job === "check" ? "Asked AI assistants your buyers' questions"
         : step.job === "audit" ? "Audited your site"
         : step.job === "fix" ? "Made today's fix for your site"
@@ -863,7 +937,7 @@ function feedOf(events: { action: string; piece: string | null; created_at: Date
         : step.job === "llms" ? "Updated your llms.txt"
         : step.job === "revise" ? `Revised ${title(step.piece)} to answer your comments`
         : null;
-      if (text) items.push({ at, text, piece: step.job === "draft" || step.job === "revise" ? (step.piece ?? null) : null, to: step.job === "check" ? "report" : step.job === "audit" || step.job === "fix" ? "audit" : null });
+      if (text) items.push({ at, text, piece: step.job === "draft" || step.job === "improve" || step.job === "revise" ? (step.piece ?? null) : null, to: step.job === "check" ? "report" : step.job === "audit" || step.job === "fix" ? "audit" : null });
     }
   }
   return items.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);

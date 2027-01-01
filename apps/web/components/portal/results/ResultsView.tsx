@@ -31,6 +31,7 @@ const VERDICT: Record<ProofPiece["verdict"], { tone: Tone; text: string }> = {
   "no clear change": { tone: "neutral", text: "No clear change" },
   "waiting for re-checks": { tone: "blue", text: "Waiting for re-checks" },
   "not live yet": { tone: "amber", text: "Not live yet" },
+  "improved since": { tone: "neutral", text: "Improved since" },
 };
 
 /** A change in points, with whether it's more than the usual variation. */

@@ -57,6 +57,18 @@ export async function publish(id: string | undefined, options: PublishCliOptions
   const { record, result } = sent;
   appendLog(workspace, { command: "publish", piece: id, target: options.to });
   const label = { repo: "the site's repository", wordpress: "WordPress", webflow: "Webflow", document: "a Word document" }[options.to as Target];
+  // A change to a page that's live, which stays as it is until the change is applied.
+  if (result.way) {
+    const where = result.way === "document" ? "Written as a document with the steps" : result.way === "live" ? `Live on ${label}` : `Waiting on ${label}; the page stays as it is`;
+    console.log(`${style.highlight(where)}: ${id}`);
+    if (result.reason) console.log(`  ${result.reason}`);
+    if (result.way === "document") console.log(`  ${shown(path.join(workspace, String(result.file)))}`);
+    else if (result.editUrl) console.log(`  ${result.editUrl}`);
+    else if (result.branch) console.log(`  ${result.file} on branch ${result.branch}${(result.pullRequest as { url: string } | null)?.url ? `: ${(result.pullRequest as { url: string }).url}` : result.pushed ? ", pushed" : ""}`);
+    for (const [index, step] of ((result.steps as string[] | undefined) ?? []).entries()) console.log(`  ${index + 1}. ${step}`);
+    for (const note of (result.notes as string[] | undefined) ?? []) console.log(style.dim(`  ${note}`));
+    return 0;
+  }
   console.log(`${style.highlight(`Sent to ${label} as a draft`)}: ${id}`);
   switch (options.to as Target) {
     case "document":

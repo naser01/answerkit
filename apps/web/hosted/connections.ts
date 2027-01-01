@@ -5,6 +5,7 @@ import path from "node:path";
 import { CmsError, confirmLive, coverFields, loadPlan, loadPublish, PublishBlocked, PublishError, publishPiece, publishToWebflow, publishToWordPress, removeFromWebflow, removeFromWordPress, RepoError, useEnvFile as keysFromEnvFile, type Fetcher, type PublishOptions, type Target } from "@answerkit/core";
 import { withRetry, type Sql } from "./lib/db.ts";
 import { atomically, contentApiView, type ContentApiView } from "./content-api.ts";
+import { readPreferences } from "./plans.ts";
 import { DraftRefused, liveWords, onWorkspace, planPiece, record, screenOrg, sentLink, type Actor, type DraftRights, type ScreenOrg } from "./drafts.ts";
 import { hostedLlmsView, hostedLlmsWritten, type HostedLlms } from "./hosted-llms.ts";
 import { saveSummary } from "./reports.ts";
@@ -685,6 +686,9 @@ export async function sendPiece(sql: Sql, organizationId: string, pieceId: strin
   } catch (error) {
     throw siteError(error, []);
   }
+  // Whether an approved improvement goes live at once, as chosen in Settings → Content (on the person's own computer, answerkit.yaml says).
+  const [chosen] = await withRetry(() => sql`select plan, preferences from workspaces where organization_id = ${organizationId}`);
+  const live = !chosen || chosen.plan === "local" ? undefined : readPreferences(chosen.preferences).improvementsLive === true;
   keysFromEnvFile(null); // the kit never reads a workspace's .env here (useEnvFile; not a React hook)
 
   const result = await onWorkspace(sql, organizationId, `publish ${pieceId}`, async (dir) => {
@@ -692,8 +696,9 @@ export async function sendPiece(sql: Sql, organizationId: string, pieceId: strin
     if (piece.status !== "approved" && piece.status !== "published") throw new ConnectionRefused("Only an approved draft goes to the site.");
     const sent = loadPublish(dir, pieceId);
     const before = sent?.targets[target];
-    if (target === "repo" && before) throw new ConnectionRefused(`It's already in a ${to === "gitlab" ? "merge request" : "pull request"}. Make changes there.`);
-    if (sent?.live && before && target !== "document") throw new ConnectionRefused("It's live on your site, so it isn't sent again (that would turn the post back into a draft). Change it on your site.");
+    const improves = piece.kind === "refresh";
+    if (target === "repo" && before && before.way !== "document") throw new ConnectionRefused(`It's already in a ${to === "gitlab" ? "merge request" : "pull request"}. Make changes there.`);
+    if (sent?.live && before && target !== "document") throw new ConnectionRefused(improves ? "This change is live on your site already." : "It's live on your site, so it isn't sent again (that would turn the post back into a draft). Change it on your site.");
     try {
       if (!stored) return await publishPiece(dir, pieceId, "document", { now });
       const settings = stored.settings;
@@ -703,6 +708,7 @@ export async function sendPiece(sql: Sql, organizationId: string, pieceId: strin
             wordpressUrl: String(settings.url),
             credentials: { wordpress: { user: String(settings.user), password: secret } },
             fetcher: options.site ?? siteFetch,
+            ...(live === undefined ? {} : { improvementsLive: live }),
             now,
           });
         case "webflow":
@@ -714,6 +720,7 @@ export async function sendPiece(sql: Sql, organizationId: string, pieceId: strin
             fetcher: options.api ?? fetch,
             // The file itself goes to the address Webflow returns (its storage), as to any client site.
             uploadFetcher: options.upload ?? siteFetch,
+            ...(live === undefined ? {} : { improvementsLive: live }),
             now,
           });
         default: {
@@ -739,10 +746,11 @@ export async function sendPiece(sql: Sql, organizationId: string, pieceId: strin
       throw siteError(error, [secret]);
     }
   });
-  const detail = { target, link: sentLink(target, result.result), updated: Boolean(result.result.updated) };
+  const way = typeof result.result.way === "string" ? result.result.way : null;
+  const detail = { target, link: sentLink(target, result.result), updated: Boolean(result.result.updated), ...(way ? { way } : {}) };
   await record(sql, organizationId, actor, "publish", pieceId, detail);
   await saveSummary(sql, organizationId, workspaceDir(organizationId), now);
-  return { target, link: detail.link, result: result.result };
+  return { target, link: detail.link, way: way as "waiting" | "live" | "document" | null, result: result.result };
 }
 
 /**

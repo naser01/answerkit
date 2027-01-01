@@ -1711,7 +1711,9 @@ function build(input: DashboardInput, compare: boolean): Dashboard {
           ? "Its questions were reworded, or moved to another country, since it went live: nothing to compare."
         : next
           ? `Waiting for the ${next.weeks}-week re-check (${longDay(next.due)}).`
-          : "No re-check scheduled.";
+          : record.supersededBy
+            ? "Improved since: the newer version's re-checks count."
+            : "No re-check scheduled.";
       return { piece: record.piece, title: titleOf(record.piece), live: record.live!.date.slice(0, 10), url: record.live!.url || null, questions: record.baseline.length, before: beforeTally, rechecks, verdict };
     })
     .sort((a, b) => (a.live < b.live ? 1 : -1));

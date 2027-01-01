@@ -6,6 +6,7 @@ import {
   listVersions,
   loadPlan,
   loadWorkspace,
+  putBack,
   readComments,
   saveEdit,
   setPace,
@@ -32,7 +33,7 @@ import {
   type DraftRights,
   type ScreenOrg,
 } from "./drafts.ts";
-import { contentPace, HANDS_OFF_DAYS, limitsFor, readPreferences, WEEK_ORDER, type ContentPreferences, type Limits } from "./plans.ts";
+import { contentPace, HANDS_OFF_DAYS, improvementPace, limitsFor, readPreferences, WEEK_ORDER, type ContentPreferences, type Limits } from "./plans.ts";
 import { saveSummary } from "./reports.ts";
 import { hasWorkspace, workspaceDir, type PlanKey } from "./workspaces.ts";
 import { instance } from "../instance.config.ts";
@@ -271,6 +272,26 @@ export async function movePiece(sql: Sql, organizationId: string, pieceId: strin
   return piece;
 }
 
+/**
+ * `answerkit plan <piece> --put-back`, from the browser: the page as it
+ * was before an improvement, as a change of its own, approved and ready
+ * to go to the site the way the improvement did.
+ */
+export async function putBackPage(sql: Sql, organizationId: string, pieceId: string, actor: Actor, now = new Date()) {
+  const piece = await onWorkspace(sql, organizationId, `put back ${pieceId}`, (dir) => {
+    planPiece(dir, pieceId);
+    try {
+      return putBack(dir, pieceId, now);
+    } catch (error) {
+      throw kitError(error);
+    }
+  });
+  await record(sql, organizationId, actor, "restore", pieceId, { putBack: piece.id });
+  await record(sql, organizationId, actor, "approve", piece.id, { restores: pieceId });
+  await saveSummary(sql, organizationId, workspaceDir(organizationId), now);
+  return piece;
+}
+
 /* ---------- Approving several ---------- */
 
 export type SeveralApproved = { approved: string[]; refused: { piece: string; reason: string }[] };
@@ -321,7 +342,7 @@ async function savePreferences(sql: Sql, organizationId: string, change: Partial
  * by the kit's setPace now, which re-dates the plan at once, and by every
  * run after (hostedSettingsYaml). A pace above the plan's is refused.
  */
-export async function savePace(sql: Sql, organizationId: string, input: { perWeek: number; days: string[] }, actor: Actor, now = new Date()) {
+export async function savePace(sql: Sql, organizationId: string, input: { perWeek: number; days: string[]; improvementsPerWeek?: number }, actor: Actor, now = new Date()) {
   const { writes, limits } = await writingRow(sql, organizationId);
   if (!writes || limits.perWeek <= 0) throw new DraftRefused(`Your ${instance.name} team sets the pace for this brand.`);
   const perWeek = checkPerWeek(input.perWeek, limits);
@@ -330,19 +351,23 @@ export async function savePace(sql: Sql, organizationId: string, input: { perWee
   if (perWeek > 0 && !days.length) throw new DraftRefused("Choose at least one day to write on.");
   const outside = days.filter((day) => !limits.writeDays.includes(day));
   if (outside.length) throw new DraftRefused(`Your plan doesn't write on ${outside.join(", ")}.`);
-  const preference: Partial<ContentPreferences> = { perWeek, days: days.length ? days : null };
+  const improvements = input.improvementsPerWeek;
+  const mostImprovements = improvementPace(limits);
+  if (improvements !== undefined && (!Number.isInteger(improvements) || improvements < 0)) throw new DraftRefused("Choose how many pages to improve a week.");
+  if (improvements !== undefined && improvements > mostImprovements) throw new DraftRefused(`Your plan improves up to ${mostImprovements} pages a week; choose ${mostImprovements} or fewer.`);
+  const preference: Partial<ContentPreferences> = { perWeek, days: days.length ? days : null, ...(improvements === undefined ? {} : { improvementsPerWeek: improvements }) };
   const pace = contentPace(limits, { ...readPreferences({}), ...preference });
   if (hasWorkspace(organizationId)) {
     await onWorkspace(sql, organizationId, "pace", (dir) => {
       try {
-        return setPace(dir, { perWeek: pace.perWeek, days: pace.days }, now);
+        return setPace(dir, { perWeek: pace.perWeek, days: pace.days, ...(improvements === undefined ? {} : { improvementsPerWeek: pace.improvementsPerWeek }) }, now);
       } catch (error) {
         throw kitError(error);
       }
     });
   }
   await savePreferences(sql, organizationId, preference);
-  await record(sql, organizationId, actor, "preferences", null, { perWeek, days });
+  await record(sql, organizationId, actor, "preferences", null, { perWeek, days, ...(improvements === undefined ? {} : { improvementsPerWeek: improvements }) });
   if (hasWorkspace(organizationId)) await saveSummary(sql, organizationId, workspaceDir(organizationId), now);
   return pace;
 }
@@ -362,13 +387,21 @@ export async function saveHandsOff(sql: Sql, organizationId: string, days: numbe
   await record(sql, organizationId, actor, "preferences", null, { handsOffDays: days });
 }
 
+/** Whether an approved improvement goes live on the site at once, or waits there to be published (as it does unless chosen). */
+export async function saveImprovementsLive(sql: Sql, organizationId: string, live: boolean, actor: Actor) {
+  const { writes } = await writingRow(sql, organizationId);
+  if (!writes) throw new DraftRefused(`Your ${instance.name} team publishes the changes to this brand's pages with you.`);
+  await savePreferences(sql, organizationId, { improvementsLive: live });
+  await record(sql, organizationId, actor, "preferences", null, { improvementsLive: live });
+}
+
 export type ContentSettingsScreen = {
   org: ScreenOrg;
   rights: DraftRights;
   /** What the plan allows (null: the brand's this server team writes for it). */
-  limit: { perWeek: number; writeDays: string[] } | null;
+  limit: { perWeek: number; writeDays: string[]; improvementsPerWeek: number } | null;
   /** The pace runs write at now: the plan's, lowered by the preferences. */
-  pace: { perWeek: number; days: string[] } | null;
+  pace: { perWeek: number; days: string[]; improvementsPerWeek: number } | null;
 };
 
 /** Settings → Content, read as the signed-in person (null when they can't read the brand). */
@@ -379,7 +412,7 @@ export async function loadContentSettings(sql: Sql, slug: string): Promise<Conte
   if (!org.writes || !org.plan) return { org, rights, limit: null, pace: null };
   const limits = await limitsFor(sql, org.id, org.plan);
   if (limits.perWeek <= 0) return { org, rights, limit: null, pace: null };
-  return { org, rights, limit: { perWeek: limits.perWeek, writeDays: WEEK_ORDER.filter((day) => limits.writeDays.includes(day)) }, pace: contentPace(limits, org.preferences) };
+  return { org, rights, limit: { perWeek: limits.perWeek, writeDays: WEEK_ORDER.filter((day) => limits.writeDays.includes(day)), improvementsPerWeek: improvementPace(limits) }, pace: contentPace(limits, org.preferences) };
 }
 
 /* ---------- Hands-off approval, in the daily job ---------- */
@@ -392,11 +425,13 @@ export type HandsOff = { piece: string; days: number; version: number | null };
  * chosen days, and that passes every check an approval needs (no open
  * comment among them), is approved and recorded as the run's, so the
  * same run sends it to the site as a draft. Nothing when hands-off is off.
+ * With improvements going live on approval, they always wait for a person:
+ * no page changes on the site without one.
  */
 export async function approveHandsOff(sql: Sql, organizationId: string, dir: string, preferences: ContentPreferences, now = new Date()): Promise<HandsOff[]> {
   const days = preferences.handsOffDays;
   if (!days) return [];
-  const waiting = (loadPlan(dir)?.pieces ?? []).filter((piece) => piece.status === "review");
+  const waiting = (loadPlan(dir)?.pieces ?? []).filter((piece) => piece.status === "review" && !(preferences.improvementsLive && piece.kind === "refresh"));
   if (!waiting.length) return [];
   // People's own actions on each piece (a comment ticked by hand writes no date in the file): the latest counts as a touch.
   const rows = await withRetry(() => sql`

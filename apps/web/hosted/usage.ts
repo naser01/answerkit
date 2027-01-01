@@ -1,4 +1,4 @@
-import { latestAudit, listVersions, loadFixes, loadPlan, loadPublish, MODE_LABELS, modeOf, type Mode, type Piece } from "@answerkit/core";
+import { improvementInfo, latestAudit, listVersions, loadFixes, loadPlan, loadPublish, MODE_LABELS, modeOf, type Mode, type Piece } from "@answerkit/core";
 import type { Sql } from "./lib/db.ts";
 import { noLinks, screenOrg, type DraftRights, type ScreenOrg } from "./drafts.ts";
 import { allowanceFor } from "./allowance.ts";
@@ -45,10 +45,19 @@ function approvedAt(dir: string, piece: Piece) {
   return sent.length ? Math.min(...sent) : Date.parse(piece.updatedAt);
 }
 
-/** Existing pages improved since a day: refreshes approved, and the audit's fixes made. */
+/** Existing pages in the plan that a run may still improve, and the written ones nobody has approved yet. */
+export function openImprovements(dir: string) {
+  const refreshes = (loadPlan(dir)?.pieces ?? []).filter((piece) => piece.kind === "refresh");
+  return {
+    planned: refreshes.filter((piece) => piece.status === "planned" || piece.status === "researched").length,
+    waiting: refreshes.filter((piece) => (piece.status === "writing" || piece.status === "review") && Boolean(improvementInfo(dir, piece.id)?.writtenAt)).length,
+  };
+}
+
+/** Existing pages improved since a day: refreshes approved, and the audit's fixes made. A page put back as it was isn't one. */
 export function improvementsSince(dir: string, since: Date) {
   const from = since.getTime();
-  const refreshes = (loadPlan(dir)?.pieces ?? []).filter((piece) => piece.kind === "refresh" && (piece.status === "approved" || piece.status === "published") && approvedAt(dir, piece) >= from).length;
+  const refreshes = (loadPlan(dir)?.pieces ?? []).filter((piece) => piece.kind === "refresh" && (piece.status === "approved" || piece.status === "published") && improvementInfo(dir, piece.id)?.kind !== "back" && approvedAt(dir, piece) >= from).length;
   const fixes = loadFixes(dir).fixes.filter((fix) => fix.status === "done" && fix.doneAt && Date.parse(fix.doneAt) >= from).length;
   return { refreshes, fixes, total: refreshes + fixes };
 }

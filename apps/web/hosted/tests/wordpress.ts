@@ -49,6 +49,12 @@ export async function startWordPress() {
   return { url: WORDPRESS_URL, user: "editor", password: password.stdout.trim() };
 }
 
+/** What the editor's "Restore This Autosave" does, done without a browser. */
+export function restoreAutosave(id: number) {
+  const done = wp(["eval", `exit(wp_restore_post_revision(${Number(id)}) ? 0 : 1);`]);
+  if (done.status !== 0) throw new Error(`The autosave wasn't restored: ${(done.stderr || done.stdout).trim()}`);
+}
+
 /** Stops it and deletes its data. */
 export function removeWordPress() {
   compose(["--profile", "cli", "down", "-v"]);

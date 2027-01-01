@@ -4,11 +4,13 @@ import { AUDIT_DIR } from "../audit/audit.ts";
 import { loadPlan, savePlan, type Piece } from "../planning/plan.ts";
 import { planMarkdown } from "../planning/make.ts";
 import { learnedPages } from "../planning/research.ts";
+import { matchKey } from "../audit/order.ts";
 import { fetchPage } from "../safe-fetch.ts";
 import type { VoiceStats } from "../voice.ts";
 import { loadWorkspace } from "../workspace/load.ts";
 import { VOICE_FILE } from "../workspace/sources.ts";
 import { runEditor, type LinkStatus, type Scorecard } from "./editor.ts";
+import { changedText, improvementInfo, pageBefore, staleMarkers } from "./improve.ts";
 import { formatId, loadFormats } from "./formats.ts";
 import { DRAFT_FILE, listVersions, pieceDir, readComments, refreshInfo, saveVersion, SCORECARD_FILE } from "./pieces.ts";
 
@@ -66,6 +68,8 @@ export async function editPiece(
   const piece: Piece | null = plan?.pieces.find((item) => item.id === id) ?? null;
   const dir = pieceDir(workspace, id);
   const refresh = refreshInfo(workspace, id);
+  // An improvement the run wrote: a draft of a page that's live, read against that page.
+  const improves = refresh ? null : improvementInfo(workspace, id);
   const file = refresh ? path.join(dir, `page.${refresh.extension}`) : path.join(dir, DRAFT_FILE);
   if (!fs.existsSync(file)) {
     throw new PieceError(refresh ? `There's no ${path.relative(workspace, file)}.` : `There's no draft for ${id} yet. Start one: npx answerkit draft ${id}`);
@@ -76,19 +80,21 @@ export async function editPiece(
   const otherDrafts = fs.existsSync(path.dirname(dir))
     ? fs
         .readdirSync(path.dirname(dir))
-        .filter((name) => name !== id && fs.existsSync(path.join(path.dirname(dir), name, DRAFT_FILE)))
+        .filter((name) => name !== id && name !== improves?.source && !(improves && improvementInfo(workspace, name)?.page === improves.page) && fs.existsSync(path.join(path.dirname(dir), name, DRAFT_FILE)))
         .map((name) => ({ id: name, text: fs.readFileSync(path.join(path.dirname(dir), name, DRAFT_FILE), "utf8") }))
     : [];
 
   const scorecard: Scorecard = await runEditor({
-    text,
+    // A small improvement is read for what it changes: the rest of the page stays as it is.
+    text: improves ? changedText(improves, text) : text,
+    ...(improves ? { improves: { before: pageBefore(workspace, id), small: improves.kind !== "rewrite", stale: staleMarkers(piece) } } : {}),
     mode: refresh ? "refresh" : "draft",
     piece: piece ? { targetQuestions: piece.targetQuestions, format: formatId(piece.format) } : null,
     profile: loaded.profile,
     facts: loaded.facts,
     formats,
     // A change to an existing page is expected to repeat it.
-    ownPages: refresh ? [] : learnedPages(workspace).map((page) => ({ url: page.url, text: page.text })),
+    ownPages: refresh ? [] : learnedPages(workspace).filter((page) => !improves || matchKey(page.url) !== matchKey(improves.page)).map((page) => ({ url: page.url, text: page.text })),
     otherDrafts,
     knownPages: knownPages(workspace),
     voice: readVoice(workspace),

@@ -116,6 +116,26 @@ export function versionDiff(workspace: string, id: string, from?: number, to?: n
   return { from: start.n, to: end.n, ...unifiedDiff(fs.readFileSync(path.join(dir, start.file), "utf8"), fs.readFileSync(path.join(dir, end.file), "utf8"), { from: `v${start.n}`, to: `v${end.n}` }) };
 }
 
+/** Where each published piece is live, and since when (from content/<piece>/publish.json). */
+export function livePieces(workspace: string): { piece: string; url: string; date: string }[] {
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(path.join(workspace, CONTENT_DIR));
+  } catch {
+    return [];
+  }
+  return names
+    .flatMap((piece) => {
+      try {
+        const { live } = JSON.parse(fs.readFileSync(path.join(pieceDir(workspace, piece), "publish.json"), "utf8")) as { live?: { url: string; date: string } | null };
+        return live?.url ? [{ piece, url: live.url, date: live.date }] : [];
+      } catch {
+        return [];
+      }
+    })
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
 /* ---------- Comments ---------- */
 
 export type Comment = { line: number; open: boolean; text: string };

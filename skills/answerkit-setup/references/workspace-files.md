@@ -35,6 +35,7 @@ Run it again at any time: it adds missing files and never overwrites.
 | `content/<piece>/research.md` | A piece's research pack | `answerkit research`, finished by the agent |
 | `content/<piece>/draft.md` | The draft, with its header (title, description, slug, language, format, target questions, images, structured data) | The agent (`answerkit draft` starts it) |
 | `content/<piece>/scorecard.json`, `versions/`, `comments.md` | The editor's verdict, every version, the owner's comments | `answerkit edit`, `answerkit comment` |
+| `content/<piece>/before.md`, `improvement.json` | For an improvement the daily run wrote: the page as it was, and why and what changed | `answerkit run` |
 | `content/<piece>/page.<ext>`, `refresh.diff` | A change to a live page, and its patch | `answerkit refresh` |
 | `formats/<id>.md` | Your own page formats (optional) | Owner, with the agent |
 | `content/<piece>/publish.json` | Where a piece was sent (and each image's id on the site, so sending again doesn't upload it twice), when it went live, its re-checks with the before and after numbers | `answerkit publish`, `published` |
@@ -74,6 +75,8 @@ market:                       # optional; where questions are asked from (ChatGP
 search_console: sc-domain:example.com   # optional; Google Search data in each check
 content:
   per_week: 2                 # pieces of writing a week in the content plan (0 to 20)
+  improvements_per_week: 1    # live pages the daily run improves a week, beside them (0 to 21; left out, none)
+  improvements_live: false    # true: an approved improvement goes live at once on WordPress or Webflow
   days: [monday, thursday]    # the days they're planned for
 schedule:                     # what `answerkit run` does on which days
   track: [monday]             # the AI visibility check; daily costs more: npx answerkit schedule --track daily

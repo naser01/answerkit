@@ -5,7 +5,7 @@ import { appendLog, FILES } from "../workspace/files.ts";
 import { loadWorkspace } from "../workspace/load.ts";
 import { setSettingText, SettingsTextError } from "../workspace/settings-text.ts";
 import { changePiece } from "../writing/revise.ts";
-import { planMarkdown } from "./make.ts";
+import { paceOf, planMarkdown } from "./make.ts";
 import { brandSpelling, formatFor, loadPlan, PLAN_FORMAT, savePlan, schedule, uniqueId, WEEKDAYS, type Pace, type Piece, type Plan } from "./plan.ts";
 import { sameTopicAs } from "./topics.ts";
 
@@ -51,7 +51,7 @@ export function addTopic(workspace: string, topic: string, now = new Date()): { 
   if (words.length > 200) throw new PlanChangeError("Keep a topic under 200 characters: it becomes the piece's title.");
   const loaded = loadWorkspace(workspace);
   const stamp = now.toISOString();
-  const plan: Plan = loadPlan(workspace) ?? { format: PLAN_FORMAT, updatedAt: stamp, basedOn: { check: null }, pace: loaded.settings.content, facts: [], pieces: [] };
+  const plan: Plan = loadPlan(workspace) ?? { format: PLAN_FORMAT, updatedAt: stamp, basedOn: { check: null }, pace: paceOf(loaded.settings), facts: [], pieces: [] };
   const open = plan.pieces.filter((piece) => piece.status !== "dismissed" && piece.status !== "published");
   const same = open.find((piece) => sameTopicAs(words, [piece.title, ...piece.targetQuestions.map((question) => question.text)]));
   if (same) return { piece: same, added: false };
@@ -93,9 +93,16 @@ export function writeNext(workspace: string, id: string, now = new Date()) {
   const plan = loadPlan(workspace);
   const piece = plan?.pieces.find((item) => item.id === id);
   if (!plan || !piece) throw new PlanChangeError(`There's no piece called ${id} in the plan.`);
-  if (piece.kind !== "new_page") throw new PlanChangeError(piece.kind === "refresh" ? `${id} changes an existing page: the runs don't write it, so it has no writing day.` : `${id} is a placement brief: it isn't written.`);
+  if (piece.kind === "placement") throw new PlanChangeError(`${id} is a placement brief: it isn't written.`);
+  if (piece.kind === "refresh" && !plan.pace.improvementsPerWeek) {
+    throw new PlanChangeError(
+      plan.pace.improvementsPerWeek === undefined
+        ? `${id} changes an existing page: the runs don't write it, so it has no writing day. To have them improve pages: content: improvements_per_week in answerkit.yaml.`
+        : `${id} changes an existing page, and the pace improves none (content: improvements_per_week is 0): set that first.`,
+    );
+  }
   if (piece.status !== "planned" && piece.status !== "researched") throw new PlanChangeError(`${id} is ${piece.status}: only a piece not started yet can be written next.`);
-  const day = nextWritingDay(plan.pace, now);
+  const day = nextWritingDay(piece.kind === "refresh" ? { ...plan.pace, perWeek: plan.pace.improvementsPerWeek! } : plan.pace, now);
   if (!day) throw new PlanChangeError("The pace writes on no day (content: per_week is 0, or no days): set one first.");
   return changePiece(workspace, id, { date: day }, now);
 }
@@ -106,8 +113,10 @@ export function writeNext(workspace: string, id: string, now = new Date()) {
  * days) with the rest of the file as it was, and the plan re-dated at the
  * new pace.
  */
-export function setPace(workspace: string, change: { perWeek?: number; days?: string[] }, now = new Date()) {
-  if (change.perWeek === undefined && change.days === undefined) throw new PlanChangeError("Say what to change: how many a week, or which days.");
+export function setPace(workspace: string, change: { perWeek?: number; days?: string[]; improvementsPerWeek?: number }, now = new Date()) {
+  if (change.perWeek === undefined && change.days === undefined && change.improvementsPerWeek === undefined) throw new PlanChangeError("Say what to change: how many a week, or which days.");
+  const improvements = change.improvementsPerWeek;
+  if (improvements !== undefined && (!Number.isInteger(improvements) || improvements < 0 || improvements > 21)) throw new PlanChangeError("Improvements a week should be a whole number from 0 to 21.");
   if (change.perWeek !== undefined && (!Number.isInteger(change.perWeek) || change.perWeek < 0 || change.perWeek > 21)) throw new PlanChangeError("Pieces a week should be a whole number from 0 to 21.");
   let days: string[] | undefined;
   if (change.days !== undefined) {
@@ -125,13 +134,14 @@ export function setPace(workspace: string, change: { perWeek?: number; days?: st
   try {
     if (change.perWeek !== undefined) text = setSettingText(text, "content", "per_week", change.perWeek);
     if (days) text = setSettingText(text, "content", "days", days);
+    if (improvements !== undefined) text = setSettingText(text, "content", "improvements_per_week", improvements);
   } catch (error) {
     if (error instanceof SettingsTextError) throw new PlanChangeError(error.message);
     throw error;
   }
   fs.writeFileSync(file, text);
-  const pace = loadWorkspace(workspace).settings.content;
-  if ((change.perWeek !== undefined && pace.perWeek !== change.perWeek) || (days && pace.days.join() !== days.join())) {
+  const pace = paceOf(loadWorkspace(workspace).settings);
+  if ((improvements !== undefined && pace.improvementsPerWeek !== improvements) || (change.perWeek !== undefined && pace.perWeek !== change.perWeek) || (days && pace.days.join() !== days.join())) {
     fs.writeFileSync(file, before);
     throw new PlanChangeError("Couldn't change the pace in answerkit.yaml on its own: set content: per_week and days there by hand.");
   }
@@ -140,6 +150,6 @@ export function setPace(workspace: string, change: { perWeek?: number; days?: st
     const updated: Plan = { ...plan, updatedAt: now.toISOString(), pace, pieces: schedule(plan.pieces, pace, now) };
     savePlan(workspace, updated, planMarkdown(updated, brandOf(workspace), now));
   }
-  appendLog(workspace, { command: "plan", pace: { perWeek: pace.perWeek, days: pace.days } }, now);
+  appendLog(workspace, { command: "plan", pace }, now);
   return { pace, plan: loadPlan(workspace) };
 }

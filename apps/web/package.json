@@ -36,6 +36,7 @@
     "test:content-sites": "node hosted/tests/content-sites.ts",
     "test:drafts": "node hosted/tests/drafts.ts",
     "test:health": "node hosted/tests/health.ts",
+    "test:improvements": "node hosted/tests/improvements.ts",
     "test:isolation": "node hosted/tests/isolation-parts.ts",
     "test:queue": "node hosted/tests/queue.ts",
     "test:repository-apps": "node hosted/tests/repository-apps.ts",

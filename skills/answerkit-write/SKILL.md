@@ -69,7 +69,9 @@ words. A comment settled without a change is ticked with
 
 ## Change an existing page
 
-For a refresh piece (or any update to a live page), follow
+The daily run writes refreshes on its own when `improvements_per_week` is
+set (content/<piece>/improvement.json is its record); leave those to it
+unless the owner asks you. For one you write yourself, follow
 [references/refreshing.md](references/refreshing.md): start from the
 page's source file, `npx answerkit refresh <piece> --file <path>`, edit the
 copy, check it with `edit`, then `npx answerkit refresh <piece>` writes a

@@ -34,7 +34,7 @@ export type ProofPiece = {
   title: string;
   live: { url: string; date: string } | null;
   rechecks: { weeks: number; due: string; state: string; check: string | null; results: { question: string; before: Rate | null; after: Rate | null }[] }[];
-  verdict: "moved up" | "moved down" | "no clear change" | "waiting for re-checks" | "not live yet";
+  verdict: "moved up" | "moved down" | "no clear change" | "waiting for re-checks" | "improved since" | "not live yet";
 };
 export type ProofAudit = { date: string; score: number; urgent: number };
 
@@ -147,6 +147,8 @@ export async function buildProof(workspace: string, now = new Date()): Promise<P
       const moved = before.answers && after.answers ? questionsChange(lastDone.results.map((item) => ({ id: item.question, now: item.after, before: item.before }))) : null;
       verdict = !moved || !moved.clear ? "no clear change" : moved.change > 0 ? "moved up" : "moved down";
     }
+    // Changed again before its first re-check: that piece's re-checks say how the page does.
+    if (record.live && !lastDone && record.supersededBy) verdict = "improved since";
     const title = plan?.pieces.find((item) => item.id === record.piece)?.title ?? record.piece;
     if (!record.live) didntWork.push(`"${title}" was sent out as a draft (${Object.keys(record.targets).join(", ")}) but isn't recorded as live.`);
     const reworded = status.find((item) => item.piece === record.piece && item.weeks === lastDone?.weeks)?.changed.length && !lastDone!.results.some((item) => item.after);

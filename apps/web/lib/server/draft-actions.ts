@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { confirmLiveAddress, isKind, KIND_NAMES, sendPiece } from "@/hosted/connections.ts";
 import { contentApiSetUp, syncContentApi } from "@/hosted/content-api.ts";
-import { addTopicToPlan, answerCommentByHand, approvePieces, movePiece, saveDraftEdit, saveHandsOff, savePace, writeNextPiece } from "@/hosted/content-control.ts";
+import { addTopicToPlan, answerCommentByHand, approvePieces, movePiece, putBackPage, saveDraftEdit, saveHandsOff, saveImprovementsLive, savePace, writeNextPiece } from "@/hosted/content-control.ts";
 import { approvePiece, commentOnPiece, dismissPiece, DraftRefused, PIECE_ID, restorePiece, revisePieceNow, reviseRefusal } from "@/hosted/drafts.ts";
 import { SecretsUnavailable } from "@/hosted/secrets.ts";
 import { WorkspaceAccessError, WorkspaceBusy } from "@/hosted/workspaces.ts";
@@ -18,7 +18,9 @@ import { frameChanged } from "./frame";
    approve, dismiss, bring back, send an approved draft to the brand's
    website, and say where it's live; and edit a draft by hand,
    tick a comment answered, add a topic, write a piece next or move it,
-   approve several at once, and the content settings (pace, hands-off).
+   approve several at once, put a page back as it was before an
+   improvement, and the content settings (pace, hands-off, whether an
+   approved improvement goes live at once).
 
    Each action first asks the database, as the signed-in user, whether
    they may (can_review_drafts, can_approve_drafts, can_plan_content);
@@ -160,7 +162,7 @@ export async function approveDraftAction(formData: FormData) {
   try {
     const org = await draftOrg(viewer, slug, "approve");
     // Asked together: approving, and whether the site reads its articles through the content API (for the notice).
-    const [, viaApi] = await Promise.all([approvePiece(db(), org.id, piece, org.actor), contentApiSetUp(db(), org.id)]);
+    const [approved, viaApi] = await Promise.all([approvePiece(db(), org.id, piece, org.actor), contentApiSetUp(db(), org.id)]);
     // A site that reads its articles through the content API is told to build again (its hook, once), after the page has answered.
     after(async () => {
       try {
@@ -169,7 +171,9 @@ export async function approveDraftAction(formData: FormData) {
         console.error(`content API after approving ${piece}:`, error instanceof Error ? error.message : error);
       }
     });
-    notice = viaApi
+    notice = approved.kind === "refresh"
+      ? "Approved. It goes to your site as a change to the page, which stays published as it is meanwhile."
+      : viaApi
       ? "Approved. Your site's code can read it from the API now, and your build hook is called if you've set one."
       : "Approved. It's ready to go to your site as a draft; nothing goes live without you.";
   } catch (error) {
@@ -187,7 +191,7 @@ export async function dismissPieceAction(formData: FormData) {
   try {
     const org = await draftOrg(viewer, slug, "plan");
     await dismissPiece(db(), org.id, piece, org.actor);
-    notice = "Dismissed. It won't be written; you can bring it back from the plan.";
+    notice = formData.get("skip") ? "Skipped. The page stays as it is; you can bring the change back from the plan." : "Dismissed. It won't be written; you can bring it back from the plan.";
   } catch (error) {
     notice = friendly(error);
   }
@@ -210,6 +214,31 @@ export async function restorePieceAction(formData: FormData) {
   }
   if (where === "plan") backToContent(formData, slug, notice);
   back(slug, piece, notice, where);
+}
+
+/** The page as it was before an improvement, put back: a change of its own, approved, to go to the site as the improvement did. Gate: approve. */
+export async function putBackAction(formData: FormData) {
+  const slug = slugFrom(formData);
+  const piece = pieceFrom(formData);
+  const viewer = await requireViewer(`/portal/${slug}/content/${piece}`);
+  let notice: string;
+  let to = piece;
+  try {
+    const org = await draftOrg(viewer, slug, "approve");
+    const made = await putBackPage(db(), org.id, piece, org.actor);
+    to = made.id;
+    after(async () => {
+      try {
+        await syncContentApi(db(), org.id);
+      } catch (error) {
+        console.error(`content API after putting back ${piece}:`, error instanceof Error ? error.message : error);
+      }
+    });
+    notice = "The version before is ready to go back. Send it to your site below, or the next run does.";
+  } catch (error) {
+    notice = friendly(error);
+  }
+  back(slug, to, notice, "piece", "site");
 }
 
 /* ---------- Control of the content ---------- */
@@ -389,12 +418,14 @@ export async function savePaceAction(formData: FormData) {
   const slug = slugFrom(formData);
   const perWeek = Number(field(formData, "perWeek", 3));
   const days = formData.getAll("days").map((value) => String(value).slice(0, 12));
+  const improvements = field(formData, "improvements", 3);
   const viewer = await requireViewer(`/portal/${slug}/settings/content`);
   let notice: string;
   try {
     const org = await draftOrg(viewer, slug, "plan");
-    const pace = await savePace(db(), org.id, { perWeek, days }, org.actor);
-    notice = pace.perWeek ? `Saved: ${plural(pace.perWeek, "article")} a week. The plan's dates have moved to match.` : "Saved: no new articles for now. Drafts already written stay yours to review.";
+    const pace = await savePace(db(), org.id, { perWeek, days, ...(improvements ? { improvementsPerWeek: Number(improvements) } : {}) }, org.actor);
+    const pages = improvements && pace.improvementsPerWeek ? ` and ${plural(pace.improvementsPerWeek, "page")} improved` : "";
+    notice = pace.perWeek || pages ? `Saved: ${pace.perWeek ? plural(pace.perWeek, "article") : "no new articles"}${pages} a week. The plan's dates have moved to match.` : "Saved: no new articles for now. Drafts already written stay yours to review.";
   } catch (error) {
     notice = friendly(error);
   }
@@ -418,6 +449,22 @@ export async function saveHandsOffAction(formData: FormData) {
   backToSettings(slug, notice, "hands-off");
 }
 
+/** Whether an approved improvement goes live on the site at once. Gate: approve. */
+export async function saveImprovementsLiveAction(formData: FormData) {
+  const slug = slugFrom(formData);
+  const live = field(formData, "improvementsLive", 3) === "on";
+  const viewer = await requireViewer(`/portal/${slug}/settings/content`);
+  let notice: string;
+  try {
+    const org = await draftOrg(viewer, slug, "approve");
+    await saveImprovementsLive(db(), org.id, live, org.actor);
+    notice = live ? "Saved: an improvement you approve goes live on WordPress or Webflow when it's sent." : "Saved: an approved improvement waits on your site until you publish it there.";
+  } catch (error) {
+    notice = friendly(error);
+  }
+  backToSettings(slug, notice, "improvements");
+}
+
 /** Sends an approved draft to the brand's connected website as a draft (or makes its Word document). */
 export async function sendPieceAction(formData: FormData) {
   const slug = slugFrom(formData);
@@ -432,7 +479,13 @@ export async function sendPieceAction(formData: FormData) {
     notice =
       to === "document"
         ? "The Word document is ready."
-        : `Sent to ${KIND_NAMES[to]} as a draft${sent.result.updated ? " (its earlier draft there was updated)" : ""}. Nothing is published until you publish it there.`;
+        : sent.way === "document"
+          ? `${KIND_NAMES[to]} can't be given this change. The new text and the steps to put it on the page are below.`
+          : sent.way === "live"
+            ? `The change is live on ${KIND_NAMES[to]}.`
+            : sent.way === "waiting"
+              ? `Sent to ${KIND_NAMES[to]} as a change to the page. The page stays as it is until you publish the change there.`
+              : `Sent to ${KIND_NAMES[to]} as a draft${sent.result.updated ? " (its earlier draft there was updated)" : ""}. Nothing is published until you publish it there.`;
   } catch (error) {
     notice = friendly(error);
   }

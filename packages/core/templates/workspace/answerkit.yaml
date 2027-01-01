@@ -116,6 +116,10 @@ caps:
 content:
   per_week: 2
   days: [monday, thursday]
+  # improvements_per_week: 1  # pages you already have, improved by the daily run
+  #                           # beside the articles, never instead of one
+  # improvements_live: true   # an approved improvement goes live at once on
+  #                           # WordPress or Webflow; otherwise it waits there
 
 # Optional: where approved pieces go as drafts (`npx answerkit publish`).
 # Credentials go in .env: WORDPRESS_USER and WORDPRESS_APP_PASSWORD,

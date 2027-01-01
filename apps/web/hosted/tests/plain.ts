@@ -22,7 +22,7 @@ import postgres from "postgres";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const ISOLATION = ["1/5", "2/5", "3/5", "4/5", "5/5", "links", "actions-A", "actions-B", "after"].map((part) => `isolation:${part}`);
-const SUITES = [...ISOLATION, "access", "visibility", "billing", "bridge", "connections", "content-api", "drafts", "golive", "health", "queue", "repository-apps", "settings", "signup", "team", "articles", "results", "backups", "server-check"]
+const SUITES = [...ISOLATION, "access", "visibility", "billing", "bridge", "connections", "content-api", "drafts", "golive", "health", "improvements", "queue", "repository-apps", "settings", "signup", "team", "articles", "results", "backups", "server-check"]
   // A deployment's own suites, where they are.
   .filter((name) => name.includes(":") || fs.existsSync(path.join(import.meta.dirname, `${name}.ts`)));
 const AT_ONCE = 6;

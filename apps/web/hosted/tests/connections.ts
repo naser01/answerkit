@@ -50,6 +50,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { instance } from "../../instance.config.ts";
 
@@ -883,6 +884,44 @@ try {
     );
     const stillLive = (await (await fetch(`${site.url}/wp-json/wp/v2/posts/${postId}?context=edit`, { headers: { Authorization: auth } })).json()) as { status?: string };
     check(stillLive.status === "publish", "and the post is still published");
+
+    // An improvement of that live page: WordPress holds it while the post stays published, until the owner restores it.
+    const improving = (await import(pathToFileURL(path.join(import.meta.dirname, "../../../../packages/core/test/fixtures/improving.ts")).href)) as { analyst: () => import("@answerkit/core").Analyst };
+    /** A pretend writer that keeps the page and adds what it lacked. */
+    const betterPage: Writer = async ({ input }) => {
+      const now = input.slice(input.indexOf("OUR PAGE NOW:\n") + 14, input.indexOf("\n\nPIECE: ")).trim();
+      return { draft: `${now}\n\n## Questions to ask before you choose\n\n- Which reports come with the monthly fee, and which cost more.\n- How soon after the month ends the books are ready to read.\n`, changes: ["Questions to ask are new: the cited pages have them."], costUsd: 0.05, model: "gpt-5.6-terra" };
+    };
+    const raw = async () => (await (await fetch(`${site.url}/wp-json/wp/v2/posts/${postId}?context=edit`, { headers: { Authorization: auth } })).json()) as { status: string; title: { raw: string }; content: { raw: string } };
+    const pageText = async () => (await fetch(livePost.link!)).text();
+    const was = await raw();
+    fs.writeFileSync(profileFile, profileBefore.replace(/^site: .*$/m, `site: "${site.url}/"`));
+    const settingsBefore = fs.readFileSync(settingsFile, "utf8");
+    fs.writeFileSync(settingsFile, settingsBefore.replace(/^( {2}per_week: .*)$/m, "$1\n  improvements_per_week: 1"));
+    const planFile = path.join(dir, "plan.json");
+    const planNow = JSON.parse(fs.readFileSync(planFile, "utf8"));
+    const original = planNow.pieces.find((item: { id: string }) => item.id === piece);
+    planNow.pieces.push({ ...original, id: "improve-it", fingerprint: "refresh:improve-it", kind: "refresh", title: "Improve the page", page: livePost.link, status: "researched", date: "2026-12-21", pinned: false, research: null, evidence: { query: "cost", impressions: 300, clicks: 6, position: 11 } });
+    fs.writeFileSync(planFile, JSON.stringify(planNow));
+    const improved = await kit.runScheduled(dir, { only: ["write"], now: at(21), envFile: null, writer: betterPage, analyst: improving.analyst(), fetcher: pageFetcher, pageFetcher: siteFetching.sitePageFetch, checkLink: async () => ({ status: 200 }), publishFetcher: wordpressOnly });
+    const improveStep = improved.steps.find((item) => item.job === "improve");
+    check(improveStep?.outcome === "done" && improveStep.piece === "improve-it", `a run improves the live page: ${improveStep?.detail}`, JSON.parse(fs.readFileSync(path.join(dir, "content", "improve-it", "scorecard.json"), "utf8")).checks.filter((item: { status: string }) => item.status === "fail"));
+    kit.changePiece(dir, "improve-it", { status: "approved" }, at(21, 9));
+    const held = await connections.sendPiece(tx, org.id, "improve-it", "wordpress", actor, { now: at(21, 10) });
+    const after = await raw();
+    check(held.way === "waiting" && after.status === "publish" && after.content.raw === was.content.raw && !(await pageText()).includes("Questions to ask before you choose"), "approved and sent, the post is still published and its page as it was", { way: held.way, reason: held.result.reason });
+    wordpress.restoreAutosave(Number(held.result.autosave));
+    const applied = await raw();
+    check(applied.status === "publish" && (await pageText()).includes("Questions to ask before you choose"), "restored in WordPress, the page shows it", applied.status);
+    const nextDay = await kit.runScheduled(dir, { now: at(22), envFile: null, writer: null, publishFetcher: wordpressOnly, pageFetcher: siteFetching.sitePageFetch, publish: run.options });
+    check(kit.loadPublish(dir, "improve-it")?.live?.url !== undefined, "the next run sees the page changed and counts its re-checks from that day", nextDay.steps);
+    const back = kit.putBack(dir, "improve-it", at(23));
+    const returned = await connections.sendPiece(tx, org.id, back.id, "wordpress", actor, { now: at(23, 9) });
+    wordpress.restoreAutosave(Number(returned.result.autosave));
+    const restored = await raw();
+    check(restored.status === "publish" && restored.content.raw === was.content.raw && restored.title.raw === was.title.raw, "put back and restored, the post says exactly what it did before", { title: [was.title.raw, restored.title.raw], same: restored.content.raw === was.content.raw });
+    fs.writeFileSync(profileFile, profileBefore);
+    fs.writeFileSync(settingsFile, settingsBefore);
     check(!holdsAny(workspaceText(dir), site.password), "the workspace holds no application password");
     await connections.removeConnection(tx, org.id, "wordpress", actor);
     check((await connections.publishingFor(tx, org.id)).targets.join(",") === "document", "removed, the next run sends only Word documents");

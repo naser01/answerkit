@@ -338,7 +338,7 @@ async function WorkspacePreview({ slug, section, piece, query }: { slug: string;
     }
     if ((section === "plan" || section === "content") && piece) {
       const data = await loadPieceScreen(sql, slug, piece, version);
-      const tab = query.tab === "changes" || query.tab === "research" ? query.tab : "article";
+      const tab = query.tab === "article" || query.tab === "changes" || query.tab === "research" ? query.tab : undefined;
       return { orgs, org: data?.org ?? null, body: data ? <DraftView data={data} basePath={base} tab={tab} preview /> : null };
     }
     if (section === "plan" || section === "content") {

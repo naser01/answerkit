@@ -62,6 +62,13 @@ Commands:
                       when the plan is refreshed
       --pace <n>      Articles a week, 0 to 21 (sets content: per_week:)
       --days <list>   Writing days, such as monday,thursday (content: days:)
+      --improvements <n>
+                      Live pages to improve a week, 0 to 21, beside the
+                      articles (content: improvements_per_week:). The daily
+                      run writes them: a new title and description, a
+                      summary, or the page rewritten
+      --put-back      With an improvement that's live: put the page back as
+                      it was; then send it as you sent the improvement
       --json          Print the plan as JSON
   research [piece...]
                   Gather research packs into content/<piece>/research.md.
@@ -90,14 +97,19 @@ Commands:
                   comments (and what the editor still finds), within the
                   caps; ticks each comment with what changed. Uses
                   schedule: writer_model.
-  refresh <piece> Change an existing page: with --file, start from its
-                  source; without, write the patch and check it applies.
+  refresh <piece> Change an existing page yourself: with --file, start
+                  from its source; without, write the patch and check it
+                  applies. (The daily run writes improvements on its own:
+                  plan --improvements.)
       --file <path>   The page's source file in the site's repository
   publish <piece> Send an approved piece to the site as a draft, and
                   schedule its re-checks at 2, 4 and 8 weeks. Refuses until
                   it's approved, passes the editor, has nothing [to confirm]
                   or open, uses the business's own facts, and fits the
-                  weekly limit.
+                  weekly limit. An improvement is sent as a change that
+                  waits (the page stays live as it is): a pull request, a
+                  WordPress autosave, a staged Webflow item, or a document
+                  with steps when the site can't hold one.
       --to <target>   repo, wordpress, webflow or document
       --push          repo: push the branch and open a draft pull request
       --date <day>    When it's planned to go live (default: its plan date)

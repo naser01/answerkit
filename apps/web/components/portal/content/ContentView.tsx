@@ -27,7 +27,7 @@ const TABS: { id: ContentTab; label: string; statuses: PlanItem["status"][]; emp
   { id: "review", label: "To review", statuses: ["review"], empty: "No draft is waiting for you. A new one arrives as a draft for you to read; you get an email when it does." },
   { id: "progress", label: "In progress", statuses: ["writing"], empty: "Nothing is being written right now." },
   { id: "scheduled", label: "Scheduled", statuses: ["planned", "researched"], empty: "Nothing is scheduled. The plan is made from your checks: the questions AI doesn't name you for yet. Add a topic of your own above." },
-  { id: "approved", label: "Approved", statuses: ["approved"], empty: "Nothing approved yet. Approved drafts go to your site as drafts; nothing goes live without you." },
+  { id: "approved", label: "Approved", statuses: ["approved"], empty: "Nothing approved yet. Approved drafts go to your site as drafts, and improvements as changes waiting on the page; nothing goes live without you." },
   { id: "published", label: "Published", statuses: ["published"], empty: "Nothing published yet. Once a page is live, its questions are asked again at two, four and eight weeks." },
   { id: "dismissed", label: "Dismissed", statuses: ["dismissed"], empty: "Nothing dismissed." },
 ];
@@ -185,7 +185,7 @@ export default function ContentView({
                         {item.status !== "review" && <StatusPill status={item.status} />}
                         {item.status === "review" && <ButtonLink href={`${basePath}/content/${item.id}`} size="sm">Review</ButtonLink>}
                         {canPlan && scheduled && (
-                          <ScheduledMenu slug={org.slug} piece={item.id} pinned={item.pinned} next={item.kind === "new_page" && !org.paused && org.writes} back={{ from: "plan", tab: current.id }} />
+                          <ScheduledMenu slug={org.slug} piece={item.id} pinned={item.pinned} next={(item.kind === "new_page" || (item.kind === "refresh" && (data.pace?.improvementsPerWeek ?? 0) > 0)) && !org.paused && org.writes} back={{ from: "plan", tab: current.id }} />
                         )}
                         {canPlan && item.status === "dismissed" && (
                           <form action={restorePieceAction}>

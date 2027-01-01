@@ -92,6 +92,41 @@ export type WordPressPublish = {
 /** A chart in a WordPress post: the block editor's image markup, so WordPress adds its own sizes. */
 export const wordPressFigure = (image: PlacedImage) => figureHtml(image, image.url, { figureClass: "wp-block-image size-full", imgClass: `wp-image-${image.id}` });
 
+/** Puts PNG copies in the media library, each with its alt text; one already there, unchanged, is used again. */
+export async function uploadToWordPress(call: ReturnType<typeof wordPressCaller>, user: string, images: CmsImage[], previous: SentImage[] = []) {
+  const placed: PlacedImage[] = [];
+  const notes: string[] = [];
+  for (const image of images) {
+    const before = previous.find((sent) => sent.file === image.file && sent.source === image.source);
+    if (before && typeof before.id === "number") {
+      const found = await call(`/wp/v2/media/${before.id}`);
+      const data = await json(found);
+      if (found.ok && data.id === before.id) {
+        placed.push(placedFrom(image, before.id, typeof data.source_url === "string" ? data.source_url : before.url));
+        continue;
+      }
+    }
+    const uploaded = await call("/wp/v2/media", {
+      method: "POST",
+      headers: { "Content-Type": "image/png", "Content-Disposition": `attachment; filename="${image.fileName}"` },
+      body: new Uint8Array(image.png),
+    });
+    const data = await json(uploaded);
+    if (uploaded.status === 401 || uploaded.status === 403) {
+      notes.push(`WordPress didn't let ${user} upload images (${uploaded.status}: ${String(data.message ?? "")}), so the draft went without them. Uploading needs an author, editor or administrator.`);
+      break;
+    }
+    if (!uploaded.ok || typeof data.id !== "number" || typeof data.source_url !== "string") {
+      notes.push(`${image.kind === "cover" ? "The cover" : image.file} didn't upload (WordPress answered ${uploaded.status}: ${String(data.message ?? "no media item was made")}).`);
+      continue;
+    }
+    const alt = await call(`/wp/v2/media/${data.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ alt_text: image.alt }) });
+    if (!alt.ok) notes.push(`${image.file}'s alt text wasn't saved (WordPress answered ${alt.status}); add it in the media library.`);
+    placed.push(placedFrom(image, data.id, data.source_url));
+  }
+  return { placed, notes };
+}
+
 /**
  * A draft post through the WordPress REST API, signed in with an
  * application password (Users → Profile → Application Passwords). Sending
@@ -112,37 +147,7 @@ export async function publishToWordPress(params: {
   const site = params.siteUrl.replace(/\/+$/, "");
   const call = wordPressCaller(params.siteUrl, params.user, params.password, params.fetcher ?? fetch);
 
-  const placed: PlacedImage[] = [];
-  const notes: string[] = [];
-  for (const image of params.images ?? []) {
-    const before = params.previous?.find((sent) => sent.file === image.file && sent.source === image.source);
-    if (before && typeof before.id === "number") {
-      const found = await call(`/wp/v2/media/${before.id}`);
-      const data = await json(found);
-      if (found.ok && data.id === before.id) {
-        placed.push(placedFrom(image, before.id, typeof data.source_url === "string" ? data.source_url : before.url));
-        continue;
-      }
-    }
-    const uploaded = await call("/wp/v2/media", {
-      method: "POST",
-      headers: { "Content-Type": "image/png", "Content-Disposition": `attachment; filename="${image.fileName}"` },
-      body: new Uint8Array(image.png),
-    });
-    const data = await json(uploaded);
-    if (uploaded.status === 401 || uploaded.status === 403) {
-      notes.push(`WordPress didn't let ${params.user} upload images (${uploaded.status}: ${String(data.message ?? "")}), so the draft went without them. Uploading needs an author, editor or administrator.`);
-      break;
-    }
-    if (!uploaded.ok || typeof data.id !== "number" || typeof data.source_url !== "string") {
-      notes.push(`${image.kind === "cover" ? "The cover" : image.file} didn't upload (WordPress answered ${uploaded.status}: ${String(data.message ?? "no media item was made")}).`);
-      continue;
-    }
-    const alt = await call(`/wp/v2/media/${data.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ alt_text: image.alt }) });
-    if (!alt.ok) notes.push(`${image.file}'s alt text wasn't saved (WordPress answered ${alt.status}); add it in the media library.`);
-    placed.push(placedFrom(image, data.id, data.source_url));
-  }
-
+  const { placed, notes } = await uploadToWordPress(call, params.user, params.images ?? [], params.previous);
   const cover = placed.find((image) => image.kind === "cover");
   const route = `/wp/v2/posts${params.existingId ? `/${params.existingId}` : ""}`;
   const body = JSON.stringify({
@@ -198,7 +203,7 @@ export type WebflowPublish = {
   imageNotes?: string[];
 };
 
-type Field = { id?: string; slug: string; displayName?: string; type: string; isRequired?: boolean };
+export type Field = { id?: string; slug: string; displayName?: string; type: string; isRequired?: boolean };
 
 /** Removes an item from a Webflow collection (a test draft, once it has shown the connection works). One already gone is no error. */
 export async function removeFromWebflow(params: { token: string; collectionId: string; itemId: string; fetcher?: typeof fetch }): Promise<{ removed: boolean }> {
@@ -217,6 +222,19 @@ export async function removeFromWebflow(params: { token: string; collectionId: s
 export const webflowFigure = (image: PlacedImage) => figureHtml(image, image.url, { figureClass: "w-richtext-figure-type-image w-richtext-align-fullwidth", wrap: true });
 
 const fieldName = (field: Field) => `${field.slug} ${field.displayName ?? ""}`;
+
+/** The fields a page's text goes in: its rich text body, its summary, and the title and description for search engines when the collection keeps them apart. */
+export function textFieldsOf(fields: Field[]) {
+  const rich = fields.filter((field) => field.type === "RichText");
+  const plain = fields.filter((field) => field.type === "PlainText" && field.slug !== "name" && field.slug !== "slug");
+  const search = (field: Field) => /\b(seo|meta|search)\b/i.test(fieldName(field).replace(/[-_]/g, " "));
+  return {
+    body: rich.find((field) => /body|content|post|article/i.test(fieldName(field))) ?? rich[0],
+    summary: plain.find((field) => /summary|excerpt|description|intro/i.test(fieldName(field))) ?? null,
+    searchTitle: plain.find((field) => search(field) && /title/i.test(fieldName(field))) ?? null,
+    searchDescription: plain.find((field) => search(field) && /desc/i.test(fieldName(field))) ?? null,
+  };
+}
 
 /**
  * The collection's image fields that take the cover: the one named, or the
@@ -240,32 +258,12 @@ export function coverFields(fields: Field[], named?: string | null): Field[] {
   return [main, ...images.filter((field) => field !== main && thumbnail(field))];
 }
 
-/**
- * A draft item in a Webflow CMS collection through the Data API (v2),
- * with a site API token that can write to the CMS (and, for images, read
- * the site and write its assets). The collection is the one named in
- * answerkit.yaml, or the site's blog collection.
- */
-export async function publishToWebflow(params: {
-  token: string;
-  collectionId?: string | null;
-  /** The site the collection belongs to, for its assets; found from the token when left out. */
-  siteId?: string | null;
-  /** The image field that takes the cover; found when left out. */
-  imageField?: string | null;
-  page: Page;
-  existingItemId?: string | null;
-  images?: CmsImage[];
-  previous?: SentImage[];
-  fetcher?: typeof fetch;
-  /** For the upload to the address Webflow gives for each asset (Amazon S3), used exactly as given. Default: `fetcher`. */
-  uploadFetcher?: typeof fetch;
-}): Promise<WebflowPublish> {
-  const fetcher = params.fetcher ?? fetch;
+/** Calls Webflow's Data API: `request` gives the answer whatever it is, `api` throws in plain words when it isn't a success. */
+export function webflowCaller(token: string, fetcher: typeof fetch = fetch) {
   const request = async (path: string, init: RequestInit = {}) => {
     const response = await fetcher(`https://api.webflow.com/v2${path}`, {
       ...init,
-      headers: { Authorization: `Bearer ${params.token}`, Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}) },
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}) },
     });
     return { response, data: await json(response) };
   };
@@ -277,58 +275,14 @@ export async function publishToWebflow(params: {
     if (!response.ok) throw new CmsError(`Webflow answered ${response.status} for ${path}: ${String(data.message ?? "")}`);
     return data;
   };
-  const listSites = async () => {
-    try {
-      return ((await api("/sites")).sites ?? []) as { id: string; displayName?: string }[];
-    } catch (error) {
-      if (error instanceof CmsError && /sites:read/.test(error.message)) {
-        throw new CmsError(
-          "The Webflow token can't list the site's collections (it lacks \"Sites: read\"). Use a site API token (the site's settings: Apps & integrations → API access → Generate API token) with Sites: read and CMS: read and write; a workspace token doesn't reach the CMS. Or set publish.webflow.collection_id in answerkit.yaml.",
-        );
-      }
-      throw error;
-    }
-  };
+  return { request, api };
+}
 
-  let collectionId = params.collectionId ?? null;
-  let siteId = params.siteId ?? null;
-  if (!collectionId) {
-    const found: { id: string; name: string; site: string; siteId: string }[] = [];
-    for (const site of await listSites()) {
-      for (const collection of ((await api(`/sites/${site.id}/collections`)).collections ?? []) as { id: string; displayName?: string; slug?: string }[]) {
-        found.push({ id: collection.id, name: collection.displayName ?? collection.slug ?? collection.id, site: site.displayName ?? site.id, siteId: site.id });
-      }
-    }
-    const blog = found.filter((collection) => /blog|post|article|guide|news|insight/i.test(collection.name));
-    if (blog.length !== 1) {
-      throw new CmsError(
-        found.length
-          ? `Say which collection gets the draft: set publish.webflow.collection_id in answerkit.yaml to one of ${found.map((collection) => `${collection.id} (${collection.name}, ${collection.site})`).join("; ")}.`
-          : "The token's site has no CMS collections. Create a blog collection in Webflow first.",
-      );
-    }
-    collectionId = blog[0].id;
-    siteId ??= blog[0].siteId;
-  }
-
-  const collection = await api(`/collections/${collectionId}`);
-  const fields = (collection.fields ?? []) as Field[];
-  const rich = fields.filter((field) => field.type === "RichText");
-  const body = rich.find((field) => /body|content|post|article/i.test(fieldName(field))) ?? rich[0];
-  if (!body) throw new CmsError(`The collection ${String(collection.displayName ?? collectionId)} has no rich text field to put the page in.`);
-  const summary = fields.find((field) => field.type === "PlainText" && field.slug !== "name" && field.slug !== "slug" && /summary|excerpt|description|intro/i.test(fieldName(field))) ?? null;
-  const coverGoesIn = params.images?.some((image) => image.kind === "cover") ? coverFields(fields, params.imageField) : [];
+/** Puts PNG copies among the site's assets, each with its alt text; one already there, unchanged, is used again. */
+export async function uploadToWebflow(params: { request: ReturnType<typeof webflowCaller>["request"]; upload: typeof fetch; siteId: string | null; collectionId: string; images: CmsImage[]; previous?: SentImage[] }) {
+  const { request, upload, images, collectionId } = params;
+  let siteId = params.siteId;
   const notes: string[] = [];
-  // A collection without an image field has nowhere to show a cover: it isn't uploaded.
-  const images = (params.images ?? []).filter((image) => image.kind !== "cover" || coverGoesIn.length);
-  if (images.length < (params.images ?? []).length) notes.push(`The ${String(collection.displayName ?? "")} collection has no image field, so the cover wasn't sent. Add one (a "Main image") in Webflow to carry it.`);
-  const required = (filled: Set<string>) => fields.filter((field) => field.isRequired && !filled.has(field.slug));
-  const textFields = ["name", "slug", body.slug, summary?.slug].filter((slug): slug is string => Boolean(slug));
-  const missing = required(new Set([...textFields, ...coverGoesIn.map((field) => field.slug)]));
-  if (missing.length) {
-    throw new CmsError(`The collection requires ${missing.map((field) => field.displayName ?? field.slug).join(", ")}, which Answerkit doesn't fill. Make them optional, or add the draft by hand from the .docx.`);
-  }
-
   // The images, as site assets: metadata with the file's MD5 first, then the file to the address Webflow returns.
   const placed: PlacedImage[] = [];
   if (images.length && !siteId) {
@@ -343,7 +297,6 @@ export async function publishToWebflow(params: {
     }
     if (!siteId) notes.push(`Webflow didn't say which site the collection is on${response.ok ? "" : ` (the token can't list sites: ${response.status})`}, so the draft went without its images. Give the token Sites: read, or set publish.webflow.site_id.`);
   }
-  const upload = params.uploadFetcher ?? fetcher;
   for (const image of siteId ? images : []) {
     const before = params.previous?.find((sent) => sent.file === image.file && sent.source === image.source);
     if (before && typeof before.id === "string") {
@@ -389,6 +342,86 @@ export async function publishToWebflow(params: {
     if (!alt.response.ok) notes.push(`${image.file}'s alt text wasn't saved (Webflow answered ${alt.response.status}); add it in the Assets panel.`);
     placed.push(placedFrom(image, id, hosted));
   }
+  return { placed, notes, siteId };
+}
+
+/**
+ * A draft item in a Webflow CMS collection through the Data API (v2),
+ * with a site API token that can write to the CMS (and, for images, read
+ * the site and write its assets). The collection is the one named in
+ * answerkit.yaml, or the site's blog collection.
+ */
+export async function publishToWebflow(params: {
+  token: string;
+  collectionId?: string | null;
+  /** The site the collection belongs to, for its assets; found from the token when left out. */
+  siteId?: string | null;
+  /** The image field that takes the cover; found when left out. */
+  imageField?: string | null;
+  page: Page;
+  existingItemId?: string | null;
+  images?: CmsImage[];
+  previous?: SentImage[];
+  fetcher?: typeof fetch;
+  /** For the upload to the address Webflow gives for each asset (Amazon S3), used exactly as given. Default: `fetcher`. */
+  uploadFetcher?: typeof fetch;
+}): Promise<WebflowPublish> {
+  const fetcher = params.fetcher ?? fetch;
+  const { request, api } = webflowCaller(params.token, fetcher);
+  const listSites = async () => {
+    try {
+      return ((await api("/sites")).sites ?? []) as { id: string; displayName?: string }[];
+    } catch (error) {
+      if (error instanceof CmsError && /sites:read/.test(error.message)) {
+        throw new CmsError(
+          "The Webflow token can't list the site's collections (it lacks \"Sites: read\"). Use a site API token (the site's settings: Apps & integrations → API access → Generate API token) with Sites: read and CMS: read and write; a workspace token doesn't reach the CMS. Or set publish.webflow.collection_id in answerkit.yaml.",
+        );
+      }
+      throw error;
+    }
+  };
+
+  let collectionId = params.collectionId ?? null;
+  let siteId = params.siteId ?? null;
+  if (!collectionId) {
+    const found: { id: string; name: string; site: string; siteId: string }[] = [];
+    for (const site of await listSites()) {
+      for (const collection of ((await api(`/sites/${site.id}/collections`)).collections ?? []) as { id: string; displayName?: string; slug?: string }[]) {
+        found.push({ id: collection.id, name: collection.displayName ?? collection.slug ?? collection.id, site: site.displayName ?? site.id, siteId: site.id });
+      }
+    }
+    const blog = found.filter((collection) => /blog|post|article|guide|news|insight/i.test(collection.name));
+    if (blog.length !== 1) {
+      throw new CmsError(
+        found.length
+          ? `Say which collection gets the draft: set publish.webflow.collection_id in answerkit.yaml to one of ${found.map((collection) => `${collection.id} (${collection.name}, ${collection.site})`).join("; ")}.`
+          : "The token's site has no CMS collections. Create a blog collection in Webflow first.",
+      );
+    }
+    collectionId = blog[0].id;
+    siteId ??= blog[0].siteId;
+  }
+
+  const collection = await api(`/collections/${collectionId}`);
+  const fields = (collection.fields ?? []) as Field[];
+  const { body, summary } = textFieldsOf(fields);
+  if (!body) throw new CmsError(`The collection ${String(collection.displayName ?? collectionId)} has no rich text field to put the page in.`);
+  const coverGoesIn = params.images?.some((image) => image.kind === "cover") ? coverFields(fields, params.imageField) : [];
+  const notes: string[] = [];
+  // A collection without an image field has nowhere to show a cover: it isn't uploaded.
+  const images = (params.images ?? []).filter((image) => image.kind !== "cover" || coverGoesIn.length);
+  if (images.length < (params.images ?? []).length) notes.push(`The ${String(collection.displayName ?? "")} collection has no image field, so the cover wasn't sent. Add one (a "Main image") in Webflow to carry it.`);
+  const required = (filled: Set<string>) => fields.filter((field) => field.isRequired && !filled.has(field.slug));
+  const textFields = ["name", "slug", body.slug, summary?.slug].filter((slug): slug is string => Boolean(slug));
+  const missing = required(new Set([...textFields, ...coverGoesIn.map((field) => field.slug)]));
+  if (missing.length) {
+    throw new CmsError(`The collection requires ${missing.map((field) => field.displayName ?? field.slug).join(", ")}, which Answerkit doesn't fill. Make them optional, or add the draft by hand from the .docx.`);
+  }
+
+  const uploaded = await uploadToWebflow({ request, upload: params.uploadFetcher ?? fetcher, siteId, collectionId, images, previous: params.previous });
+  const { placed } = uploaded;
+  siteId = uploaded.siteId;
+  notes.push(...uploaded.notes);
 
   const cover = placed.find((image) => image.kind === "cover");
   const imageFields = cover ? coverGoesIn : [];

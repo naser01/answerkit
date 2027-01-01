@@ -43,7 +43,7 @@ try {
         const { limits } = plan;
         console.log(`${plan.name} (${plan.key}): ${money(plan.priceCents, plan.currency)} a month${plan.regularPriceCents ? `, regularly ${money(plan.regularPriceCents, plan.currency)}` : ""}; ${plan.shown ? "shown" : "hidden"}; Paddle price ${plan.providerPriceId ?? "none"}`);
         console.log(
-          `  ${limits.questions} questions on ${limits.assistants.join(", ")}, ${limits.checks}; ${limits.articlesPerMonth} articles (at most ${limits.perWeek} a week), ${limits.fixes ? limits.improvementsPerMonth : 0} improvements and ${limits.answersPerMonth} answers a month; ` +
+          `  ${limits.questions} questions on ${limits.assistants.join(", ")}, ${limits.checks}; ${limits.articlesPerMonth} articles (at most ${limits.perWeek} a week), ${limits.fixes ? limits.improvementsPerMonth : 0} improvements (at most ${limits.fixes ? limits.rewritesPerMonth : 0} rewrites) and ${limits.answersPerMonth} answers a month; ` +
             `${limits.sites} site(s), ${limits.places} place(s), ${limits.competitors} competitors; caps $${limits.caps.perRunUsd} a run, $${limits.caps.perMonthUsd} a month${plan.overrides ? " (changed in Admin → Plans)" : ""}`,
         );
         const line = moneyLine(limits, plan.priceCents);

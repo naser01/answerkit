@@ -45,6 +45,14 @@ schedule:
 - How many pieces are written comes from `content.per_week` and
   `content.days`: on each writing day, the pieces dated that day or
   earlier, at most `per_week` divided by the number of days (rounded up).
+- Live pages are improved at a pace of their own,
+  `content.improvements_per_week`, on the same days; an improvement never
+  takes an article's place. Left out or 0, the run improves none. An
+  approved one is sent to `publish` as a change that waits while the page
+  stays live: a pull request, a WordPress autosave, a staged Webflow item,
+  or a document with steps where the site can't hold it.
+  `content.improvements_live: true` puts it live at once on WordPress and
+  Webflow.
 
 ## A page and a fix a day
 
